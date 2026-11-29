@@ -105,7 +105,7 @@ class DownloadProgressContractTests(unittest.TestCase):
         self.assertIn("var uploadProgressText = document.createTextNode('')", view)
         self.assertIn("myupdate-upload-progress", view)
         self.assertIn("manualUploadPending && st.action == 'upload' && !st.busy", view)
-        self.assertIn(`printf '%s\\n' "$ASSET" > "$R/image-name"`, task)
+        self.assertIn("printf '%s\\n' \"$ASSET\" > \"$R/image-name\"", task)
         self.assertLess(view.index("手动上传"), view.index("执行升级"))
         self.assertIn('"cgi-io": [ "upload" ]', acl)
         self.assertIn('"/tmp/myupdate/manual-firmware.bin": [ "write" ]', acl)
