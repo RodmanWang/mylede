@@ -60,8 +60,8 @@ done
 
 # A request must remain queued while another task owns the task lock.
 mkdir -p "$MYUPDATE_RUNTIME_DIR/task.lock"
-printf '%s\\n' "$SCHED_PID" > "$MYUPDATE_RUNTIME_DIR/task-owner"
-printf '%s\\n' download > "$MYUPDATE_RUNTIME_DIR/task-action"
+printf '%s\n' "$SCHED_PID" > "$MYUPDATE_RUNTIME_DIR/task-owner"
+printf '%s\n' download > "$MYUPDATE_RUNTIME_DIR/task-action"
 mkdir "$MYUPDATE_RUNTIME_DIR/request.tmp"
 printf '%s\n' download > "$MYUPDATE_RUNTIME_DIR/request.tmp/action"
 mv "$MYUPDATE_RUNTIME_DIR/request.tmp" "$MYUPDATE_RUNTIME_DIR/request"
