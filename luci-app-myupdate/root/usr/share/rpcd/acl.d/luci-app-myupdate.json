@@ -8,6 +8,10 @@
       }
     },
     "write": {
+      "cgi-io": [ "upload" ],
+      "file": {
+        "/tmp/myupdate/manual-firmware.bin": [ "write" ]
+      },
       "uci": [ "myupdate" ],
       "ubus": {
         "myupdate": [ "save_config", "set_token", "start_check", "start_download", "start_upload", "start_upgrade" ]
