@@ -232,8 +232,8 @@ function start_task(action) {
 		let active = fs.access(LOCK) === true;
 		if (active) {
 			let status = read_status();
-			if (status.state == 'upgrading')
-				return { ok: false, error: '设备正在执行固件升级，不能中断或替换升级任务' };
+			if (status.action == 'upgrade' || status.state == 'upgrading')
+				return { ok: false, error: '升级任务正在执行，不能中断或替换升级任务' };
 		}
 
 		// New manual requests replace an older queued request. The scheduler
