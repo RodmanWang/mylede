@@ -137,6 +137,25 @@ class DownloadProgressContractTests(unittest.TestCase):
         self.assertIn('MYUPDATE_LOCK_HELD=1 "$TASK_SCRIPT"', scheduler)
         self.assertIn('LOCK_HELD="${MYUPDATE_LOCK_HELD:-0}"', (ROOT / "luci-app-myupdate/root/usr/libexec/myupdate/task.sh").read_text(encoding="utf-8"))
 
+    def test_rpc_reports_requests_during_scheduler_handoff_as_queued(self):
+        rpc = RPC.read_text(encoding="utf-8")
+        self.assertIn("let pending_action = trim(fs.readfile(REQUEST + '/action')", rpc)
+        self.assertIn("fs.readfile(RUNTIME + '/dispatch/action')", rpc)
+        self.assertIn("status.state = 'queued'", rpc)
+        self.assertIn("status.action = pending_action", rpc)
+        self.assertIn("pending_action == '' && (status.busy === true", rpc)
+        self.assertIn("let queued_action = trim(fs.readfile(REQUEST + '/action')", rpc)
+        self.assertIn("queued_action == 'upgrade'", rpc)
+
+    def test_download_progress_distinguishes_range_probe_from_transfer(self):
+        downloader = DOWNLOADER.read_text(encoding="utf-8")
+        rpc = RPC.read_text(encoding="utf-8")
+        view = VIEW.read_text(encoding="utf-8")
+        self.assertIn('DOWNLOAD_PHASE=probing', downloader)
+        self.assertIn('"phase":"%s"', downloader)
+        self.assertIn('status.download_phase = progress.phase', rpc)
+        self.assertIn("正在探测下载服务器能力", view)
+
     def test_luci_uses_embedded_auto_dismissing_notices(self):
         source = VIEW.read_text(encoding="utf-8")
         self.assertIn("myupdate-inline-notice", source)

@@ -54,15 +54,18 @@ case "$CODE" in
 	LOC="$(awk 'tolower($1)=="location:" { sub(/\r$/, "", $2); v=$2 } END { print v }' "$T/headers")"
 	case "$LOC" in https://release-assets.githubusercontent.com/*|https://objects.githubusercontent.com/*|https://github.com/*) ;; *) fail '资产重定向地址不受信任';; esac
 	if [ "$EXPECTED_SIZE" -gt 0 ]; then
+		DOWNLOAD_PHASE=downloading
 		publish_progress() {
 			DOWNLOADED="$1"
 			PERCENT=$((DOWNLOADED * 100 / EXPECTED_SIZE))
 			[ "$PERCENT" -le 99 ] || PERCENT=99
 			PROGRESS_TMP="/tmp/myupdate/progress.tmp"
-			printf '{"percent":%s,"downloaded_bytes":%s,"total_bytes":%s}\n' "$PERCENT" "$DOWNLOADED" "$EXPECTED_SIZE" > "$PROGRESS_TMP"
+			printf '{"percent":%s,"downloaded_bytes":%s,"total_bytes":%s,"phase":"%s"}\n' "$PERCENT" "$DOWNLOADED" "$EXPECTED_SIZE" "$DOWNLOAD_PHASE" > "$PROGRESS_TMP"
 			chmod 600 "$PROGRESS_TMP"; mv "$PROGRESS_TMP" /tmp/myupdate/progress.json
 		}
 		download_single() {
+			DOWNLOAD_PHASE=downloading
+			publish_progress 0
 			rm -f "$T/file" "$T/single-code"
 			curl --fail -sS --connect-timeout 10 --max-time 1800 --retry 2 --retry-delay 2 --retry-max-time 600 --proto '=https' --tlsv1.2 -o "$T/file" -w '%{http_code}' "$LOC" > "$T/single-code" &
 			PIDS="$!"
@@ -82,6 +85,8 @@ case "$CODE" in
 			# an origin that ignores Range does not receive several full downloads.
 			[ "$EXPECTED_SIZE" -ge 8388608 ] || return 1
 			cancelled
+			DOWNLOAD_PHASE=probing
+			publish_progress 0
 			curl -sS --connect-timeout 10 --max-time 1800 --retry 2 --retry-delay 2 --retry-max-time 600 --proto '=https' --tlsv1.2 --range 0-0 -D "$T/probe-headers" -o "$T/probe" -w '%{http_code}' "$LOC" > "$T/probe-code" &
 			PIDS="$!"
 			while kill -0 "$PIDS" 2>/dev/null; do
@@ -91,6 +96,8 @@ case "$CODE" in
 			if wait "$PIDS"; then PROBE_OK=1; else PROBE_OK=0; fi
 			PIDS=""
 			[ "$PROBE_OK" -eq 1 ] || return 1
+			DOWNLOAD_PHASE=downloading
+			publish_progress 0
 			PROBE_CODE="$(cat "$T/probe-code" 2>/dev/null || true)"
 			if [ "$PROBE_CODE" = 200 ] && [ "$(wc -c < "$T/probe" | tr -d ' ')" = "$EXPECTED_SIZE" ]; then
 				mv "$T/probe" "$T/file"

@@ -41,6 +41,22 @@ function read_status() {
 	let pid = trim(fs.readfile(RUNTIME + '/task.pid') || '');
 	let scheduler_pid = trim(fs.readfile(RUNTIME + '/scheduler.pid') || '');
 	let scheduler_alive = process_alive(scheduler_pid);
+
+	// A request is published before the scheduler acquires the task lock.
+	// During that window (and while the scheduler claims / dispatches it),
+	// expose the queued action instead of returning a stale idle status.
+	let pending_action = trim(fs.readfile(REQUEST + '/action') ||
+		fs.readfile(RUNTIME + '/dispatch/action') || '');
+	if (pending_action != '' && status.busy !== true) {
+		let labels = {
+			check: '检查更新', download: '下载并验证固件',
+			upload: '验证手动上传的固件', upgrade: '执行固件升级'
+		};
+		status.state = 'queued';
+		status.action = pending_action;
+		status.message = (labels[pending_action] || '任务') + '已排队，等待后台服务接管';
+		status.busy = true;
+	}
 	if (fs.access(LOCK) === true) {
 		if (!scheduler_alive && action != 'upgrade' && status.state != 'upgrading') {
 			fs.writefile(RUNTIME + '/cancel', 'scheduler stopped\\n');
@@ -69,7 +85,7 @@ function read_status() {
 			return status;
 		}
 	}
-	else if (status.busy === true || [ 'running', 'downloading', 'verifying', 'upgrading' ].indexOf(status.state) >= 0) {
+	else if (pending_action == '' && (status.busy === true || [ 'running', 'downloading', 'verifying', 'upgrading' ].indexOf(status.state) >= 0)) {
 		// Preserve the last task stage when the task process ended without a final status.
 		fs.unlink(RUNTIME + '/progress.json');
 		status.state = 'error';
@@ -84,6 +100,7 @@ function read_status() {
 			status.download_percent = progress.percent ?? 0;
 			status.downloaded_bytes = progress.downloaded_bytes ?? 0;
 			status.total_bytes = progress.total_bytes ?? 0;
+			status.download_phase = progress.phase ?? '';
 		} catch (e) {}
 	}
 	return status;
@@ -300,6 +317,12 @@ function start_task(action) {
 		let scheduler_pid = trim(fs.readfile(RUNTIME + '/scheduler.pid') || '');
 		if (!process_alive(scheduler_pid))
 			return { ok: false, error: 'MyUpdate 后台服务未运行，请先执行 /etc/init.d/myupdate start' };
+
+		// Never let a later click replace an upgrade request during the
+		// short interval before the scheduler acquires the execution lock.
+		let queued_action = trim(fs.readfile(REQUEST + '/action') || '');
+		if (queued_action == 'upgrade')
+			return { ok: false, error: '升级任务已排队，不能被其他操作替换' };
 
 		// New manual requests replace an older queued request. The scheduler
 		// atomically claims a request before dispatching it, so this never
