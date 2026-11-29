@@ -416,7 +416,7 @@ return view.extend({
 			E('div', { 'class': 'myupdate-status-heading' }, [ statusText ]),
 			E('div', { 'class': 'myupdate-status-overview' }, [
 				E('p', { 'class': 'myupdate-status-note' }, [
-					E('span', { 'class': 'myupdate-status-note-text' }, _('下载后校验签名、设备兼容性与 SHA256，通过后方可升级。')),
+					E('span', { 'class': 'myupdate-status-note-text' }, _('固件下载后验证 Minisign 签名、设备兼容和 SHA256。验证通过可升级，并按配置恢复，仅接受本项目生成的镜像。')),
 					noticeNode
 				])
 			]),
