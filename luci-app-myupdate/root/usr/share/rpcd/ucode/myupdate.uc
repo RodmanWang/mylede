@@ -31,11 +31,10 @@ function clear_stale_runtime() {
 }
 function read_status() {
 	let raw = fs.readfile(STATUS);
-	let status = raw == null || raw == '' ? idle_status() : null;
-	try {
-		if (raw != null && raw != '') status = json(raw);
-	} catch (e) {
-		status = { state: 'error', message: '状态文件无法解析', busy: false };
+	let status = idle_status();
+	if (raw != null && raw != '') {
+		try { status = json(raw); }
+		catch (e) { status = { state: 'error', message: '状态文件无法解析', busy: false }; }
 	}
 	let action = trim(fs.readfile(RUNTIME + '/task-action') || status.action || '');
 	let owner = trim(fs.readfile(RUNTIME + '/task-owner') || '');
@@ -43,10 +42,11 @@ function read_status() {
 	if (fs.access(LOCK) === true) {
 		let owner_alive = process_alive(owner);
 		let task_alive = process_alive(pid);
-		// A stale lock from an older package may have no PID metadata at all.
 		// A live upgrade PID is always protected, including sysupgrade after exec.
 		if (action == 'upgrade' && task_alive)
 			return status;
+		// Old package versions did not persist PIDs. Only reclaim their lock
+		// when no busy state remains; never guess that a live task is stale.
 		if ((owner != '' && !owner_alive && !task_alive) ||
 		    (owner == '' && pid != '' && !task_alive) ||
 		    (owner == '' && pid == '' && status.busy !== true && status.state != 'upgrading')) {
@@ -65,17 +65,15 @@ function read_status() {
 		return idle_status('后台任务已停止，状态已重置；可以重新发起操作');
 	}
 	let progress_raw = fs.readfile(RUNTIME + '/progress.json');
-		if (progress_raw != null && progress_raw != '') {
-			try {
-				let progress = json(progress_raw);
-				status.download_percent = progress.percent ?? 0;
-				status.downloaded_bytes = progress.downloaded_bytes ?? 0;
-				status.total_bytes = progress.total_bytes ?? 0;
-			} catch (e) {}
-		}
-		return status;
+	if (progress_raw != null && progress_raw != '') {
+		try {
+			let progress = json(progress_raw);
+			status.download_percent = progress.percent ?? 0;
+			status.downloaded_bytes = progress.downloaded_bytes ?? 0;
+			status.total_bytes = progress.total_bytes ?? 0;
+		} catch (e) {}
 	}
-	catch (e) { return { state: 'error', message: '状态文件无法解析', busy: false }; }
+	return status;
 }
 function get_config() {
 	let c = cursor(), out = {};
