@@ -290,6 +290,28 @@ function remove_queued_request() {
 		fs.rmdir(REQUEST);
 	}
 }
+function stop_task() {
+	let status = read_status();
+	let active_action = trim(fs.readfile(RUNTIME + '/task-action') ||
+		fs.readfile(RUNTIME + '/dispatch/action') ||
+		fs.readfile(REQUEST + '/action') || status.action || '');
+	if (active_action == 'upgrade' || status.state == 'upgrading')
+		return { ok: false, error: '升级任务已经开始执行，不支持停止；请勿断电或重启设备' };
+
+	remove_queued_request();
+	if (fs.access(LOCK) !== true) {
+		fs.unlink(RUNTIME + '/dispatch/action');
+		fs.rmdir(RUNTIME + '/dispatch');
+		fs.unlink(RUNTIME + '/progress.json');
+		fs.writefile(STATUS, '{"state":"cancelled","action":"","message":"任务已停止；可以重新发起操作","busy":false}\\n');
+		return { ok: true, stopped: true, message: '排队任务已取消，可以重新发起操作' };
+	}
+
+	if (fs.writefile(RUNTIME + '/cancel', 'user requested stop\\n') == null)
+		return { ok: false, error: '无法发送停止请求：' + (fs.error() || '未知文件系统错误') };
+	fs.chmod(RUNTIME + '/cancel', 0o600);
+	return { ok: true, stopping: true, message: '已发送停止请求，后台任务正在清理下载进程和临时文件；完成后即可重新操作' };
+}
 function start_task(action) {
 	if (action != 'check' && action != 'download' && action != 'upload' && action != 'upgrade')
 		return { ok: false, error: '操作无效' };
@@ -375,5 +397,6 @@ return { myupdate: {
 	start_check: { call: function() { return start_task('check'); } },
 	start_download: { call: function() { return start_task('download'); } },
 	start_upload: { call: function() { return start_task('upload'); } },
-	start_upgrade: { call: function() { return start_task('upgrade'); } }
+	start_upgrade: { call: function() { return start_task('upgrade'); } },
+	stop_task: { call: function() { return stop_task(); } }
 } };
