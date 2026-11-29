@@ -70,6 +70,9 @@ case "$CODE" in
 			[ "$(cat "$T/single-code" 2>/dev/null || true)" = 200 ]
 		}
 		download_parallel() {
+			# Keep small assets on one connection; larger firmware images use
+			# four workers only after the origin proves byte-range support.
+			[ "$EXPECTED_SIZE" -ge 8388608 ] || return 1
 			# Probe byte-range support before launching workers. Servers that
 			# ignore Range (or return an invalid Content-Range) use one stream.
 			cancelled
