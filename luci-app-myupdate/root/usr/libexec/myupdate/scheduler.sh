@@ -14,17 +14,22 @@ process_manual_request() {
 	[ -d "$REQUEST_DIR" ] || return 0
 	# Never consume a request while another task owns the execution lock.
 	[ ! -d "$R/task.lock" ] || return 0
-	[ -f "$REQUEST_DIR/action" ] || {
-		rm -rf "$REQUEST_DIR"
+	# Claim the request atomically. A concurrent LuCI action can then publish
+	# a newer request without racing this dispatcher's read/remove sequence.
+	CLAIM_DIR="$R/dispatch.$"
+	[ ! -e "$CLAIM_DIR" ] || rm -rf "$CLAIM_DIR"
+	mv "$REQUEST_DIR" "$CLAIM_DIR" 2>/dev/null || return 0
+	[ -f "$CLAIM_DIR/action" ] || {
+		rm -rf "$CLAIM_DIR"
 		logger -t myupdate "丢弃不完整的任务请求"
 		return 0
 	}
 
-	REQUEST_ACTION="$(cat "$REQUEST_DIR/action" 2>/dev/null || true)"
+	REQUEST_ACTION="$(cat "$CLAIM_DIR/action" 2>/dev/null || true)"
 	case "$REQUEST_ACTION" in
 		check|download|upgrade) ;;
 		*)
-			rm -rf "$REQUEST_DIR"
+			rm -rf "$CLAIM_DIR"
 			logger -t myupdate "丢弃无效的任务请求"
 			return 0
 			;;
@@ -32,7 +37,7 @@ process_manual_request() {
 
 	# The request directory is atomically published by rpcd, so it is safe to
 	# remove it before running the task. task.sh creates its own execution lock.
-	rm -rf "$REQUEST_DIR"
+	rm -rf "$CLAIM_DIR"
 	logger -t myupdate "开始执行 LuCI 请求的任务：$REQUEST_ACTION"
 	"$TASK_SCRIPT" "$REQUEST_ACTION" || logger -t myupdate "LuCI 请求的任务执行失败：$REQUEST_ACTION"
 }
