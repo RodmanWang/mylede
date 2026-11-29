@@ -326,11 +326,11 @@ jobs:
           print(tags[0])
           PY
           )"
-          # Download the exact upstream Release asset used by minisign/Makefile.
+          # Download the exact upstream Git tag source archive used by minisign/Makefile.
           # Do not synthesize a Git archive: its bytes and digest differ from the
-          # official release tarball.
+          # Git tag source archive.
           MINISIGN_ARCHIVE="$RUNNER_TEMP/minisign-${MINISIGN_VERSION}.tar.gz"
-          MINISIGN_ARCHIVE_URL="https://github.com/jedisct1/minisign/releases/download/${MINISIGN_VERSION}/minisign-${MINISIGN_VERSION}.tar.gz"
+          MINISIGN_ARCHIVE_URL="https://github.com/jedisct1/minisign/archive/refs/tags/${MINISIGN_VERSION}.tar.gz"
           curl -fL --retry 2 --connect-timeout 10 --max-time 180 \
             "$MINISIGN_ARCHIVE_URL" -o "$MINISIGN_ARCHIVE"
           [[ -s "$MINISIGN_ARCHIVE" ]] || {
@@ -1598,7 +1598,7 @@ jobs:
           # Reuse the exact upstream Release asset downloaded and hashed by
           # source preflight; never regenerate a different archive from Git.
           [[ -s "$SOURCE_ARCHIVE" ]] || {
-            echo "::error::源码锁定工件缺少上游 Minisign Release 归档：$SOURCE_ARCHIVE"
+            echo "::error::源码锁定工件缺少上游 Minisign Git tag 归档：$SOURCE_ARCHIVE"
             exit 1
           }
           cp "$SOURCE_ARCHIVE" "$ARCHIVE"
