@@ -85,7 +85,7 @@ class DownloadProgressContractTests(unittest.TestCase):
 
     def test_scheduler_claims_requests_atomically_before_dispatch(self):
         scheduler = (ROOT / "luci-app-myupdate/root/usr/libexec/myupdate/scheduler.sh").read_text(encoding="utf-8")
-        self.assertIn('CLAIM_DIR="$R/dispatch.$"', scheduler)
+        self.assertIn('CLAIM_DIR="$R/dispatch"', scheduler)
         self.assertIn('mv "$REQUEST_DIR" "$CLAIM_DIR"', scheduler)
         self.assertIn('rm -rf "$CLAIM_DIR"', scheduler)
 
