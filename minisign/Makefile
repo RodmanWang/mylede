@@ -21,7 +21,7 @@ PKG_HASH:=$(MINISIGN_LOCK_HASH)
 endif
 
 PKG_SOURCE:=$(PKG_NAME)-$(PKG_VERSION).tar.gz
-PKG_SOURCE_URL:=https://github.com/jedisct1/minisign/archive/refs/tags/$(PKG_VERSION)
+PKG_SOURCE_URL:=https://github.com/jedisct1/minisign/releases/download/$(PKG_VERSION)
 
 PKG_LICENSE:=ISC
 PKG_LICENSE_FILES:=LICENSE
