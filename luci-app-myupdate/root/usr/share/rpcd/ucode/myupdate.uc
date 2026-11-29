@@ -80,9 +80,14 @@ function read_status() {
 		// scheduler.sh is the sole authority for recovering genuinely stale locks.
 		if ((owner != '' && !owner_alive && !task_alive) ||
 		    (owner == '' && pid != '' && !task_alive)) {
+			// Reclaim only the stale runtime lock. Never delete STATUS here:
+			// the last Release/manifest/download stage is essential diagnostics,
+			// and may already contain a successful terminal result.
 			clear_stale_runtime();
-			fs.unlink(STATUS);
-			return idle_status('检测到后台任务已退出，已清理遗留任务锁；可以重新发起操作');
+			status.state = 'error';
+			status.message = '后台任务进程已退出；最后阶段：' + (status.message || '未知阶段');
+			status.busy = false;
+			return status;
 		}
 		if (owner != '' && !owner_alive && task_alive) {
 			fs.writefile(RUNTIME + '/cancel', 'orphaned task\\n');
