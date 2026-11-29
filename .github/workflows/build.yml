@@ -1581,15 +1581,15 @@ jobs:
           print(digest)
           PY
           )
-          if (( \${#MINISIGN_LOCK[@]} != 3 )); then
+          if (( ${#MINISIGN_LOCK[@]} != 3 )); then
             echo '::error::Manifest 中的 Minisign 源码锁定信息不完整。'
             exit 1
           fi
-          MINISIGN_REPOSITORY="\${MINISIGN_LOCK[0]}"
-          MINISIGN_VERSION="\${MINISIGN_LOCK[1]}"
-          MINISIGN_SHA256="\${MINISIGN_LOCK[2]}"
-          MINISIGN_ARCHIVE_URL="\${MINISIGN_REPOSITORY}/archive/refs/tags/\${MINISIGN_VERSION}"
-          ARCHIVE="$RUNNER_TEMP/minisign-\${MINISIGN_VERSION}.tar.gz"
+          MINISIGN_REPOSITORY="${MINISIGN_LOCK[0]}"
+          MINISIGN_VERSION="${MINISIGN_LOCK[1]}"
+          MINISIGN_SHA256="${MINISIGN_LOCK[2]}"
+          MINISIGN_ARCHIVE_URL="${MINISIGN_REPOSITORY}/archive/refs/tags/${MINISIGN_VERSION}"
+          ARCHIVE="$RUNNER_TEMP/minisign-${MINISIGN_VERSION}.tar.gz"
           SOURCE_DIR="$RUNNER_TEMP/minisign-source"
           BUILD_DIR="$RUNNER_TEMP/minisign-build"
           INSTALL_DIR="$RUNNER_TEMP/minisign-install"
