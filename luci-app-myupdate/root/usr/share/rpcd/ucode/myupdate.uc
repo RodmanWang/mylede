@@ -70,7 +70,7 @@ function read_status() {
 		}
 	}
 	else if (status.busy === true || [ 'running', 'downloading', 'verifying', 'upgrading' ].indexOf(status.state) >= 0) {
-		// Preserve unexpected task exits as errors instead of masking them as idle.
+		// Preserve the last task stage when the task process ended without a final status.
 		fs.unlink(RUNTIME + '/progress.json');
 		status.state = 'error';
 		status.message = '任务进程已结束，但未收到完成状态；最后阶段：' + (status.message || '未知阶段');
