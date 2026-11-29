@@ -26,6 +26,22 @@ class DownloadProgressContractTests(unittest.TestCase):
         self.assertIn('"$R/firmware.bin" "$SIZE"', source)
         self.assertIn("write_status verifying", source)
 
+    def test_rpc_stale_lock_cleanup_preserves_last_status_instead_of_returning_idle(self):
+        rpc = RPC.read_text(encoding="utf-8")
+        stale = rpc.split("if ((owner != '' && !owner_alive && !task_alive)", 1)[1].split("\n\t\t}", 1)[0]
+        self.assertIn("clear_stale_runtime()", stale)
+        self.assertNotIn("fs.unlink(STATUS)", stale)
+        self.assertIn("status.state = 'error'", stale)
+        self.assertIn("最后阶段：", stale)
+        self.assertNotIn("return idle_status(", stale)
+
+    def test_download_progress_never_moves_backwards_when_curl_retries_a_chunk(self):
+        source = DOWNLOADER.read_text(encoding="utf-8")
+        self.assertIn("PROGRESS_MAX=0", source)
+        self.assertIn('if [ "$DOWNLOADED" -lt "$PROGRESS_MAX" ]; then', source)
+        self.assertIn('DOWNLOADED="$PROGRESS_MAX"', source)
+        self.assertIn('PROGRESS_MAX="$DOWNLOADED"', source)
+
     def test_downloader_publishes_atomic_byte_based_progress(self):
         source = DOWNLOADER.read_text(encoding="utf-8")
         self.assertIn('DOWNLOADED="$(wc -c < "$T/file"', source)
@@ -500,7 +516,11 @@ class TestStopTaskContract(unittest.TestCase):
         # poll in that interval must not unlink the successful terminal status.
         self.assertIn("scheduler.sh is the sole authority for recovering genuinely stale locks.", rpc)
         self.assertNotIn("(owner == '' && pid == '' && status.busy !== true && status.state != 'upgrading')", rpc)
-        self.assertIn("fs.unlink(STATUS);", rpc)  # retained only for proven stale-owner/PID cases
+        stale_recovery = rpc.split("if ((owner != '' && !owner_alive && !task_alive)", 1)[1].split("\n\t\t}", 1)[0]
+        self.assertIn("clear_stale_runtime();", stale_recovery)
+        self.assertNotIn("fs.unlink(STATUS);", stale_recovery)
+        self.assertIn("status.state = 'error';", stale_recovery)
+        self.assertIn("最后阶段：", stale_recovery)
 
     def test_stop_button_follows_upgrade_button_and_has_distinct_style(self):
         view = VIEW.read_text(encoding="utf-8")

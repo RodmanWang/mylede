@@ -55,8 +55,16 @@ case "$CODE" in
 	case "$LOC" in https://release-assets.githubusercontent.com/*|https://objects.githubusercontent.com/*|https://github.com/*) ;; *) fail '资产重定向地址不受信任';; esac
 	if [ "$EXPECTED_SIZE" -gt 0 ]; then
 		DOWNLOAD_PHASE=downloading
+		PROGRESS_MAX=0
 		publish_progress() {
 			DOWNLOADED="$1"
+			# curl --retry truncates a failed output file before retrying it.
+			# Keep the UI counter monotonic while the same chunk resumes.
+			if [ "$DOWNLOADED" -lt "$PROGRESS_MAX" ]; then
+				DOWNLOADED="$PROGRESS_MAX"
+			else
+				PROGRESS_MAX="$DOWNLOADED"
+			fi
 			PERCENT=$((DOWNLOADED * 100 / EXPECTED_SIZE))
 			[ "$PERCENT" -le 99 ] || PERCENT=99
 			PROGRESS_TMP="/tmp/myupdate/progress.tmp"
