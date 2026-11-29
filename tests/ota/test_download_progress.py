@@ -88,6 +88,9 @@ class DownloadProgressContractTests(unittest.TestCase):
         self.assertIn('CLAIM_DIR="$R/dispatch"', scheduler)
         self.assertIn('mv "$REQUEST_DIR" "$CLAIM_DIR"', scheduler)
         self.assertIn('rm -rf "$CLAIM_DIR"', scheduler)
+        self.assertLess(scheduler.index('mkdir "$R/task.lock"'), scheduler.index('mv "$REQUEST_DIR" "$CLAIM_DIR"'))
+        self.assertIn('MYUPDATE_LOCK_HELD=1 "$TASK_SCRIPT"', scheduler)
+        self.assertIn('LOCK_HELD="${MYUPDATE_LOCK_HELD:-0}"', (ROOT / "luci-app-myupdate/root/usr/libexec/myupdate/task.sh").read_text(encoding="utf-8"))
 
     def test_luci_uses_embedded_auto_dismissing_notices(self):
         source = VIEW.read_text(encoding="utf-8")
