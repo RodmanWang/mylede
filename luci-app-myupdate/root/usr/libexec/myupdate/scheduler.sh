@@ -40,8 +40,8 @@ process_manual_request() {
 			;;
 	esac
 
-	# The request directory is atomically published by rpcd, so it is safe to
-	# remove it before running the task. task.sh creates its own execution lock.
+	# The request directory is atomically published by rpcd. The scheduler
+	# owns the execution lock and task.sh reuses it for this dispatch.
 	printf '%s\n' "$REQUEST_ACTION" > "$R/task-action"
 	chmod 600 "$R/task-action"
 	rm -rf "$CLAIM_DIR"
