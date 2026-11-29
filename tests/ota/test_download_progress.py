@@ -37,7 +37,7 @@ class DownloadProgressContractTests(unittest.TestCase):
         self.assertIn('--max-filesize "$CHUNK_LENGTH"', source)
         self.assertNotIn('PROBE_CODE=', source)
         self.assertNotIn('--range 0-0', source)
-        self.assertIn('Content-Range', source)
+        self.assertIn('content-range:', source)
         self.assertIn('download_single || fail', source)
         self.assertIn('/tmp/myupdate/cancel', source)
 
@@ -98,7 +98,7 @@ class DownloadProgressContractTests(unittest.TestCase):
         self.assertIn("start_upload: { call: function() { return start_task('upload'); } }", rpc)
         self.assertIn("callUpload", view)
         self.assertIn("ui.uploadFile('/tmp/myupdate/manual-firmware.bin'", view)
-        self.assertLess(view.index("(_('手动上传'))"), view.index("(_('执行升级'))"))
+        self.assertLess(view.index("手动上传"), view.index("执行升级"))
         self.assertIn('"cgi-io": [ "upload" ]', acl)
         self.assertIn('"/tmp/myupdate/manual-firmware.bin": [ "write" ]', acl)
 
