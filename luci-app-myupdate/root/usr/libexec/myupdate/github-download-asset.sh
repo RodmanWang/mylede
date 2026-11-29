@@ -39,7 +39,15 @@ fi
 chmod 600 "$CFG"
 URL="https://api.github.com/repos/$OWNER/$REPO/releases/assets/$ASSET_ID"
 cancelled
-CODE="$(curl -sS --connect-timeout 10 --max-time 60 --proto '=https' --tlsv1.2 --config "$CFG" -D "$T/headers" -o "$T/body" -w '%{http_code}' "$URL")" || fail '资产 API 请求失败'
+curl -sS --connect-timeout 10 --max-time 60 --proto '=https' --tlsv1.2 --config "$CFG" -D "$T/headers" -o "$T/body" -w '%{http_code}' "$URL" > "$T/api-code" &
+PIDS="$!"
+while kill -0 "$PIDS" 2>/dev/null; do
+	cancelled
+	sleep 1
+done
+wait "$PIDS" || fail '资产 API 请求失败'
+PIDS=""
+CODE="$(cat "$T/api-code" 2>/dev/null || true)"
 case "$CODE" in
 200) mv "$T/body" "$T/file";;
 301|302|303|307|308)
