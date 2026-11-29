@@ -2,7 +2,7 @@
 set -eu
 umask 077
 ACTION="${1:-}"
-case "$ACTION" in check|download|upgrade) ;; *) exit 2;; esac
+case "$ACTION" in check|download|upload|upgrade) ;; *) exit 2;; esac
 R=/tmp/myupdate
 mkdir -p "$R"; chmod 700 "$R"
 LOCK="$R/task.lock"
