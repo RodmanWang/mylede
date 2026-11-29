@@ -1567,7 +1567,7 @@ jobs:
 
           manifest = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
           release = manifest.get("minisign_release") or {}
-          repository = release.get("url", "").rstrip("/")
+          repository = release.get("url", "").rstrip("/").removesuffix(".git")
           version = release.get("version", "")
           digest = release.get("sha256", "")
           if repository != "https://github.com/jedisct1/minisign":
