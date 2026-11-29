@@ -73,7 +73,7 @@ function read_status() {
 		// Preserve unexpected task exits as errors instead of masking them as idle.
 		fs.unlink(RUNTIME + '/progress.json');
 		status.state = 'error';
-		status.message = '后台任务意外退出（任务锁已释放）；中断阶段：' + (status.message || '未知阶段');
+		status.message = '任务进程已结束，但未收到完成状态；最后阶段：' + (status.message || '未知阶段');
 		status.busy = false;
 		return status;
 	}
