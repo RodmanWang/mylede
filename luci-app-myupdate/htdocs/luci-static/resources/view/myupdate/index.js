@@ -87,6 +87,8 @@ return view.extend({
 		}
 
 		var noticeNode = E('span', { 'class': 'myupdate-inline-notice', role: 'status', 'aria-live': 'polite', style: 'display:none' });
+		var uploadProgressText = document.createTextNode('');
+		var manualUploadPending = false;
 		var notify = createInlineNotifier(noticeNode);
 
 		addSettingsHeading('_heading_repo', _('仓库设置'), _('填写 GitHub 仓库地址；公开仓库无需 Token，私有仓库才需要访问令牌。'));
@@ -432,16 +434,21 @@ return view.extend({
 						return reportTaskStart(callDownload(), _('下载并验证任务启动失败'), notify);
 					} }, _('下载验证')),
 					E('button', { 'class': 'btn cbi-button cbi-button-action myupdate-manual-upload-button', click: function() {
-						var uploadProgress = E('span');
+						uploadProgressText.data = _('准备上传固件…');
+						manualUploadPending = false;
 						return callStatus().then(function(st) {
 							if (st && st.busy && (st.action == 'upgrade' || st.state == 'upgrading'))
 								throw new Error(_('升级任务正在执行，不能上传或替换固件。'));
-							return ui.uploadFile('/tmp/myupdate/manual-firmware.bin', uploadProgress,
+							return ui.uploadFile('/tmp/myupdate/manual-firmware.bin', uploadProgressText,
 								_('上传后将从当前 Release 获取签名 Manifest，并校验固件 SHA256；校验通过前不会替换已验证固件。'));
 						}).then(function(reply) {
+							manualUploadPending = true;
+							uploadProgressText.data = _('固件已上传，验证任务正在提交…');
 							notify(_('固件上传完成，正在依据签名 Manifest 验证…'), 'info');
 							return reportTaskStart(callUpload(), _('手动固件验证任务启动失败'), notify);
 						}).catch(function(error) {
+							manualUploadPending = false;
+							uploadProgressText.data = '';
 							notify(error && error.message ? error.message : String(error || _('固件上传失败')), 'error');
 						});
 					} }, _('手动上传')),
@@ -456,7 +463,15 @@ return view.extend({
 		showStatus(statusText, status, progressFill, progressLabel, progressPanel);
 
 		poll.add(function() {
-			return callStatus().then(function(st) { showStatus(statusText, st || {}, progressFill, progressLabel, progressPanel); });
+			return callStatus().then(function(st) {
+				st = st || {};
+				showStatus(statusText, st, progressFill, progressLabel, progressPanel);
+				if (manualUploadPending && st.action == 'upload' && !st.busy &&
+				    [ 'downloaded', 'error', 'current', 'cancelled' ].indexOf(st.state) >= 0) {
+					manualUploadPending = false;
+					uploadProgressText.data = '';
+				}
+			});
 		}, 3);
 
 			var originalPubkeyRender = pubkey.renderWidget;
