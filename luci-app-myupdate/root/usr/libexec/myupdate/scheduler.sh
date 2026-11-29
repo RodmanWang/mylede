@@ -31,6 +31,7 @@ recover_stale_task() {
 					kill -TERM "$LEGACY_PID" 2>/dev/null || true
 					i=0
 					while kill -0 "$LEGACY_PID" 2>/dev/null && [ "$i" -lt 5 ]; do sleep 1; i=$((i + 1)); done
+					kill -0 "$LEGACY_PID" 2>/dev/null && return 0
 				fi
 				;;
 			*) return 0;;
