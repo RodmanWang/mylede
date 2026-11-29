@@ -334,5 +334,6 @@ return { myupdate: {
 	set_token: { args: { token: 'String' }, call: function(request) { return set_token(request.args); } },
 	start_check: { call: function() { return start_task('check'); } },
 	start_download: { call: function() { return start_task('download'); } },
+	start_upload: { call: function() { return start_task('upload'); } },
 	start_upgrade: { call: function() { return start_task('upgrade'); } }
 } };
