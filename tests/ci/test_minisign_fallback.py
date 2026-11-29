@@ -89,8 +89,8 @@ class MinisignFallbackTests(unittest.TestCase):
             makefile = root / "Makefile"
             versions_file = root / "versions.mk"
             manifest = root / "manifest.json"
-            makefile.write_text("PKG_VERSION:=0.11\\nPKG_HASH:=" + INITIAL_HASH + "\\n", encoding="utf-8")
-            versions_file.write_text("PKG_VERSION:=0.11\\nPKG_HASH:=" + INITIAL_HASH + "\\n", encoding="utf-8")
+            makefile.write_text("PKG_VERSION:=0.11\nPKG_HASH:=" + INITIAL_HASH + "\n", encoding="utf-8")
+            versions_file.write_text("PKG_VERSION:=0.11\nPKG_HASH:=" + INITIAL_HASH + "\n", encoding="utf-8")
             manifest.write_text(json.dumps({"minisign_release": {"url": "https://example.com/minisign", "version": "0.12", "sha256": NEW_HASH}}), encoding="utf-8")
             result = subprocess.run([sys.executable, str(UPDATER), str(manifest), str(makefile), str(versions_file)], capture_output=True, text=True)
             self.assertNotEqual(result.returncode, 0)
