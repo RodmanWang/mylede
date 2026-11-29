@@ -108,6 +108,29 @@ class MinisignFallbackTests(unittest.TestCase):
         self.assertIn("release-input/manifest.json", release_step)
         self.assertIn("release-input/manifest.minisig", release_step)
 
+    def test_makefile_uses_the_upstream_release_asset_url(self):
+        makefile = (ROOT / "minisign/Makefile").read_text(encoding="utf-8")
+        versions = (ROOT / "minisign/versions.mk").read_text(encoding="utf-8")
+        self.assertIn(
+            "PKG_SOURCE_URL:=https://github.com/jedisct1/minisign/releases/download/$(PKG_VERSION)",
+            makefile,
+        )
+        self.assertIn("PKG_VERSION:=0.12", versions)
+        self.assertIn(
+            "PKG_HASH:=677e3dd52f559992c72be932d958587b5f731a1a295bcee37be878ed3f585926",
+            versions,
+        )
+
+    def test_preflight_hashes_upstream_release_asset_not_git_archive(self):
+        workflow = (ROOT / ".github/workflows/build.yml").read_text(encoding="utf-8")
+        source_lock = (ROOT / "scripts/resolve-local-source-lock.sh").read_text(encoding="utf-8")
+        self.assertIn(
+            "https://github.com/jedisct1/minisign/releases/download/${MINISIGN_VERSION}/minisign-${MINISIGN_VERSION}.tar.gz",
+            workflow,
+        )
+        self.assertNotIn('git -C "$MINISIGN_REPO" archive', workflow)
+        self.assertIn('archive_url = f"{archive_base_url}/minisign-{minisign_version}.tar.gz"', source_lock)
+
 
 if __name__ == "__main__":
     unittest.main()
