@@ -107,7 +107,11 @@ case "$CODE" in
 					case "$PART_SIZE" in ''|*[!0-9]*) PART_SIZE=0;; esac
 					DOWNLOADED=$((DOWNLOADED + PART_SIZE))
 					PID="$(printf '%s' "$PIDS" | awk -v n="$i" '{ if (n < NF) print $(n+1) }')"
-					[ -n "$PID" ] && kill -0 "$PID" 2>/dev/null && ALL_DONE=0
+					if [ -n "$PID" ] && kill -0 "$PID" 2>/dev/null; then
+						ALL_DONE=0
+					elif [ -n "$PID" ] && [ "$(cat "$T/code.$i" 2>/dev/null || true)" != 206 ]; then
+						return 1
+					fi
 					i=$((i + 1))
 				done
 				publish_progress "$DOWNLOADED"
@@ -151,7 +155,14 @@ case "$CODE" in
 		chmod 600 /tmp/myupdate/progress.json
 	else
 		cancelled
-		curl --fail -sS --connect-timeout 10 --max-time 60 --proto '=https' --tlsv1.2 -o "$T/file" -w '%{http_code}' "$LOC" > "$T/single-code" || fail '资产下载失败'
+		curl --fail -sS --connect-timeout 10 --max-time 60 --proto '=https' --tlsv1.2 -o "$T/file" -w '%{http_code}' "$LOC" > "$T/single-code" &
+		PIDS="$!"
+		while kill -0 "$PIDS" 2>/dev/null; do
+			cancelled
+			sleep 1
+		done
+		wait "$PIDS" || fail '资产下载失败'
+		PIDS=""
 		[ "$(cat "$T/single-code")" = 200 ] || fail "资产下载 HTTP $(cat "$T/single-code")"
 	fi;;
 *) fail "GitHub 资产 API HTTP $CODE";;
