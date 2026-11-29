@@ -82,7 +82,16 @@ case "$CODE" in
 			# an origin that ignores Range does not receive several full downloads.
 			[ "$EXPECTED_SIZE" -ge 8388608 ] || return 1
 			cancelled
-			PROBE_CODE="$(curl -sS --connect-timeout 10 --max-time 1800 --retry 2 --retry-delay 2 --retry-max-time 600 --proto '=https' --tlsv1.2 --range 0-0 -D "$T/probe-headers" -o "$T/probe" -w '%{http_code}' "$LOC")" || return 1
+			curl -sS --connect-timeout 10 --max-time 1800 --retry 2 --retry-delay 2 --retry-max-time 600 --proto '=https' --tlsv1.2 --range 0-0 -D "$T/probe-headers" -o "$T/probe" -w '%{http_code}' "$LOC" > "$T/probe-code" &
+			PIDS="$!"
+			while kill -0 "$PIDS" 2>/dev/null; do
+				cancelled
+				sleep 1
+			done
+			if wait "$PIDS"; then PROBE_OK=1; else PROBE_OK=0; fi
+			PIDS=""
+			[ "$PROBE_OK" -eq 1 ] || return 1
+			PROBE_CODE="$(cat "$T/probe-code" 2>/dev/null || true)"
 			if [ "$PROBE_CODE" = 200 ] && [ "$(wc -c < "$T/probe" | tr -d ' ')" = "$EXPECTED_SIZE" ]; then
 				mv "$T/probe" "$T/file"
 				publish_progress "$EXPECTED_SIZE"
