@@ -318,6 +318,12 @@ function start_task(action) {
 		if (!process_alive(scheduler_pid))
 			return { ok: false, error: 'MyUpdate 后台服务未运行，请先执行 /etc/init.d/myupdate start' };
 
+		// Never let a later click replace an upgrade request during the
+		// short interval before the scheduler acquires the execution lock.
+		let queued_action = trim(fs.readfile(REQUEST + '/action') || '');
+		if (queued_action == 'upgrade')
+			return { ok: false, error: '升级任务已排队，不能被其他操作替换' };
+
 		// New manual requests replace an older queued request. The scheduler
 		// atomically claims a request before dispatching it, so this never
 		// changes a request that is already being executed.
