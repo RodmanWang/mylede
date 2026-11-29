@@ -34,7 +34,8 @@ function showStatus(node, s, progressFill, progressLabel, progressPanel) {
 	if (downloading) {
 		var percent = Math.max(0, Math.min(99, Number(s.download_percent || 0)));
 		progressFill.style.width = percent + '%';
-		progressLabel.textContent = percent + '%　' + formatBytes(s.downloaded_bytes) + ' / ' + formatBytes(s.total_bytes);
+		var phase = s.download_phase == 'probing' ? '正在探测下载服务器能力…　' : '';
+		progressLabel.textContent = phase + percent + '%　' + formatBytes(s.downloaded_bytes) + ' / ' + formatBytes(s.total_bytes);
 	}
 }
 
