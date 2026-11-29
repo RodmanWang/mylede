@@ -211,6 +211,12 @@ function cleanup_task_request(temp_dir, action_file) {
 	if (action_file != null) fs.unlink(action_file);
 	if (temp_dir != null) fs.rmdir(temp_dir);
 }
+function remove_queued_request() {
+	if (fs.access(REQUEST) === true) {
+		fs.unlink(REQUEST + '/action');
+		fs.rmdir(REQUEST);
+	}
+}
 function start_task(action) {
 	if (action != 'check' && action != 'download' && action != 'upgrade')
 		return { ok: false, error: '操作无效' };
@@ -223,11 +229,17 @@ function start_task(action) {
 		    fs.access(RUNTIME) !== true)
 			return { ok: false, error: '无法创建 MyUpdate 运行目录：' + (fs.error() || '未知文件系统错误') };
 
-		if (fs.access(LOCK) === true)
-			return { ok: false, error: '已有 MyUpdate 任务正在执行，请等待任务完成' };
+		let active = fs.access(LOCK) === true;
+		if (active) {
+			let status = read_status();
+			if (status.state == 'upgrading')
+				return { ok: false, error: '设备正在执行固件升级，不能中断或替换升级任务' };
+		}
 
-		if (fs.access(REQUEST) === true)
-			return { ok: false, error: '已有任务正在排队，请稍后查看升级状态' };
+		// New manual requests replace an older queued request. The scheduler
+		// atomically claims a request before dispatching it, so this never
+		// changes a request that is already being executed.
+		remove_queued_request();
 
 		// Publish a complete request by atomically renaming a private temporary
 		// directory. The rpcd handler never forks or waits for a child process.
@@ -245,6 +257,12 @@ function start_task(action) {
 		else {
 			temp_dir = null;
 			action_file = null;
+			if (active) {
+				if (fs.writefile(RUNTIME + '/cancel', 'replace\n') == null)
+					return { ok: false, error: '新任务已排队，但无法通知当前任务停止：' + (fs.error() || '未知文件系统错误') };
+				fs.chmod(RUNTIME + '/cancel', 0o600);
+				return { ok: true, queued: true, replaced: true, message: '已请求停止前一任务，新任务将在停止后执行' };
+			}
 			return { ok: true, queued: true, message: '任务请求已排队，后台服务将在数秒内执行' };
 		}
 	}
