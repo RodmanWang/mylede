@@ -462,6 +462,25 @@ class TestSchedulerRecoveryContract(unittest.TestCase):
 		self.assertIn("status.state = 'error'", rpc)
 
 
+class TestActionButtonStyleContract(unittest.TestCase):
+    def test_five_primary_actions_share_geometry_and_have_distinct_colors(self):
+        view = VIEW.read_text(encoding="utf-8")
+        for action in ("check", "download", "upload", "upgrade", "stop"):
+            self.assertIn("myupdate-action-" + action, view)
+        self.assertIn(".myupdate-actions-primary>.myupdate-action-button{", view)
+        for color_rule in (
+            ".myupdate-actions-primary>.myupdate-action-check{",
+            ".myupdate-actions-primary>.myupdate-action-download{",
+            ".myupdate-actions-primary>.myupdate-action-upload{",
+            ".myupdate-actions-primary>.myupdate-action-upgrade{",
+            ".myupdate-actions-primary>.myupdate-action-stop{",
+        ):
+            self.assertIn(color_rule, view)
+        self.assertIn("min-height:38px;height:38px", view)
+        self.assertIn("border-radius:7px", view)
+        self.assertIn("font-weight:700", view)
+
+
 class TestStopTaskContract(unittest.TestCase):
     def test_stop_task_refuses_upgrade_and_sets_cooperative_cancel(self):
         rpc = RPC.read_text(encoding="utf-8")
