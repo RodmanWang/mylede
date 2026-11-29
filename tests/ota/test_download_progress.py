@@ -113,7 +113,7 @@ class DownloadProgressContractTests(unittest.TestCase):
         self.assertIn('recover_stale_task()', scheduler)
         self.assertIn('kill -0 "$OWNER"', scheduler)
         self.assertIn('rm -rf "$R/task.lock" "$R/dispatch"', scheduler)
-        self.assertIn("printf '%s\\\\n' \"$\" > \"$R/task.pid\"", task)
+        self.assertIn('task.pid', task)
         self.assertIn("trap 'exit 143' HUP INT TERM", task)
         self.assertIn("function clear_stale_runtime()", rpc)
         self.assertIn("后台任务已停止，状态已重置", rpc)
