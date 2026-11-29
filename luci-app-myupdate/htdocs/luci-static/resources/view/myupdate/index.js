@@ -87,7 +87,7 @@ return view.extend({
 		var noticeNode = E('span', { 'class': 'myupdate-inline-notice', role: 'status', 'aria-live': 'polite', style: 'display:none' });
 		var notify = createInlineNotifier(noticeNode);
 
-		addSettingsHeading('_heading_repo', _('仓库与访问设置'), _('填写 GitHub 仓库地址；公开仓库无需 Token，私有仓库才需要访问令牌。'));
+		addSettingsHeading('_heading_repo', _('仓库设置'), _('填写 GitHub 仓库地址；公开仓库无需 Token，私有仓库才需要访问令牌。'));
 		var repo = s.option(form.Value, 'repo_url', _('GitHub 仓库地址'));
 		repo.placeholder = 'https://github.com/OWNER/REPO';
 		repo.description = _('HTTPS 地址，例如 github.com/OWNER/REPO。');
@@ -143,7 +143,7 @@ return view.extend({
 		var originalAutoTimeRender = autoTime.renderWidget;
 		autoTime.renderWidget = function() { return E('div', { 'class': 'myupdate-field-time' }, [ originalAutoTimeRender.apply(this, arguments) ]); };
 
-		addSettingsHeading('_heading_verify', _('固件签名验证'), _('配置项目对应的 Minisign 公钥；只有签名、设备兼容性和 SHA256 校验通过才允许升级。'));
+		addSettingsHeading('_heading_verify', _('签名验证'), _('配置项目对应的 Minisign 公钥；只有签名、设备兼容性和 SHA256 校验通过才允许升级。'));
 		var pubkey = s.option(form.TextValue, 'minisign_public_key', _('Minisign 公钥'));
 		pubkey.rows = 2;
 		pubkey.monospace = true;
@@ -708,7 +708,7 @@ return view.extend({
 					E('div', { 'class': 'myupdate-hero-copy' }, [
 						E('span', { 'class': 'myupdate-hero-eyebrow' }, _('SYSTEM MAINTENANCE')),
 						E('h2', _('固件在线升级')),
-						E('p', _('固件下载后验证 Minisign 签名、设备兼容和 SHA256。验证通过可升级，并按配置恢复，仅接受本项目生成的镜像。'))
+						E('p', _('安全、可靠地管理固件在线升级。'))
 					])
 				]),
 				mapNode
