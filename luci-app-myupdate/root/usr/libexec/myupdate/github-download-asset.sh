@@ -70,10 +70,9 @@ case "$CODE" in
 			[ "$(cat "$T/single-code" 2>/dev/null || true)" = 200 ]
 		}
 		download_parallel() {
-			# Start four real byte-range transfers immediately. There is no
-			# separate capability probe; invalid/ignored ranges fail validation
-			# and are followed by the ordinary single-connection fallback.
-			[ "$EXPECTED_SIZE" -ge 8388608 ] || return 1
+			# Always attempt four real byte-range transfers immediately. There
+			# is no separate capability probe; invalid/ignored ranges fail
+			# validation and fall back to one ordinary connection.
 			cancelled
 			WORKERS=4
 			CHUNK=$(( (EXPECTED_SIZE + WORKERS - 1) / WORKERS ))
