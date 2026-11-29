@@ -56,6 +56,10 @@ def main() -> int:
     if not isinstance(release, dict):
         raise ValueError("manifest is missing minisign_release metadata")
 
+    source_url = release.get("url", "").rstrip("/").removesuffix(".git")
+    if source_url != "https://github.com/jedisct1/minisign":
+        raise ValueError(f"Minisign fallback must come from the upstream repository, got {source_url!r}")
+
     new_version = release.get("version")
     new_sha256 = release.get("sha256")
     if not isinstance(new_version, str) or not VERSION_RE.fullmatch(new_version):
