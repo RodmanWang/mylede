@@ -326,14 +326,15 @@ jobs:
           print(tags[0])
           PY
           )"
-          # Fetch the exact release tag in the repository initialized above,
-          # then create the source archive locally without re-adding origin.
+          # Download the exact upstream Release asset used by minisign/Makefile.
+          # Do not synthesize a Git archive: its bytes and digest differ from the
+          # official release tarball.
           MINISIGN_ARCHIVE="$RUNNER_TEMP/minisign-${MINISIGN_VERSION}.tar.gz"
-          git -C "$MINISIGN_REPO" fetch --no-tags --depth=1 origin "refs/tags/${MINISIGN_VERSION}"
-          git -C "$MINISIGN_REPO" archive --format=tar.gz \
-            --prefix="minisign-${MINISIGN_VERSION}/" FETCH_HEAD > "$MINISIGN_ARCHIVE"
+          MINISIGN_ARCHIVE_URL="https://github.com/jedisct1/minisign/releases/download/${MINISIGN_VERSION}/minisign-${MINISIGN_VERSION}.tar.gz"
+          curl -fL --retry 2 --connect-timeout 10 --max-time 180 \
+            "$MINISIGN_ARCHIVE_URL" -o "$MINISIGN_ARCHIVE"
           [[ -s "$MINISIGN_ARCHIVE" ]] || {
-            echo '::error::从 minisign 锁定的 Git tag 生成源码归档失败或文件为空。'
+            echo '::error::下载 minisign 上游 Release 源码归档失败或文件为空。'
             exit 1
           }
           python3 scripts/validate_minisign_archive.py "$MINISIGN_ARCHIVE" "$MINISIGN_VERSION"
