@@ -100,6 +100,7 @@ function read_status() {
 			status.download_percent = progress.percent ?? 0;
 			status.downloaded_bytes = progress.downloaded_bytes ?? 0;
 			status.total_bytes = progress.total_bytes ?? 0;
+			status.download_phase = progress.phase ?? '';
 		} catch (e) {}
 	}
 	return status;
