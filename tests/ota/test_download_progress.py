@@ -31,7 +31,11 @@ class DownloadProgressContractTests(unittest.TestCase):
         self.assertIn('DOWNLOADED="$(wc -c < "$T/file"', source)
         self.assertIn('"percent":%s,"downloaded_bytes":%s,"total_bytes":%s', source)
         self.assertIn('mv "$PROGRESS_TMP" /tmp/myupdate/progress.json', source)
-        self.assertIn('printf \'%s\\n\' "$RESULT" > "$T/finished"', source)
+        self.assertIn('WORKERS=4', source)
+        self.assertIn('--range "$START-$END"', source)
+        self.assertIn('Content-Range', source)
+        self.assertIn('download_single || fail', source)
+        self.assertIn('/tmp/myupdate/cancel', source)
 
     def test_rpc_exposes_progress_and_luci_renders_it(self):
         rpc = RPC.read_text(encoding="utf-8")
@@ -64,6 +68,25 @@ class DownloadProgressContractTests(unittest.TestCase):
         self.assertIn("--connect-timeout 10 --max-time 35", api)
         self.assertIn("--connect-timeout 10 --max-time 60", downloader)
         self.assertIn("--connect-timeout 10 --max-time 1800", downloader)
+
+
+    def test_manual_actions_replace_cancellable_tasks_but_never_upgrade(self):
+        rpc = RPC.read_text(encoding="utf-8")
+        task = TASK.read_text(encoding="utf-8")
+        self.assertIn("let cancel_active = false", rpc)
+        self.assertIn("RUNTIME + '/task-action'", rpc)
+        self.assertIn("cancel_active = active_action == 'check' || active_action == 'download'", rpc)
+        self.assertIn("fs.writefile(RUNTIME + '/cancel'", rpc)
+        self.assertIn("status.action == 'upgrade'", rpc)
+        self.assertIn("cancel_if_requested()", task)
+        self.assertIn('"action":"%s"', task)
+        self.assertIn('write_status cancelled', task)
+
+    def test_scheduler_claims_requests_atomically_before_dispatch(self):
+        scheduler = (ROOT / "luci-app-myupdate/root/usr/libexec/myupdate/scheduler.sh").read_text(encoding="utf-8")
+        self.assertIn('CLAIM_DIR="$R/dispatch.$"', scheduler)
+        self.assertIn('mv "$REQUEST_DIR" "$CLAIM_DIR"', scheduler)
+        self.assertIn('rm -rf "$CLAIM_DIR"', scheduler)
 
     def test_luci_uses_embedded_auto_dismissing_notices(self):
         source = VIEW.read_text(encoding="utf-8")
