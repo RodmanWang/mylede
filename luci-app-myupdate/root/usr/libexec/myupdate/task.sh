@@ -164,6 +164,30 @@ KERNEL_PARTSIZE="$(sed -n '6p' "$R/verified-manifest.txt")"
 ROOTFS_PARTSIZE="$(sed -n '7p' "$R/verified-manifest.txt")"
 # Download stores the image under /tmp/myupdate, so only /tmp capacity
 # matters here. Partition layout is checked immediately before flashing.
+if [ "$ACTION" = upload ]; then
+	cancel_if_requested
+	LOCAL_IMAGE="$R/manual-firmware.bin"
+	[ -s "$LOCAL_IMAGE" ] || { write_status error '没有找到手动上传的固件文件，请重新上传' true false false; exit 1; }
+	LOCAL_SIZE="$(wc -c < "$LOCAL_IMAGE" | tr -d ' ')"
+	[ "$LOCAL_SIZE" = "$SIZE" ] || {
+		rm -f "$LOCAL_IMAGE"
+		write_status error "手动上传固件大小不匹配：期望 $SIZE 字节，实际 $LOCAL_SIZE 字节" true false false
+		exit 1
+	}
+	write_status verifying '手动固件已上传，正在校验 SHA256 和设备镜像格式' true false false
+	/usr/libexec/myupdate/verify-image.sh "$LOCAL_IMAGE" "$HASH" "$SIZE" >/dev/null || {
+		rm -f "$LOCAL_IMAGE"
+		write_status error '手动上传固件 SHA256 或文件大小校验失败' true false false
+		exit 1
+	}
+	cancel_if_requested
+	mv "$LOCAL_IMAGE" "$R/firmware.bin"
+	printf '%s\\n' "$ASSET" > "$R/image-name"
+	printf '%s\\n' "$VERSION" > "$R/image-version"
+	chmod 600 "$R/firmware.bin" "$R/image-name" "$R/image-version"
+	write_status downloaded "手动固件版本 $VERSION 已通过 SHA256 和签名清单校验；尚未刷写" true true true
+	exit 0
+fi
 if [ "$ACTION" = download ]; then
 	cancel_if_requested
 	write_status downloading "正在下载 $ASSET" true false false
