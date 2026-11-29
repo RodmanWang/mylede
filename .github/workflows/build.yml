@@ -1440,6 +1440,14 @@ jobs:
           name: 固件发布文件
           path: release-input
 
+      - name: 安装 minisign 签名工具
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y minisign
+          sudo apt-get clean
+          sudo rm -rf /var/lib/apt/lists/*
 
       - name: 生成发布清单与 SHA256 校验值
         id: release_meta
@@ -1548,106 +1556,6 @@ jobs:
           TAG="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["tag"])' <<< "$META")"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
-
-      - name: 使用源码锁定版本构建 Minisign 签名工具
-        shell: bash
-        run: |
-          set -Eeuo pipefail
-          sudo apt-get update
-          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-            build-essential cmake libsodium-dev pkg-config ca-certificates
-          sudo apt-get clean
-          sudo rm -rf /var/lib/apt/lists/*
-
-          # The signed manifest carries the exact upstream repository, release
-          # version and archive digest selected by the preflight source lock.
-          readarray -t MINISIGN_LOCK < <(python3 - release-input/manifest.json <<'PY'
-          import json, re, sys
-          from pathlib import Path
-
-          manifest = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
-          release = manifest.get("minisign_release") or {}
-          repository = release.get("url", "")
-          version = release.get("version", "")
-          digest = release.get("sha256", "")
-          if repository.rstrip("/") != "https://github.com/jedisct1/minisign":
-              raise SystemExit(f"Unexpected Minisign source repository: {repository!r}")
-          if not re.fullmatch(r"(0|[1-9][0-9]*)(?:\\.(0|[1-9][0-9]*))+", version):
-              raise SystemExit(f"Invalid locked Minisign release version: {version!r}")
-          if not re.fullmatch(r"[0-9a-f]{64}", digest):
-              raise SystemExit(f"Invalid locked Minisign source SHA-256: {digest!r}")
-          print(repository.rstrip("/"))
-          print(version)
-          print(digest)
-          PY
-          )
-          if (( ${#MINISIGN_LOCK[@]} != 3 )); then
-            echo '::error::Manifest 中的 Minisign 源码锁定信息不完整。'
-            exit 1
-          fi
-          MINISIGN_REPOSITORY="${MINISIGN_LOCK[0]}"
-          MINISIGN_VERSION="${MINISIGN_LOCK[1]}"
-          MINISIGN_SHA256="${MINISIGN_LOCK[2]}"
-          MINISIGN_ARCHIVE_URL="${MINISIGN_REPOSITORY}/archive/refs/tags/${MINISIGN_VERSION}"
-          ARCHIVE="$RUNNER_TEMP/minisign-${MINISIGN_VERSION}.tar.gz"
-          SOURCE_DIR="$RUNNER_TEMP/minisign-source"
-          BUILD_DIR="$RUNNER_TEMP/minisign-build"
-          INSTALL_DIR="$RUNNER_TEMP/minisign-install"
-
-          curl --fail --location --retry 3 --connect-timeout 15 \
-            "$MINISIGN_ARCHIVE_URL" --output "$ARCHIVE"
-          printf '%s  %s\\n' "$MINISIGN_SHA256" "$ARCHIVE" | sha256sum --check -
-          mkdir -p "$SOURCE_DIR"
-          tar -xzf "$ARCHIVE" --strip-components=1 -C "$SOURCE_DIR"
-
-          # Fail closed if the locked tag's own CMake metadata does not identify
-          # the same major/minor release as the manifest.
-          python3 - "$SOURCE_DIR/CMakeLists.txt" "$MINISIGN_VERSION" <<'PY'
-          import re, sys
-          from pathlib import Path
-
-          source = Path(sys.argv[1]).read_text(encoding="utf-8")
-          version = sys.argv[2]
-          fields = {}
-          for name in ("MAJOR", "MINOR", "PATCH"):
-              match = re.search(
-                  rf'set\\(CPACK_PACKAGE_VERSION_{name} "([0-9]+)"\\)',
-                  source,
-              )
-              if not match:
-                  raise SystemExit(f"Minisign CMakeLists.txt lacks version field {name}")
-              fields[name.lower()] = match.group(1)
-          source_version = ".".join(fields[name] for name in ("major", "minor", "patch"))
-          if ".".join(source_version.split(".")[:2]) != ".".join(version.split(".")[:2]):
-              raise SystemExit(
-                  f"Minisign source version mismatch: lock={version}, source={source_version}"
-              )
-          print(f"Building locked upstream Minisign {source_version}")
-          PY
-
-          cmake -S "$SOURCE_DIR" -B "$BUILD_DIR" \
-            -DCMAKE_BUILD_TYPE=Release \
-            -DCMAKE_INSTALL_PREFIX="$INSTALL_DIR" \
-            -DBUILD_STATIC_EXECUTABLES=OFF
-          cmake --build "$BUILD_DIR" --parallel "$(nproc)"
-          cmake --install "$BUILD_DIR"
-
-          MINISIGN_BIN="$INSTALL_DIR/bin/minisign"
-          [[ -x "$MINISIGN_BIN" ]] || {
-            echo '::error::从锁定源码构建后未找到 minisign 可执行文件。'
-            exit 1
-          }
-          TEST_DIR="$RUNNER_TEMP/minisign-smoke-test"
-          mkdir -p "$TEST_DIR"
-          "$MINISIGN_BIN" -G -W -s "$TEST_DIR/test.key" -p "$TEST_DIR/test.pub"
-          printf 'MyLEDE Minisign release smoke test\\n' > "$TEST_DIR/message.txt"
-          "$MINISIGN_BIN" -S -W -s "$TEST_DIR/test.key" \
-            -m "$TEST_DIR/message.txt" -x "$TEST_DIR/message.minisig"
-          "$MINISIGN_BIN" -V -p "$TEST_DIR/test.pub" \
-            -m "$TEST_DIR/message.txt" -x "$TEST_DIR/message.minisig"
-          rm -rf "$TEST_DIR"
-          echo "$INSTALL_DIR/bin" >> "$GITHUB_PATH"
-          echo "已从校验通过的上游源码构建并验证 Minisign $MINISIGN_VERSION。"
 
       - name: 使用 minisign 对发布清单进行签名
         env:
