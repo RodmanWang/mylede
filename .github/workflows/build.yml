@@ -209,7 +209,7 @@ jobs:
 
           def github_git_url(source_url, source_name):
               match = re.match(
-                  r"^https://github\.com/([^/]+/[^/]+?)(?:\.git)?(?:/archive/.*)?$",
+                  r"^https://github\.com/([^/]+/[^/]+?)(?:\.git)?(?:/(?:archive/.*|releases/download/[^/]+))?/?$",
                   source_url,
               )
               if not match:
