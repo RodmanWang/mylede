@@ -1590,19 +1590,18 @@ jobs:
           MINISIGN_VERSION="${MINISIGN_LOCK[1]}"
           MINISIGN_SHA256="${MINISIGN_LOCK[2]}"
           ARCHIVE="$RUNNER_TEMP/minisign-${MINISIGN_VERSION}.tar.gz"
+          SOURCE_ARCHIVE="/home/ubuntu/dl/minisign-${MINISIGN_VERSION}.tar.gz"
           SOURCE_DIR="$RUNNER_TEMP/minisign-source"
           BUILD_DIR="$RUNNER_TEMP/minisign-build"
           INSTALL_DIR="$RUNNER_TEMP/minisign-install"
-          MINISIGN_GIT="$RUNNER_TEMP/minisign-git"
 
-          # Recreate the exact git-archive format used by source preflight;
-          # GitHub's generated tarball would not match the locked archive hash.
-          git init "$MINISIGN_GIT"
-          git -C "$MINISIGN_GIT" remote add origin "$MINISIGN_REPOSITORY"
-          git -C "$MINISIGN_GIT" fetch --no-tags --depth=1 origin \
-            "refs/tags/${MINISIGN_VERSION}"
-          git -C "$MINISIGN_GIT" archive --format=tar.gz \
-            --prefix="minisign-${MINISIGN_VERSION}/" FETCH_HEAD > "$ARCHIVE"
+          # Reuse the exact upstream Release asset downloaded and hashed by
+          # source preflight; never regenerate a different archive from Git.
+          [[ -s "$SOURCE_ARCHIVE" ]] || {
+            echo "::error::源码锁定工件缺少上游 Minisign Release 归档：$SOURCE_ARCHIVE"
+            exit 1
+          }
+          cp "$SOURCE_ARCHIVE" "$ARCHIVE"
           printf '%s  %s\n' "$MINISIGN_SHA256" "$ARCHIVE" | sha256sum --check -
           mkdir -p "$SOURCE_DIR"
           tar -xzf "$ARCHIVE" --strip-components=1 -C "$SOURCE_DIR"
