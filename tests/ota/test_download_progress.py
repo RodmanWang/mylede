@@ -107,8 +107,9 @@ class DownloadProgressContractTests(unittest.TestCase):
         self.assertIn("manualUploadPending && st.action == 'upload' && !st.busy", view)
         self.assertIn("printf '%s\\n' \"$ASSET\" > \"$R/image-name\"", task)
         self.assertLess(view.index("手动上传"), view.index("执行升级"))
-        self.assertIn('"cgi-io": [ "upload" ]', acl)
-        self.assertIn('"/tmp/myupdate/manual-firmware.bin": [ "write" ]', acl)
+        acl_data = json.loads(acl)
+        self.assertEqual(acl_data["luci-app-myupdate"]["write"]["cgi-io"], ["upload"])
+        self.assertEqual(acl_data["luci-app-myupdate"]["write"]["file"]["/tmp/myupdate/manual-firmware.bin"], ["write"])
 
     def test_service_stop_cancels_download_and_scheduler_recovers_orphaned_locks(self):
         init = (ROOT / "luci-app-myupdate/root/etc/init.d/myupdate").read_text(encoding="utf-8")
