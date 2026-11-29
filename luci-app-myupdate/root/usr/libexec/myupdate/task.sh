@@ -12,11 +12,15 @@ if [ "$LOCK_HELD" = 1 ]; then
 else
 	if ! mkdir "$LOCK" 2>/dev/null; then exit 1; fi
 	printf '%s\n' "$ACTION" > "$R/task-action"
-	chmod 600 "$R/task-action"
+	printf '%s\n' "$" > "$R/task-owner"
+	chmod 600 "$R/task-action" "$R/task-owner"
 	rm -f "$R/cancel"
 fi
+printf '%s\n' "$" > "$R/task.pid"
+chmod 600 "$R/task.pid"
 rm -f "$R/progress.json"
-trap 'rm -f "$R/task-action"; rmdir "$LOCK" 2>/dev/null || true' EXIT
+trap 'rm -f "$R/task.pid" "$R/task-owner" "$R/task-action"; rmdir "$LOCK" 2>/dev/null || true' EXIT
+trap 'exit 143' HUP INT TERM
 STATUS="$R/status.json"
 . /etc/openwrt_release
 CFG() { uci -q get "myupdate.main.$1" 2>/dev/null || printf '%s' "$2"; }
