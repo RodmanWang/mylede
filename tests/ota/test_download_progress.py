@@ -31,7 +31,7 @@ class DownloadProgressContractTests(unittest.TestCase):
         self.assertIn('DOWNLOADED="$(wc -c < "$T/file"', source)
         self.assertIn('"percent":%s,"downloaded_bytes":%s,"total_bytes":%s', source)
         self.assertIn('mv "$PROGRESS_TMP" /tmp/myupdate/progress.json', source)
-        self.assertIn('WORKERS=4', source)
+        self.assertIn('WORKERS=8', source)
         self.assertNotIn('[ "$EXPECTED_SIZE" -ge 8388608 ]', source)
         self.assertIn('--range "$START-$END"', source)
         self.assertIn('--max-filesize "$CHUNK_LENGTH"', source)
@@ -40,6 +40,8 @@ class DownloadProgressContractTests(unittest.TestCase):
         self.assertIn('content-range:', source)
         self.assertIn('download_single || fail', source)
         self.assertIn('/tmp/myupdate/cancel', source)
+        self.assertIn('Parallel range download failed validation; falling back to a single connection', source)
+        self.assertIn('Range worker $i failed', source)
 
     def test_rpc_exposes_progress_and_luci_renders_it(self):
         rpc = RPC.read_text(encoding="utf-8")
@@ -116,7 +118,9 @@ class DownloadProgressContractTests(unittest.TestCase):
         self.assertIn('task.pid', task)
         self.assertIn("trap 'exit 143' HUP INT TERM", task)
         self.assertIn("function clear_stale_runtime()", rpc)
-        self.assertIn("后台任务已停止，状态已重置", rpc)
+        self.assertIn("后台任务意外退出（任务锁已释放）", rpc)
+        self.assertIn("status.state = 'error'", rpc)
+        self.assertNotIn("return idle_status('后台任务已停止，状态已重置", rpc)
 
     def test_scheduler_claims_requests_atomically_before_dispatch(self):
         scheduler = (ROOT / "luci-app-myupdate/root/usr/libexec/myupdate/scheduler.sh").read_text(encoding="utf-8")
