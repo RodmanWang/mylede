@@ -230,10 +230,15 @@ function start_task(action) {
 			return { ok: false, error: '无法创建 MyUpdate 运行目录：' + (fs.error() || '未知文件系统错误') };
 
 		let active = fs.access(LOCK) === true;
+		let cancel_active = false;
 		if (active) {
 			let status = read_status();
-			if (status.action == 'upgrade' || status.state == 'upgrading')
+			let active_action = trim(fs.readfile(RUNTIME + '/task-action') || '');
+			if (active_action == 'upgrade' || status.action == 'upgrade' || status.state == 'upgrading')
 				return { ok: false, error: '升级任务正在执行，不能中断或替换升级任务' };
+			// If the task has only just acquired its lock, queue the replacement
+			// without cancelling it until its action type is known.
+			cancel_active = active_action == 'check' || active_action == 'download';
 		}
 
 		// New manual requests replace an older queued request. The scheduler
@@ -257,12 +262,14 @@ function start_task(action) {
 		else {
 			temp_dir = null;
 			action_file = null;
-			if (active) {
+			if (active && cancel_active) {
 				if (fs.writefile(RUNTIME + '/cancel', 'replace\n') == null)
 					return { ok: false, error: '新任务已排队，但无法通知当前任务停止：' + (fs.error() || '未知文件系统错误') };
 				fs.chmod(RUNTIME + '/cancel', 0o600);
 				return { ok: true, queued: true, replaced: true, message: '已请求停止前一任务，新任务将在停止后执行' };
 			}
+			if (active)
+				return { ok: true, queued: true, message: '任务正在启动，新请求已排队，将在当前任务结束后执行' };
 			return { ok: true, queued: true, message: '任务请求已排队，后台服务将在数秒内执行' };
 		}
 	}
