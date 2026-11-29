@@ -11,15 +11,60 @@ const REQUEST = RUNTIME + '/request';
 const LOCK = RUNTIME + '/task.lock';
 
 function cursor() { return uci.cursor(); }
-function read_status() {
-	let raw = fs.readfile(STATUS);
-	if (raw == null || raw == '') return {
-		state: 'idle', message: '尚未检查更新', current_version: '', latest_version: '',
+function idle_status(message) {
+	return {
+		state: 'idle', message: message || '尚未检查更新', current_version: '', latest_version: '',
 		update_available: false, image_ready: false, image_verified: false, busy: false, updated_at: ''
 	};
+}
+function process_alive(pid) {
+	return type(pid) == 'string' && match(pid, /^[0-9]+$/) && fs.access('/proc/' + pid) === true;
+}
+function clear_stale_runtime() {
+	fs.unlink(RUNTIME + '/task.pid');
+	fs.unlink(RUNTIME + '/task-owner');
+	fs.unlink(RUNTIME + '/task-action');
+	fs.unlink(RUNTIME + '/cancel');
+	fs.unlink(RUNTIME + '/progress.json');
+	fs.unlink(RUNTIME + '/progress.tmp');
+	fs.rmdir(LOCK);
+}
+function read_status() {
+	let raw = fs.readfile(STATUS);
+	let status = raw == null || raw == '' ? idle_status() : null;
 	try {
-		let status = json(raw);
-		let progress_raw = fs.readfile(RUNTIME + '/progress.json');
+		if (raw != null && raw != '') status = json(raw);
+	} catch (e) {
+		status = { state: 'error', message: '状态文件无法解析', busy: false };
+	}
+	let action = trim(fs.readfile(RUNTIME + '/task-action') || status.action || '');
+	let owner = trim(fs.readfile(RUNTIME + '/task-owner') || '');
+	let pid = trim(fs.readfile(RUNTIME + '/task.pid') || '');
+	if (fs.access(LOCK) === true) {
+		let owner_alive = process_alive(owner);
+		let task_alive = process_alive(pid);
+		// A stale lock from an older package may have no PID metadata at all.
+		// A live upgrade PID is always protected, including sysupgrade after exec.
+		if (action == 'upgrade' && task_alive)
+			return status;
+		if ((owner != '' && !owner_alive && !task_alive) ||
+		    (owner == '' && pid != '' && !task_alive) ||
+		    (owner == '' && pid == '' && status.busy !== true && status.state != 'upgrading')) {
+			clear_stale_runtime();
+			fs.unlink(STATUS);
+			return idle_status('检测到后台任务已退出，已清理遗留任务锁；可以重新发起操作');
+		}
+		if (owner != '' && !owner_alive && task_alive) {
+			fs.writefile(RUNTIME + '/cancel', 'orphaned task\\n');
+			return status;
+		}
+	}
+	else if (status.busy === true || [ 'running', 'downloading', 'verifying', 'upgrading' ].indexOf(status.state) >= 0) {
+		fs.unlink(RUNTIME + '/progress.json');
+		fs.unlink(STATUS);
+		return idle_status('后台任务已停止，状态已重置；可以重新发起操作');
+	}
+	let progress_raw = fs.readfile(RUNTIME + '/progress.json');
 		if (progress_raw != null && progress_raw != '') {
 			try {
 				let progress = json(progress_raw);
