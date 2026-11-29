@@ -90,7 +90,8 @@ process_manual_request() {
 	# the gap in which rpcd could otherwise queue a second action while the
 	# first request had been claimed but task.sh had not yet started.
 	mkdir "$R/task.lock" 2>/dev/null || return 0
-	printf '%s\n' "$" > "$R/task-owner"
+	IFS=' ' read -r SCHEDULER_PID _ < /proc/self/stat
+	printf '%s\n' "$SCHEDULER_PID" > "$R/task-owner"
 	chmod 600 "$R/task-owner"
 	CLAIM_DIR="$R/dispatch"
 	[ ! -e "$CLAIM_DIR" ] || rm -rf "$CLAIM_DIR"
