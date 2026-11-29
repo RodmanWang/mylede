@@ -7,7 +7,8 @@ stop_service() {
 	R=/tmp/myupdate
 	[ -d "$R/task.lock" ] || return 0
 	ACTION="$(cat "$R/task-action" 2>/dev/null || true)"
-	[ "$ACTION" != upgrade ] || {
+	STATE="$(jsonfilter -i "$R/status.json" -e '@.state' 2>/dev/null || true)"
+	[ "$ACTION" != upgrade ] && [ "$STATE" != upgrading ] || {
 		logger -t myupdate "升级任务正在执行，停止服务请求不会中断刷写"
 		return 0
 	}
