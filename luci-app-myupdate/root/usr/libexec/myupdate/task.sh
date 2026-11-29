@@ -7,7 +7,7 @@ R=/tmp/myupdate
 mkdir -p "$R"; chmod 700 "$R"
 LOCK="$R/task.lock"
 if ! mkdir "$LOCK" 2>/dev/null; then exit 1; fi
-printf '%s\\n' "$ACTION" > "$R/task-action"
+printf '%s\n' "$ACTION" > "$R/task-action"
 chmod 600 "$R/task-action"
 rm -f "$R/cancel" "$R/progress.json"
 if [ "$ACTION" = download ]; then
