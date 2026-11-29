@@ -70,21 +70,11 @@ case "$CODE" in
 			[ "$(cat "$T/single-code" 2>/dev/null || true)" = 200 ]
 		}
 		download_parallel() {
-			# Keep small assets on one connection; larger firmware images use
-			# four workers only after the origin proves byte-range support.
+			# Start four real byte-range transfers immediately. There is no
+			# separate capability probe; invalid/ignored ranges fail validation
+			# and are followed by the ordinary single-connection fallback.
 			[ "$EXPECTED_SIZE" -ge 8388608 ] || return 1
-			# Probe byte-range support before launching workers. Servers that
-			# ignore Range (or return an invalid Content-Range) use one stream.
 			cancelled
-			PROBE_CODE="$(curl -sS --connect-timeout 10 --max-time 30 --proto '=https' --tlsv1.2 --range 0-0 -D "$T/probe-headers" -o "$T/probe" -w '%{http_code}' "$LOC")" || return 1
-			if [ "$PROBE_CODE" = 200 ] && [ "$(wc -c < "$T/probe" | tr -d ' ')" = "$EXPECTED_SIZE" ]; then
-				mv "$T/probe" "$T/file"
-				return 0
-			fi
-			PROBE_RANGE="$(awk 'tolower($1)=="content-range:" { sub(/\r$/, "", $3); print tolower($2) " " $3 }' "$T/probe-headers")"
-			[ "$PROBE_CODE" = 206 ] && [ "$PROBE_RANGE" = "bytes 0-0/$EXPECTED_SIZE" ] &&
-				[ "$(wc -c < "$T/probe" | tr -d ' ')" = 1 ] || return 1
-			rm -f "$T/probe"
 			WORKERS=4
 			CHUNK=$(( (EXPECTED_SIZE + WORKERS - 1) / WORKERS ))
 			i=0
@@ -93,7 +83,8 @@ case "$CODE" in
 				END=$((START + CHUNK - 1))
 				[ "$END" -lt "$EXPECTED_SIZE" ] || END=$((EXPECTED_SIZE - 1))
 				if [ "$START" -lt "$EXPECTED_SIZE" ]; then
-					curl --fail -sS --connect-timeout 10 --max-time 1800 --proto '=https' --tlsv1.2 --range "$START-$END" -D "$T/headers.$i" -o "$T/part.$i" -w '%{http_code}' "$LOC" > "$T/code.$i" &
+					CHUNK_LENGTH=$((END - START + 1))
+					curl --fail -sS --connect-timeout 10 --max-time 1800 --max-filesize "$CHUNK_LENGTH" --proto '=https' --tlsv1.2 --range "$START-$END" -D "$T/headers.$i" -o "$T/part.$i" -w '%{http_code}' "$LOC" > "$T/code.$i" &
 					PIDS="$PIDS $!"
 				fi
 				i=$((i + 1))
