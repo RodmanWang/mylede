@@ -81,7 +81,7 @@ process_manual_request() {
 
 	REQUEST_ACTION="$(cat "$CLAIM_DIR/action" 2>/dev/null || true)"
 	case "$REQUEST_ACTION" in
-		check|download|upgrade) ;;
+		check|download|upload|upgrade) ;;
 		*)
 			rm -rf "$CLAIM_DIR"
 			rm -f "$R/task-owner"
