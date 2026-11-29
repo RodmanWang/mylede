@@ -85,7 +85,7 @@ function read_status() {
 			return status;
 		}
 	}
-	else if (status.busy === true || [ 'running', 'downloading', 'verifying', 'upgrading' ].indexOf(status.state) >= 0) {
+	else if (pending_action == '' && (status.busy === true || [ 'running', 'downloading', 'verifying', 'upgrading' ].indexOf(status.state) >= 0)) {
 		// Preserve the last task stage when the task process ended without a final status.
 		fs.unlink(RUNTIME + '/progress.json');
 		status.state = 'error';
