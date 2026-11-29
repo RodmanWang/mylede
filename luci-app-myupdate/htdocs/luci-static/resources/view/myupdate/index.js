@@ -59,9 +59,11 @@ function reportTaskStart(promise, fallback, notify) {
 			notify(result && result.error ? result.error : fallback, 'error');
 		else if (result.queued)
 			notify(result.message || _('任务请求已排队，后台服务将在数秒内执行。'), 'info');
+		return result;
 	}).catch(function(error) {
 		var message = error && error.message ? error.message : String(error || fallback);
 		notify(message, 'error');
+		return { ok: false, error: message };
 	});
 }
 
@@ -445,7 +447,12 @@ return view.extend({
 							manualUploadPending = true;
 							uploadProgressText.data = _('固件已上传，验证任务正在提交…');
 							notify(_('固件上传完成，正在依据签名 Manifest 验证…'), 'info');
-							return reportTaskStart(callUpload(), _('手动固件验证任务启动失败'), notify);
+							return reportTaskStart(callUpload(), _('手动固件验证任务启动失败'), notify).then(function(result) {
+								if (!result || !result.ok) {
+									manualUploadPending = false;
+									uploadProgressText.data = '';
+								}
+							});
 						}).catch(function(error) {
 							manualUploadPending = false;
 							uploadProgressText.data = '';
