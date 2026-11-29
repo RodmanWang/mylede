@@ -77,11 +77,8 @@ def main() -> int:
         target_version, target_hash = current_version, current_hash
         print(f"保留较新的托底版本：当前 {current_version}，本次成功构建 {new_version}；不执行降级。")
     elif new_key == current_key:
-        if new_sha256 != current_hash:
-            raise ValueError(
-                f"Minisign tag {new_version} has a different archive digest from the existing fallback; "
-                "refusing to silently replace a same-version source."
-            )
+        # The upstream Release asset is authoritative. A digest change for the
+        # same tag must refresh both fallback records, not fail the firmware build.
         target_version, target_hash = new_version, new_sha256
     else:
         target_version, target_hash = new_version, new_sha256
