@@ -16,8 +16,8 @@ json_escape() { printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'; }
 write_status() {
 	STATE="$1"; MSG="$2"; UPDATE="${3:-false}"; READY="${4:-false}"; VERIFIED="${5:-false}"; CURRENT="${6:-${CURRENT_VERSION:-}}"; LATEST="${7:-${LATEST:-}}"
 	TMP="$R/status.tmp"
-	printf '{"state":"%s","message":"%s","current_version":"%s","latest_version":"%s","update_available":%s,"image_ready":%s,"image_verified":%s,"busy":%s,"updated_at":"%s"}\n' \
-		"$(json_escape "$STATE")" "$(json_escape "$MSG")" "$(json_escape "$CURRENT")" "$(json_escape "$LATEST")" \
+	printf '{"state":"%s","action":"%s","message":"%s","current_version":"%s","latest_version":"%s","update_available":%s,"image_ready":%s,"image_verified":%s,"busy":%s,"updated_at":"%s"}\n' \
+		"$(json_escape "$STATE")" "$(json_escape "$ACTION")" "$(json_escape "$MSG")" "$(json_escape "$CURRENT")" "$(json_escape "$LATEST")" \
 		"$UPDATE" "$READY" "$VERIFIED" "$(case "$STATE" in running|downloading|verifying|upgrading) echo true;; *) echo false;; esac)" \
 		"$(date -Iseconds 2>/dev/null || date)" > "$TMP"
 	chmod 600 "$TMP"; mv "$TMP" "$STATUS"
