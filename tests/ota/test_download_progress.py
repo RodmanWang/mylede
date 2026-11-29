@@ -449,9 +449,6 @@ class DownloadProgressContractTests(unittest.TestCase):
         self.assertIn('API_ERROR="$(cat "$R/api-error" 2>/dev/null || true)"', task)
         self.assertIn('${API_ERROR:-查询 GitHub Release 失败}', task)
 
-if __name__ == "__main__":
-    unittest.main()
-
 
 class TestStopTaskContract(unittest.TestCase):
     def test_stop_task_refuses_upgrade_and_sets_cooperative_cancel(self):
@@ -472,3 +469,6 @@ class TestStopTaskContract(unittest.TestCase):
         self.assertLess(row.index("执行升级"), row.index("停止任务"))
         self.assertIn("method: 'stop_task'", view)
         self.assertIn(".myupdate-stop-button{background:", view)
+
+if __name__ == "__main__":
+    unittest.main()
