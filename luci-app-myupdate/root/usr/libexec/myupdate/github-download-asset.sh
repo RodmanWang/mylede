@@ -39,7 +39,7 @@ fi
 chmod 600 "$CFG"
 URL="https://api.github.com/repos/$OWNER/$REPO/releases/assets/$ASSET_ID"
 cancelled
-curl -sS --connect-timeout 10 --max-time 60 --proto '=https' --tlsv1.2 --config "$CFG" -D "$T/headers" -o "$T/body" -w '%{http_code}' "$URL" > "$T/api-code" &
+curl -sS --connect-timeout 10 --max-time 300 --retry 3 --retry-delay 2 --retry-max-time 600 --proto '=https' --tlsv1.2 --config "$CFG" -D "$T/headers" -o "$T/body" -w '%{http_code}' "$URL" > "$T/api-code" &
 PIDS="$!"
 while kill -0 "$PIDS" 2>/dev/null; do
 	cancelled
@@ -64,7 +64,7 @@ case "$CODE" in
 		}
 		download_single() {
 			rm -f "$T/file" "$T/single-code"
-			curl --fail -sS --connect-timeout 10 --max-time 1800 --proto '=https' --tlsv1.2 -o "$T/file" -w '%{http_code}' "$LOC" > "$T/single-code" &
+			curl --fail -sS --connect-timeout 10 --max-time 1800 --retry 2 --retry-delay 2 --retry-max-time 600 --proto '=https' --tlsv1.2 -o "$T/file" -w '%{http_code}' "$LOC" > "$T/single-code" &
 			PIDS="$!"
 			while kill -0 "$PIDS" 2>/dev/null; do
 				cancelled
@@ -78,11 +78,21 @@ case "$CODE" in
 			[ "$(cat "$T/single-code" 2>/dev/null || true)" = 200 ]
 		}
 		download_parallel() {
-			# Always attempt eight real byte-range transfers immediately. There
-			# is no separate capability probe; invalid/ignored ranges fail
-			# validation and fall back to one ordinary connection.
+			# Keep small assets on one connection. Probe Range support first so
+			# an origin that ignores Range does not receive several full downloads.
+			[ "$EXPECTED_SIZE" -ge 8388608 ] || return 1
 			cancelled
-			WORKERS=8
+			PROBE_CODE="$(curl -sS --connect-timeout 10 --max-time 1800 --retry 2 --retry-delay 2 --retry-max-time 600 --proto '=https' --tlsv1.2 --range 0-0 -D "$T/probe-headers" -o "$T/probe" -w '%{http_code}' "$LOC")" || return 1
+			if [ "$PROBE_CODE" = 200 ] && [ "$(wc -c < "$T/probe" | tr -d ' ')" = "$EXPECTED_SIZE" ]; then
+				mv "$T/probe" "$T/file"
+				publish_progress "$EXPECTED_SIZE"
+				return 0
+			fi
+			PROBE_RANGE="$(awk 'tolower($1)=="content-range:" { sub(/\r$/, "", $3); print tolower($2) " " $3 }' "$T/probe-headers")"
+			[ "$PROBE_CODE" = 206 ] && [ "$PROBE_RANGE" = "bytes 0-0/$EXPECTED_SIZE" ] &&
+				[ "$(wc -c < "$T/probe" | tr -d ' ')" = 1 ] || return 1
+			rm -f "$T/probe"
+			WORKERS=4
 			CHUNK=$(( (EXPECTED_SIZE + WORKERS - 1) / WORKERS ))
 			i=0
 			while [ "$i" -lt "$WORKERS" ]; do
@@ -91,7 +101,7 @@ case "$CODE" in
 				[ "$END" -lt "$EXPECTED_SIZE" ] || END=$((EXPECTED_SIZE - 1))
 				if [ "$START" -lt "$EXPECTED_SIZE" ]; then
 					CHUNK_LENGTH=$((END - START + 1))
-					curl --fail -sS --connect-timeout 10 --max-time 1800 --max-filesize "$CHUNK_LENGTH" --proto '=https' --tlsv1.2 --range "$START-$END" -D "$T/headers.$i" -o "$T/part.$i" -w '%{http_code}' "$LOC" > "$T/code.$i" &
+					curl --fail -sS --connect-timeout 10 --max-time 1800 --retry 2 --retry-delay 2 --retry-max-time 600 --max-filesize "$CHUNK_LENGTH" --proto '=https' --tlsv1.2 --range "$START-$END" -D "$T/headers.$i" -o "$T/part.$i" -w '%{http_code}' "$LOC" > "$T/code.$i" &
 					PIDS="$PIDS $!"
 				fi
 				i=$((i + 1))
@@ -158,7 +168,7 @@ case "$CODE" in
 		chmod 600 /tmp/myupdate/progress.json
 	else
 		cancelled
-		curl --fail -sS --connect-timeout 10 --max-time 60 --proto '=https' --tlsv1.2 -o "$T/file" -w '%{http_code}' "$LOC" > "$T/single-code" &
+		curl --fail -sS --connect-timeout 10 --max-time 300 --retry 3 --retry-delay 2 --retry-max-time 600 --proto '=https' --tlsv1.2 -o "$T/file" -w '%{http_code}' "$LOC" > "$T/single-code" &
 		PIDS="$!"
 		while kill -0 "$PIDS" 2>/dev/null; do
 			cancelled
