@@ -516,7 +516,11 @@ class TestStopTaskContract(unittest.TestCase):
         # poll in that interval must not unlink the successful terminal status.
         self.assertIn("scheduler.sh is the sole authority for recovering genuinely stale locks.", rpc)
         self.assertNotIn("(owner == '' && pid == '' && status.busy !== true && status.state != 'upgrading')", rpc)
-        self.assertIn("fs.unlink(STATUS);", rpc)  # retained only for proven stale-owner/PID cases
+        stale_recovery = rpc.split("if ((owner != '' && !owner_alive && !task_alive)", 1)[1].split("\n\t\t}", 1)[0]
+        self.assertIn("clear_stale_runtime();", stale_recovery)
+        self.assertNotIn("fs.unlink(STATUS);", stale_recovery)
+        self.assertIn("status.state = 'error';", stale_recovery)
+        self.assertIn("最后阶段：", stale_recovery)
 
     def test_stop_button_follows_upgrade_button_and_has_distinct_style(self):
         view = VIEW.read_text(encoding="utf-8")
