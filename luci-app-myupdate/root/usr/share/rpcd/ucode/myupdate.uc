@@ -281,7 +281,7 @@ function start_task(action) {
 				return { ok: false, error: '升级任务正在执行，不能中断或替换升级任务' };
 			// If the task has only just acquired its lock, queue the replacement
 			// without cancelling it until its action type is known.
-			cancel_active = active_action == 'check' || active_action == 'download';
+			cancel_active = active_action == 'check' || active_action == 'download' || active_action == 'upload';
 		}
 
 		// New manual requests replace an older queued request. The scheduler
