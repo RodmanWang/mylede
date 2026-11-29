@@ -702,7 +702,7 @@ return view.extend({
 				.myupdate-progress{box-shadow:inset 0 1px 2px rgba(15,23,42,.025)}
 
 				/* Modern compact visual system: scoped to MyUpdate, without changing CBI geometry. */
-				.myupdate-page{color:var(--text-color-high,#253246);color-scheme:normal}
+				.myupdate-page{color:var(--text-color-high,#253246)}
 				.myupdate-hero{background:linear-gradient(120deg,var(--background-color-high,#fff) 0%,var(--background-color,#f6f8fb) 100%);border-color:var(--border-color-medium,#d8e0e9)}
 				.myupdate-hero-eyebrow{color:var(--primary-color,#2563eb);letter-spacing:.16em}
 				.myupdate-hero-author{letter-spacing:.01em}
