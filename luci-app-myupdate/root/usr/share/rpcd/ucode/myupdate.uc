@@ -261,7 +261,7 @@ function remove_queued_request() {
 	}
 }
 function start_task(action) {
-	if (action != 'check' && action != 'download' && action != 'upgrade')
+	if (action != 'check' && action != 'download' && action != 'upload' && action != 'upgrade')
 		return { ok: false, error: '操作无效' };
 
 	let temp_dir = null, action_file = null, error = null;
