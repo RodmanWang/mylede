@@ -73,9 +73,13 @@ function read_status() {
 			return status;
 		// Old package versions did not persist PIDs. Only reclaim their lock
 		// when no busy state remains; never guess that a live task is stale.
+		// Do not reclaim a lock merely because both task PID files are absent.
+		// task.sh removes task.pid/task-owner before rmdir(lock) in its EXIT trap;
+		// a concurrent status poll in that tiny completion window must preserve
+		// the terminal status (checked/current/downloaded/error/cancelled).
+		// scheduler.sh is the sole authority for recovering genuinely stale locks.
 		if ((owner != '' && !owner_alive && !task_alive) ||
-		    (owner == '' && pid != '' && !task_alive) ||
-		    (owner == '' && pid == '' && status.busy !== true && status.state != 'upgrading')) {
+		    (owner == '' && pid != '' && !task_alive)) {
 			clear_stale_runtime();
 			fs.unlink(STATUS);
 			return idle_status('检测到后台任务已退出，已清理遗留任务锁；可以重新发起操作');
