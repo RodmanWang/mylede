@@ -77,8 +77,10 @@ recover_stale_task() {
 	fi
 	rm -rf "$R/task.lock" "$R/dispatch"
 	rm -f "$R/task.pid" "$R/task-owner" "$R/task-action" "$R/cancel" "$R/progress.json" "$R/progress.tmp"
-	# Drop stale busy status; RPC will report idle until a new task starts.
-	rm -f "$R/status.json"
+	# Keep status.json when recovering a stale lock. It may contain a successful
+	# terminal result (checked/current/downloaded) written just before the
+	# scheduler or task exited. If it still says busy, myupdate.uc converts that
+	# preserved last stage into an explicit error once the lock is gone.
 	logger -t myupdate "清理已退出任务留下的锁和状态"
 }
 
