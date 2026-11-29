@@ -289,15 +289,17 @@ class DownloadProgressContractTests(unittest.TestCase):
         self.assertNotIn("api.github.com/repos/jedisct1/minisign/releases/latest", workflow)
         self.assertNotIn("MINISIGN_RELEASE_API", workflow)
 
-    def test_minisign_repository_is_initialized_and_origin_added_only_once(self):
+    def test_minisign_repository_is_initialized_once_for_release_tag_discovery(self):
         workflow = (ROOT / ".github/workflows/build.yml").read_text(encoding="utf-8")
         self.assertEqual(workflow.count('git init "$MINISIGN_REPO"'), 1)
         self.assertEqual(workflow.count('git -C "$MINISIGN_REPO" remote add origin "$MINISIGN_REPO_URL"'), 1)
         self.assertIn('MINISIGN_REPO_URL="$(cat "$RUNNER_TEMP/minisign-repository.txt")"', workflow)
         self.assertIn('github_git_url(minisign_source, "minisign")', workflow)
-        self.assertIn('git -C "$MINISIGN_REPO" fetch --no-tags --depth=1 origin "refs/tags/${MINISIGN_VERSION}"', workflow)
+        self.assertNotIn('git -C "$MINISIGN_REPO" fetch --no-tags --depth=1 origin "refs/tags/${MINISIGN_VERSION}"', workflow)
+        self.assertIn('MINISIGN_ARCHIVE_URL="https://github.com/jedisct1/minisign/releases/download/${MINISIGN_VERSION}/minisign-${MINISIGN_VERSION}.tar.gz"', workflow)
+        self.assertNotIn('git -C "$MINISIGN_REPO" archive', workflow)
 
-    def test_minisign_archive_validator_accepts_git_archive_root_directory_entry(self):
+    def test_minisign_archive_validator_accepts_upstream_release_root_directory_entry(self):
         with tempfile.TemporaryDirectory() as temp_dir:
             archive = Path(temp_dir) / "minisign-0.12.tar.gz"
             with tarfile.open(archive, "w:gz") as tar:
@@ -323,10 +325,13 @@ class DownloadProgressContractTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 validate_archive(str(archive), "0.12")
 
-    def test_minisign_archive_is_built_from_git_and_reused_by_firmware_job(self):
+    def test_minisign_upstream_release_archive_is_reused_by_firmware_job(self):
         workflow = (ROOT / ".github/workflows/build.yml").read_text(encoding="utf-8")
-        self.assertIn('git -C "$MINISIGN_REPO" fetch --no-tags --depth=1 origin "refs/tags/${MINISIGN_VERSION}"', workflow)
-        self.assertIn('git -C "$MINISIGN_REPO" archive --format=tar.gz', workflow)
+        self.assertIn('MINISIGN_ARCHIVE_URL="https://github.com/jedisct1/minisign/releases/download/${MINISIGN_VERSION}/minisign-${MINISIGN_VERSION}.tar.gz"', workflow)
+        self.assertNotIn('git -C "$MINISIGN_REPO" archive --format=tar.gz', workflow)
+        self.assertNotIn('git -C "$MINISIGN_GIT" archive --format=tar.gz', workflow)
+        self.assertIn('SOURCE_ARCHIVE="/home/ubuntu/dl/minisign-${MINISIGN_VERSION}.tar.gz"', workflow)
+        self.assertIn('cp "$SOURCE_ARCHIVE" "$ARCHIVE"', workflow)
         self.assertNotIn("codeload.github.com/jedisct1/minisign/tar.gz", workflow)
         self.assertNotIn("github.com/jedisct1/minisign/archive/refs/tags/", workflow)
         self.assertIn('source-lock-artifact/source-revisions.tsv', workflow)

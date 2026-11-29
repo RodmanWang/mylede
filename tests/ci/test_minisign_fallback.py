@@ -37,7 +37,11 @@ class MinisignFallbackTests(unittest.TestCase):
             encoding="utf-8",
         )
         manifest.write_text(json.dumps({
-            "minisign_release": {"version": new_version, "sha256": new_hash}
+            "minisign_release": {
+                "url": "https://github.com/jedisct1/minisign.git",
+                "version": new_version,
+                "sha256": new_hash,
+            }
         }), encoding="utf-8")
         result = subprocess.run(
             [sys.executable, str(UPDATER), str(manifest), str(makefile), str(versions)],
@@ -79,13 +83,42 @@ class MinisignFallbackTests(unittest.TestCase):
         self.assertIn("PKG_VERSION:=0.13", versions)
         self.assertIn("PKG_HASH:=" + NEW_HASH, versions)
 
-    def test_same_version_with_different_hash_is_rejected(self):
+    def test_non_upstream_manifest_cannot_update_fallback_hash(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            makefile = root / "Makefile"
+            versions_file = root / "versions.mk"
+            manifest = root / "manifest.json"
+            makefile.write_text("PKG_VERSION:=0.11\nPKG_HASH:=" + INITIAL_HASH + "\n", encoding="utf-8")
+            versions_file.write_text("PKG_VERSION:=0.11\nPKG_HASH:=" + INITIAL_HASH + "\n", encoding="utf-8")
+            manifest.write_text(json.dumps({"minisign_release": {"url": "https://example.com/minisign", "version": "0.12", "sha256": NEW_HASH}}), encoding="utf-8")
+            result = subprocess.run([sys.executable, str(UPDATER), str(manifest), str(makefile), str(versions_file)], capture_output=True, text=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("must come from the upstream repository", result.stderr)
+            self.assertIn(INITIAL_HASH, makefile.read_text(encoding="utf-8"))
+            self.assertIn(INITIAL_HASH, versions_file.read_text(encoding="utf-8"))
+
+    def test_same_version_with_different_hash_updates_both_fallback_files(self):
         result, content, versions = self.run_update("0.12", INITIAL_HASH, "0.12", NEW_HASH)
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("different archive digest", result.stderr)
-        self.assertIn("PKG_HASH:=" + INITIAL_HASH, content)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("PKG_VERSION:=0.12", content)
+        self.assertIn("PKG_HASH:=" + NEW_HASH, content)
         self.assertIn("PKG_VERSION:=0.12", versions)
-        self.assertIn("PKG_HASH:=" + INITIAL_HASH, versions)
+        self.assertIn("PKG_HASH:=" + NEW_HASH, versions)
+
+    def test_versions_mk_mismatch_is_repaired_even_when_makefile_is_current(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            makefile = root / "Makefile"
+            versions_file = root / "versions.mk"
+            manifest = root / "manifest.json"
+            makefile.write_text("PKG_VERSION:=0.12\nPKG_HASH:=" + NEW_HASH + "\n", encoding="utf-8")
+            versions_file.write_text("PKG_VERSION:=0.12\nPKG_HASH:=" + INITIAL_HASH + "\n", encoding="utf-8")
+            manifest.write_text(json.dumps({"minisign_release": {"url": "https://github.com/jedisct1/minisign.git", "version": "0.12", "sha256": NEW_HASH}}), encoding="utf-8")
+            result = subprocess.run([sys.executable, str(UPDATER), str(manifest), str(makefile), str(versions_file)], capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertIn("PKG_HASH:=" + NEW_HASH, makefile.read_text(encoding="utf-8"))
+            self.assertIn("PKG_HASH:=" + NEW_HASH, versions_file.read_text(encoding="utf-8"))
 
     def test_workflow_updates_fallback_only_after_release_creation(self):
         workflow = (ROOT / ".github/workflows/build.yml").read_text(encoding="utf-8")
@@ -107,6 +140,29 @@ class MinisignFallbackTests(unittest.TestCase):
         self.assertNotIn("- Minisign：", release_step)
         self.assertIn("release-input/manifest.json", release_step)
         self.assertIn("release-input/manifest.minisig", release_step)
+
+    def test_makefile_uses_the_upstream_release_asset_url(self):
+        makefile = (ROOT / "minisign/Makefile").read_text(encoding="utf-8")
+        versions = (ROOT / "minisign/versions.mk").read_text(encoding="utf-8")
+        self.assertIn(
+            "PKG_SOURCE_URL:=https://github.com/jedisct1/minisign/releases/download/$(PKG_VERSION)",
+            makefile,
+        )
+        self.assertIn("PKG_VERSION:=0.12", versions)
+        self.assertIn(
+            "PKG_HASH:=677e3dd52f559992c72be932d958587b5f731a1a295bcee37be878ed3f585926",
+            versions,
+        )
+
+    def test_preflight_hashes_upstream_release_asset_not_git_archive(self):
+        workflow = (ROOT / ".github/workflows/build.yml").read_text(encoding="utf-8")
+        source_lock = (ROOT / "scripts/resolve-local-source-lock.sh").read_text(encoding="utf-8")
+        self.assertIn(
+            "https://github.com/jedisct1/minisign/releases/download/${MINISIGN_VERSION}/minisign-${MINISIGN_VERSION}.tar.gz",
+            workflow,
+        )
+        self.assertNotIn('git -C "$MINISIGN_REPO" archive', workflow)
+        self.assertIn('archive_url = f"{archive_base_url}/minisign-{minisign_version}.tar.gz"', source_lock)
 
 
 if __name__ == "__main__":

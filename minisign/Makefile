@@ -10,7 +10,7 @@ MINISIGN_LOCK_HASH := $(shell awk -F '\t' '$$1 == "MINISIGN_RELEASE" { print $$4
 PKG_VERSION:=0.12
 PKG_RELEASE:=1
 # Fallback digest for local builds without an Actions source lock.
-PKG_HASH:=3f271db96b421911b1a3bf2c9f54489d71167870f3b657631e7d24e2b6f89bc0
+PKG_HASH:=677e3dd52f559992c72be932d958587b5f731a1a295bcee37be878ed3f585926
 # Apply the immutable preflight lock before deriving the source filename and URL.
 ifneq ($(strip $(MINISIGN_LOCK_VERSION)),)
 ifeq ($(strip $(MINISIGN_LOCK_HASH)),)
@@ -21,7 +21,7 @@ PKG_HASH:=$(MINISIGN_LOCK_HASH)
 endif
 
 PKG_SOURCE:=$(PKG_NAME)-$(PKG_VERSION).tar.gz
-PKG_SOURCE_URL:=https://github.com/jedisct1/minisign/archive/refs/tags/$(PKG_VERSION)
+PKG_SOURCE_URL:=https://github.com/jedisct1/minisign/releases/download/$(PKG_VERSION)/
 
 PKG_LICENSE:=ISC
 PKG_LICENSE_FILES:=LICENSE

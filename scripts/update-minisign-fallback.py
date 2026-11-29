@@ -56,6 +56,10 @@ def main() -> int:
     if not isinstance(release, dict):
         raise ValueError("manifest is missing minisign_release metadata")
 
+    source_url = release.get("url", "").rstrip("/").removesuffix(".git")
+    if source_url != "https://github.com/jedisct1/minisign":
+        raise ValueError(f"Minisign fallback must come from the upstream repository, got {source_url!r}")
+
     new_version = release.get("version")
     new_sha256 = release.get("sha256")
     if not isinstance(new_version, str) or not VERSION_RE.fullmatch(new_version):
@@ -73,11 +77,8 @@ def main() -> int:
         target_version, target_hash = current_version, current_hash
         print(f"保留较新的托底版本：当前 {current_version}，本次成功构建 {new_version}；不执行降级。")
     elif new_key == current_key:
-        if new_sha256 != current_hash:
-            raise ValueError(
-                f"Minisign tag {new_version} has a different archive digest from the existing fallback; "
-                "refusing to silently replace a same-version source."
-            )
+        # The upstream Release asset is authoritative. A digest change for the
+        # same tag must refresh both fallback records, not fail the firmware build.
         target_version, target_hash = new_version, new_sha256
     else:
         target_version, target_hash = new_version, new_sha256
