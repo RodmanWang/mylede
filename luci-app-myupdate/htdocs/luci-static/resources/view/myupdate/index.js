@@ -700,6 +700,44 @@ return view.extend({
 				.myupdate-path-chip{box-shadow:0 1px 2px rgba(15,23,42,.035)}
 				.myupdate-path-chip-remove:hover,.myupdate-path-chip-remove:focus-visible{box-shadow:0 1px 4px rgba(220,38,38,.12)}
 				.myupdate-progress{box-shadow:inset 0 1px 2px rgba(15,23,42,.025)}
+
+				/* Modern compact visual system: scoped to MyUpdate, without changing CBI geometry. */
+				.myupdate-page{color:var(--text-color-high,#253246);color-scheme:normal}
+				.myupdate-hero{background:linear-gradient(120deg,var(--background-color-high,#fff) 0%,var(--background-color,#f6f8fb) 100%);border-color:var(--border-color-medium,#d8e0e9)}
+				.myupdate-hero-eyebrow{color:var(--primary-color,#2563eb);letter-spacing:.16em}
+				.myupdate-hero-author{letter-spacing:.01em}
+				.myupdate-status-panel{background:var(--background-color-high,#fff);border-color:var(--border-color-medium,#d8e0e9)}
+				.myupdate-status-message{border-radius:8px}
+				.myupdate-status-note{background:var(--background-color,#f7f9fc);border-color:var(--border-color-low,#e7ebf0)}
+				.myupdate-page .cbi-section{background:var(--background-color-high,#fff);border-color:var(--border-color-medium,#d8e0e9);border-radius:10px}
+				.myupdate-settings-heading{position:relative;padding:1px 0 8px 10px;border-bottom-color:var(--border-color-low,#e7ebf0)}
+				.myupdate-settings-heading:before{position:absolute;top:2px;bottom:10px;left:0;width:3px;border-radius:3px;background:var(--primary-color,#2563eb);content:""}
+				.myupdate-settings-heading h3{font-size:1rem;font-weight:750;letter-spacing:-.015em}
+				.myupdate-settings-heading p{max-width:76ch}
+				.myupdate-page .cbi-value-title{font-weight:650}
+				.myupdate-page .cbi-value-description{line-height:1.45}
+				.myupdate-page input:not([type=checkbox]),.myupdate-page select,.myupdate-page textarea{border-radius:7px;box-shadow:0 1px 2px rgba(15,23,42,.035)}
+				.myupdate-page input::placeholder,.myupdate-page textarea::placeholder{color:var(--gray-color-medium,#8993a3);opacity:.85}
+				.myupdate-page input:disabled,.myupdate-page select:disabled,.myupdate-page textarea:disabled{background:var(--background-color,#f3f5f8);opacity:.72;cursor:not-allowed}
+				.myupdate-actions-primary>.btn{letter-spacing:.005em}
+				.myupdate-actions-primary>.cbi-button-action{background:linear-gradient(180deg,#2581ed,#1768cf)!important}
+				.myupdate-actions-primary>.cbi-button-positive{background:linear-gradient(180deg,#20ad63,#15934f)!important}
+				.myupdate-actions-primary>.myupdate-upgrade-button{background:linear-gradient(180deg,#f36b5f,#df493f)!important}
+				.myupdate-browser-toggle,.myupdate-path-manual-add,.myupdate-browser-add,.myupdate-key-convert .btn{border-radius:7px}
+				.myupdate-file-browser{background:var(--background-color,#f8fafc);border-color:var(--border-color-medium,#d8e0e9)}
+				.myupdate-browser-entry:last-child{border-bottom:0}
+				.myupdate-path-chip{background:var(--background-color,#f7f9fc);border-color:var(--border-color-low,#e2e8f0)}
+				.myupdate-path-chip-text{color:var(--text-color-high,#344054)}
+				.myupdate-path-hint{line-height:1.45}
+				.myupdate-progress{background:var(--background-color,#f8fafc);border-color:var(--border-color-low,#e4e9ef)}
+				.myupdate-progress-track{background:var(--border-color-low,#e5eaf0)}
+				.myupdate-progress-fill{background:linear-gradient(90deg,var(--primary-color,#2563eb),#0d9488)}
+				.myupdate-page button:focus-visible,.myupdate-page input:focus-visible,.myupdate-page select:focus-visible,.myupdate-page textarea:focus-visible{outline:2px solid var(--primary-color,#2563eb);outline-offset:2px}
+				@media(max-width:767px){
+					.myupdate-settings-heading{padding-left:9px}
+					.myupdate-status-note{align-items:flex-start}
+				}
+
 				@media(prefers-reduced-motion:reduce){.myupdate-page *{transition:none!important;scroll-behavior:auto!important}}
 
 			`);
