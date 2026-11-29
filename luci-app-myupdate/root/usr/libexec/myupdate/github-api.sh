@@ -17,7 +17,13 @@ mkdir -p /tmp/myupdate; chmod 700 /tmp/myupdate
 : > "$API_ERROR"
 chmod 600 "$API_ERROR"
 TMP="$(mktemp -d /tmp/myupdate/api.XXXXXX)"
-trap 'rm -rf "$TMP"' EXIT HUP INT TERM
+CURL_PID=""
+cleanup() {
+	[ -z "$CURL_PID" ] || { kill "$CURL_PID" 2>/dev/null || true; wait "$CURL_PID" 2>/dev/null || true; }
+	rm -rf "$TMP"
+}
+trap cleanup EXIT
+trap 'exit 143' HUP INT TERM
 URL="https://api.github.com/repos/$OWNER/$REPO/releases/latest"
 CFG="$TMP/curl.conf"
 printf 'header = "Accept: application/vnd.github+json"\nheader = "X-GitHub-Api-Version: 2022-11-28"\n' > "$CFG"
@@ -29,7 +35,15 @@ if [ "$VISIBILITY" = private ]; then
 	unset TOKEN
 fi
 chmod 600 "$CFG"
-CODE="$(curl --silent --show-error --connect-timeout 10 --max-time 35 --proto '=https' --tlsv1.2 --config "$CFG" -o "$TMP/release.json" -w '%{http_code}' "$URL")" || { fail 'GitHub API 请求失败，请检查网络连接或 DNS'; exit 1; }
+curl --silent --show-error --connect-timeout 10 --max-time 35 --proto '=https' --tlsv1.2 --config "$CFG" -o "$TMP/release.json" -w '%{http_code}' "$URL" > "$TMP/http-code" &
+CURL_PID="$!"
+while kill -0 "$CURL_PID" 2>/dev/null; do
+	[ ! -e /tmp/myupdate/cancel ] || { kill "$CURL_PID" 2>/dev/null || true; wait "$CURL_PID" 2>/dev/null || true; CURL_PID=""; fail 'GitHub API 请求已取消'; exit 1; }
+	sleep 1
+done
+wait "$CURL_PID" || { CURL_PID=""; fail 'GitHub API 请求失败，请检查网络连接或 DNS'; exit 1; }
+CURL_PID=""
+CODE="$(cat "$TMP/http-code" 2>/dev/null || true)"
 case "$CODE" in
 	200) ;;
 	401) fail 'GitHub Token 无效或已过期，请检查 Token。'; exit 1;;
