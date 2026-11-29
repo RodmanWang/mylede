@@ -7,8 +7,10 @@ R=/tmp/myupdate
 mkdir -p "$R"; chmod 700 "$R"
 LOCK="$R/task.lock"
 if ! mkdir "$LOCK" 2>/dev/null; then exit 1; fi
+printf '%s\\n' "$ACTION" > "$R/task-action"
+chmod 600 "$R/task-action"
 rm -f "$R/cancel"
-trap 'rmdir "$LOCK" 2>/dev/null || true' EXIT
+trap 'rm -f "$R/task-action"; rmdir "$LOCK" 2>/dev/null || true' EXIT
 STATUS="$R/status.json"
 . /etc/openwrt_release
 CFG() { uci -q get "myupdate.main.$1" 2>/dev/null || printf '%s' "$2"; }
