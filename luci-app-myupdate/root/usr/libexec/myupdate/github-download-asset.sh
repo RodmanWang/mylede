@@ -11,7 +11,22 @@ case "$REPO" in ''|*[!A-Za-z0-9_.-]*) exit 2;; esac
 case "$ASSET_ID" in ''|*[!0-9]*) exit 2;; esac
 case "$OUTPUT" in /tmp/myupdate/*) ;; *) exit 2;; esac
 mkdir -p /tmp/myupdate; chmod 700 /tmp/myupdate
-T="$(mktemp -d /tmp/myupdate/asset.XXXXXX)"; trap 'rm -rf "$T"' EXIT HUP INT TERM
+T="$(mktemp -d /tmp/myupdate/asset.XXXXXX)"
+PIDS=""
+cleanup() { rm -rf "$T"; }
+stop_workers() {
+	for pid in $PIDS; do kill "$pid" 2>/dev/null || true; done
+	for pid in $PIDS; do wait "$pid" 2>/dev/null || true; done
+	PIDS=""
+}
+cancelled() {
+	if [ -e /tmp/myupdate/cancel ]; then
+		stop_workers
+		fail '下载任务已被新的操作取消'
+	fi
+}
+trap cleanup EXIT
+trap 'stop_workers; exit 143' HUP INT TERM
 CFG="$T/curl.conf"
 printf 'header = "Accept: application/octet-stream"\nheader = "X-GitHub-Api-Version: 2022-11-28"\n' > "$CFG"
 if [ "$VISIBILITY" = private ]; then
@@ -23,6 +38,7 @@ if [ "$VISIBILITY" = private ]; then
 fi
 chmod 600 "$CFG"
 URL="https://api.github.com/repos/$OWNER/$REPO/releases/assets/$ASSET_ID"
+cancelled
 CODE="$(curl -sS --connect-timeout 10 --max-time 60 --proto '=https' --tlsv1.2 --config "$CFG" -D "$T/headers" -o "$T/body" -w '%{http_code}' "$URL")" || fail '资产 API 请求失败'
 case "$CODE" in
 200) mv "$T/body" "$T/file";;
@@ -30,36 +46,116 @@ case "$CODE" in
 	LOC="$(awk 'tolower($1)=="location:" { sub(/\r$/, "", $2); v=$2 } END { print v }' "$T/headers")"
 	case "$LOC" in https://release-assets.githubusercontent.com/*|https://objects.githubusercontent.com/*|https://github.com/*) ;; *) fail '资产重定向地址不受信任';; esac
 	if [ "$EXPECTED_SIZE" -gt 0 ]; then
-		(
-			if HTTP_CODE="$(curl --fail -sS --connect-timeout 10 --max-time 1800 --proto '=https' --tlsv1.2 -o "$T/file" -w '%{http_code}' "$LOC")"; then
-				[ "$HTTP_CODE" = 200 ] && RESULT=0 || RESULT=1
-			else
-				RESULT=$?
-			fi
-			printf '%s\n' "$RESULT" > "$T/finished"
-			exit "$RESULT"
-		) &
-		CURL_PID=$!
-		while [ ! -f "$T/finished" ]; do
-			DOWNLOADED="$(wc -c < "$T/file" 2>/dev/null | tr -d ' ' || echo 0)"
-			case "$DOWNLOADED" in ''|*[!0-9]*) DOWNLOADED=0;; esac
+		publish_progress() {
+			DOWNLOADED="$1"
 			PERCENT=$((DOWNLOADED * 100 / EXPECTED_SIZE))
 			[ "$PERCENT" -le 99 ] || PERCENT=99
 			PROGRESS_TMP="/tmp/myupdate/progress.tmp"
 			printf '{"percent":%s,"downloaded_bytes":%s,"total_bytes":%s}\n' "$PERCENT" "$DOWNLOADED" "$EXPECTED_SIZE" > "$PROGRESS_TMP"
 			chmod 600 "$PROGRESS_TMP"; mv "$PROGRESS_TMP" /tmp/myupdate/progress.json
-			sleep 1
-		done
-		CURL_RESULT="$(cat "$T/finished")"
-		wait "$CURL_PID" || true
-		[ "$CURL_RESULT" = 0 ] || fail '资产下载失败'
+		}
+		download_single() {
+			rm -f "$T/file" "$T/single-code"
+			curl --fail -sS --connect-timeout 10 --max-time 1800 --proto '=https' --tlsv1.2 -o "$T/file" -w '%{http_code}' "$LOC" > "$T/single-code" &
+			PIDS="$!"
+			while kill -0 "$PIDS" 2>/dev/null; do
+				cancelled
+				DOWNLOADED="$(wc -c < "$T/file" 2>/dev/null | tr -d ' ' || echo 0)"
+				case "$DOWNLOADED" in ''|*[!0-9]*) DOWNLOADED=0;; esac
+				publish_progress "$DOWNLOADED"
+				sleep 1
+			done
+			wait "$PIDS" || { PIDS=""; return 1; }
+			PIDS=""
+			[ "$(cat "$T/single-code" 2>/dev/null || true)" = 200 ]
+		}
+		download_parallel() {
+			# Probe byte-range support before launching workers. Servers that
+			# ignore Range (or return an invalid Content-Range) use one stream.
+			cancelled
+			PROBE_CODE="$(curl -sS --connect-timeout 10 --max-time 30 --proto '=https' --tlsv1.2 --range 0-0 -D "$T/probe-headers" -o "$T/probe" -w '%{http_code}' "$LOC")" || return 1
+			if [ "$PROBE_CODE" = 200 ] && [ "$(wc -c < "$T/probe" | tr -d ' ')" = "$EXPECTED_SIZE" ]; then
+				mv "$T/probe" "$T/file"
+				return 0
+			fi
+			PROBE_RANGE="$(awk 'tolower($1)=="content-range:" { sub(/\r$/, "", $3); print tolower($2) " " $3 }' "$T/probe-headers")"
+			[ "$PROBE_CODE" = 206 ] && [ "$PROBE_RANGE" = "bytes 0-0/$EXPECTED_SIZE" ] &&
+				[ "$(wc -c < "$T/probe" | tr -d ' ')" = 1 ] || return 1
+			rm -f "$T/probe"
+			WORKERS=4
+			CHUNK=$(( (EXPECTED_SIZE + WORKERS - 1) / WORKERS ))
+			i=0
+			while [ "$i" -lt "$WORKERS" ]; do
+				START=$((i * CHUNK))
+				END=$((START + CHUNK - 1))
+				[ "$END" -lt "$EXPECTED_SIZE" ] || END=$((EXPECTED_SIZE - 1))
+				if [ "$START" -lt "$EXPECTED_SIZE" ]; then
+					curl --fail -sS --connect-timeout 10 --max-time 1800 --proto '=https' --tlsv1.2 --range "$START-$END" -D "$T/headers.$i" -o "$T/part.$i" -w '%{http_code}' "$LOC" > "$T/code.$i" &
+					PIDS="$PIDS $!"
+				fi
+				i=$((i + 1))
+			done
+			while :; do
+				cancelled
+				DOWNLOADED=0
+				i=0
+				ALL_DONE=1
+				while [ "$i" -lt "$WORKERS" ]; do
+					START=$((i * CHUNK))
+					[ "$START" -lt "$EXPECTED_SIZE" ] || break
+					PART_SIZE="$(wc -c < "$T/part.$i" 2>/dev/null | tr -d ' ' || echo 0)"
+					case "$PART_SIZE" in ''|*[!0-9]*) PART_SIZE=0;; esac
+					DOWNLOADED=$((DOWNLOADED + PART_SIZE))
+					PID="$(printf '%s' "$PIDS" | awk -v n="$i" '{ if (n < NF) print $(n+1) }')"
+					[ -n "$PID" ] && kill -0 "$PID" 2>/dev/null && ALL_DONE=0
+					i=$((i + 1))
+				done
+				publish_progress "$DOWNLOADED"
+				[ "$ALL_DONE" -eq 0 ] || break
+				sleep 1
+			done
+			RESULT=0
+			for pid in $PIDS; do wait "$pid" || RESULT=1; done
+			PIDS=""
+			[ "$RESULT" -eq 0 ] || return 1
+			i=0
+			while [ "$i" -lt "$WORKERS" ]; do
+				START=$((i * CHUNK))
+				[ "$START" -lt "$EXPECTED_SIZE" ] || break
+				END=$((START + CHUNK - 1))
+				[ "$END" -lt "$EXPECTED_SIZE" ] || END=$((EXPECTED_SIZE - 1))
+				[ "$(cat "$T/code.$i" 2>/dev/null || true)" = 206 ] || return 1
+				RANGE="$(awk 'tolower($1)=="content-range:" { sub(/\r$/, "", $3); print tolower($2) " " $3 }' "$T/headers.$i")"
+				[ "$RANGE" = "bytes $START-$END/$EXPECTED_SIZE" ] || return 1
+				[ "$(wc -c < "$T/part.$i" | tr -d ' ')" = "$((END - START + 1))" ] || return 1
+				i=$((i + 1))
+			done
+			: > "$T/file"
+			i=0
+			while [ "$i" -lt "$WORKERS" ]; do
+				START=$((i * CHUNK))
+				[ "$START" -lt "$EXPECTED_SIZE" ] || break
+				cat "$T/part.$i" >> "$T/file"
+				i=$((i + 1))
+			done
+			[ "$(wc -c < "$T/file" | tr -d ' ')" = "$EXPECTED_SIZE" ]
+		}
+		if ! download_parallel; then
+			cancelled
+			stop_workers
+			rm -f "$T/part."* "$T/headers."* "$T/code."* "$T/file"
+			download_single || fail '资产下载失败（分块下载失败，单连接回退也未成功）'
+		fi
+		cancelled
 		printf '{"percent":100,"downloaded_bytes":%s,"total_bytes":%s}\n' "$EXPECTED_SIZE" "$EXPECTED_SIZE" > /tmp/myupdate/progress.json
 		chmod 600 /tmp/myupdate/progress.json
 	else
-		R="$(curl -sS --connect-timeout 10 --max-time 60 --proto '=https' --tlsv1.2 -o "$T/file" -w '%{http_code}' "$LOC")" || fail '资产下载失败'
-		[ "$R" = 200 ] || fail "资产下载 HTTP $R"
+		cancelled
+		curl --fail -sS --connect-timeout 10 --max-time 60 --proto '=https' --tlsv1.2 -o "$T/file" -w '%{http_code}' "$LOC" > "$T/single-code" || fail '资产下载失败'
+		[ "$(cat "$T/single-code")" = 200 ] || fail "资产下载 HTTP $(cat "$T/single-code")"
 	fi;;
 *) fail "GitHub 资产 API HTTP $CODE";;
 esac
+cancelled
 [ -s "$T/file" ] || fail '下载文件为空'
 mkdir -p "$(dirname "$OUTPUT")"; mv "$T/file" "$OUTPUT"; chmod 600 "$OUTPUT"
