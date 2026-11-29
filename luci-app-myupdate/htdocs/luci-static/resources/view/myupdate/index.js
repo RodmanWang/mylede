@@ -538,8 +538,8 @@ return view.extend({
 				.myupdate-hero h2{margin:0;color:var(--text-color-high,#1f2937);font-size:1.65rem;font-weight:750;letter-spacing:-.025em}
 				.myupdate-hero p{margin:5px 0 0;color:var(--gray-color-medium,#697586);line-height:1.55}
 				.myupdate-hero-attribution{display:flex;align-items:baseline;flex-wrap:wrap;gap:5px}
-				.myupdate-hero-tagline{font-size:.88em}
-				.myupdate-hero-author{font-size:1em;font-weight:650;color:var(--text-color-high,#475569);white-space:nowrap}
+				.myupdate-hero-tagline{font-size:1em}
+				.myupdate-hero-author{font-size:.88em;font-weight:500;color:var(--gray-color-medium,#697586);white-space:nowrap}
 				.myupdate-status-panel{margin:0 0 10px;padding:12px 16px;border:1px solid var(--border-color-medium,#d5dce5);border-radius:10px;background:var(--background-color-high,#fff);box-shadow:0 5px 18px rgba(15,23,42,.045)}
 				.myupdate-status-heading{display:flex;align-items:center;gap:12px;width:100%;min-width:0;margin-bottom:8px}
 				.myupdate-status-message{display:flex;align-items:center;width:100%;min-width:0;min-height:42px;box-sizing:border-box;padding:8px 11px;border:1px solid var(--border-color-medium,#e0e6ed);border-left:4px solid #94a3b8;border-radius:8px;background:var(--background-color,#f7f9fc);color:var(--text-color-high,#334155);font-weight:650;line-height:1.5;overflow-wrap:anywhere}
