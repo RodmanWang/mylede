@@ -39,7 +39,17 @@ function read_status() {
 	let action = trim(fs.readfile(RUNTIME + '/task-action') || status.action || '');
 	let owner = trim(fs.readfile(RUNTIME + '/task-owner') || '');
 	let pid = trim(fs.readfile(RUNTIME + '/task.pid') || '');
+	let scheduler_pid = trim(fs.readfile(RUNTIME + '/scheduler.pid') || '');
+	let scheduler_alive = process_alive(scheduler_pid);
 	if (fs.access(LOCK) === true) {
+		if (!scheduler_alive && action != 'upgrade' && status.state != 'upgrading') {
+			fs.writefile(RUNTIME + '/cancel', 'scheduler stopped\\n');
+			fs.unlink(RUNTIME + '/progress.json');
+			status.state = 'cancelled';
+			status.message = 'MyUpdate 后台服务已停止；任务正在取消或等待服务重新启动';
+			status.busy = false;
+			return status;
+		}
 		let owner_alive = process_alive(owner);
 		let task_alive = process_alive(pid);
 		// A live upgrade PID is always protected, including sysupgrade after exec.
@@ -283,6 +293,10 @@ function start_task(action) {
 			// without cancelling it until its action type is known.
 			cancel_active = active_action == 'check' || active_action == 'download' || active_action == 'upload';
 		}
+
+		let scheduler_pid = trim(fs.readfile(RUNTIME + '/scheduler.pid') || '');
+		if (!process_alive(scheduler_pid))
+			return { ok: false, error: 'MyUpdate 后台服务未运行，请先执行 /etc/init.d/myupdate start' };
 
 		// New manual requests replace an older queued request. The scheduler
 		// atomically claims a request before dispatching it, so this never
