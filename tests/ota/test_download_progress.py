@@ -451,6 +451,17 @@ class DownloadProgressContractTests(unittest.TestCase):
         self.assertIn('${API_ERROR:-查询 GitHub Release 失败}', task)
 
 
+class TestSchedulerRecoveryContract(unittest.TestCase):
+	def test_stale_lock_recovery_preserves_last_task_status(self):
+		scheduler = (ROOT / "luci-app-myupdate/root/usr/libexec/myupdate/scheduler.sh").read_text(encoding="utf-8")
+		rpc = RPC.read_text(encoding="utf-8")
+		recovery = scheduler.split("recover_stale_task()", 1)[1].split("process_manual_request()", 1)[0]
+		self.assertIn("Keep status.json when recovering a stale lock", recovery)
+		self.assertNotIn('rm -f "$R/status.json"', recovery)
+		self.assertIn("任务进程已结束，但未收到完成状态", rpc)
+		self.assertIn("status.state = 'error'", rpc)
+
+
 class TestStopTaskContract(unittest.TestCase):
     def test_stop_task_refuses_upgrade_and_sets_cooperative_cancel(self):
         rpc = RPC.read_text(encoding="utf-8")
