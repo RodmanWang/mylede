@@ -463,6 +463,14 @@ class TestStopTaskContract(unittest.TestCase):
         self.assertLess(scheduler.index('rm -f "$R/cancel"'), scheduler.index('mkdir "$R/task.lock"'))
         self.assertNotIn('chmod 600 "$R/task-action"\n\trm -f "$R/cancel"', scheduler)
 
+    def test_status_reader_preserves_terminal_result_during_task_exit_trap(self):
+        rpc = RPC.read_text(encoding="utf-8")
+        # task.sh removes both PID files before removing task.lock. A status
+        # poll in that interval must not unlink the successful terminal status.
+        self.assertIn("scheduler.sh is the sole authority for recovering genuinely stale locks.", rpc)
+        self.assertNotIn("(owner == '' && pid == '' && status.busy !== true && status.state != 'upgrading')", rpc)
+        self.assertIn("fs.unlink(STATUS);", rpc)  # retained only for proven stale-owner/PID cases
+
     def test_stop_button_follows_upgrade_button_and_has_distinct_style(self):
         view = VIEW.read_text(encoding="utf-8")
         row = view.split("myupdate-actions-primary", 1)[1].split("myupdate-downgrade-row", 1)[0]
