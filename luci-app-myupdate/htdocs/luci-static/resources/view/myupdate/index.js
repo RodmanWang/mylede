@@ -84,10 +84,10 @@ return view.extend({
 			};
 		}
 
-		var noticeNode = E('div', { 'class': 'myupdate-inline-notice', role: 'status', 'aria-live': 'polite', style: 'display:none' });
+		var noticeNode = E('span', { 'class': 'myupdate-inline-notice', role: 'status', 'aria-live': 'polite', style: 'display:none' });
 		var notify = createInlineNotifier(noticeNode);
 
-		addSettingsHeading('_heading_repo', _('仓库与访问设置'), _('填写 GitHub 仓库地址；公开仓库无需 Token，私有仓库才需要访问令牌。'));
+		addSettingsHeading('_heading_repo', _('仓库设置'), _('填写 GitHub 仓库地址；公开仓库无需 Token，私有仓库才需要访问令牌。'));
 		var repo = s.option(form.Value, 'repo_url', _('GitHub 仓库地址'));
 		repo.placeholder = 'https://github.com/OWNER/REPO';
 		repo.description = _('HTTPS 地址，例如 github.com/OWNER/REPO。');
@@ -143,7 +143,7 @@ return view.extend({
 		var originalAutoTimeRender = autoTime.renderWidget;
 		autoTime.renderWidget = function() { return E('div', { 'class': 'myupdate-field-time' }, [ originalAutoTimeRender.apply(this, arguments) ]); };
 
-		addSettingsHeading('_heading_verify', _('固件签名验证'), _('配置项目对应的 Minisign 公钥；只有签名、设备兼容性和 SHA256 校验通过才允许升级。'));
+		addSettingsHeading('_heading_verify', _('签名验证'), _('配置项目对应的 Minisign 公钥；只有签名、设备兼容性和 SHA256 校验通过才允许升级。'));
 		var pubkey = s.option(form.TextValue, 'minisign_public_key', _('Minisign 公钥'));
 		pubkey.rows = 2;
 		pubkey.monospace = true;
@@ -414,9 +414,11 @@ return view.extend({
 
 		var statusPanel = E('section', { 'class': 'myupdate-status-panel' }, [
 			E('div', { 'class': 'myupdate-status-heading' }, [ statusText ]),
-			noticeNode,
 			E('div', { 'class': 'myupdate-status-overview' }, [
-				E('p', { 'class': 'myupdate-status-note' }, _('固件下载后验证 Minisign 签名、设备兼容和 SHA256。验证通过可升级，并按配置恢复，仅接受本项目生成的镜像。'))
+				E('p', { 'class': 'myupdate-status-note' }, [
+					E('span', { 'class': 'myupdate-status-note-text' }, _('固件下载后验证 Minisign 签名、设备兼容和 SHA256。验证通过可升级，并按配置恢复，仅接受本项目生成的镜像。')),
+					noticeNode
+				])
 			]),
 			progressPanel,
 			E('div', { 'class': 'myupdate-actions' }, [
@@ -535,15 +537,18 @@ return view.extend({
 				.myupdate-hero-eyebrow{display:block;margin-bottom:4px;color:var(--gray-color-medium,#778397);font-size:10px;font-weight:800;letter-spacing:.14em}
 				.myupdate-hero h2{margin:0;color:var(--text-color-high,#1f2937);font-size:1.65rem;font-weight:750;letter-spacing:-.025em}
 				.myupdate-hero p{margin:5px 0 0;color:var(--gray-color-medium,#697586);line-height:1.55}
+				.myupdate-hero-attribution{display:flex;align-items:baseline;flex-wrap:wrap;gap:5px}
+				.myupdate-hero-tagline{font-size:1em}
+				.myupdate-hero-author{font-size:.88em;font-weight:500;color:var(--gray-color-medium,#697586);white-space:nowrap}
 				.myupdate-status-panel{margin:0 0 10px;padding:12px 16px;border:1px solid var(--border-color-medium,#d5dce5);border-radius:10px;background:var(--background-color-high,#fff);box-shadow:0 5px 18px rgba(15,23,42,.045)}
-				.myupdate-status-heading{display:flex;align-items:center;gap:12px;margin-bottom:8px}
-				.myupdate-status-message{display:flex;align-items:center;min-width:0;min-height:42px;padding:8px 11px;border:1px solid var(--border-color-medium,#e0e6ed);border-left:4px solid #94a3b8;border-radius:8px;background:var(--background-color,#f7f9fc);color:var(--text-color-high,#334155);font-weight:650;line-height:1.5;overflow-wrap:anywhere}
+				.myupdate-status-heading{display:flex;align-items:center;gap:12px;width:100%;min-width:0;margin-bottom:8px}
+				.myupdate-status-message{display:flex;align-items:center;width:100%;min-width:0;min-height:42px;box-sizing:border-box;padding:8px 11px;border:1px solid var(--border-color-medium,#e0e6ed);border-left:4px solid #94a3b8;border-radius:8px;background:var(--background-color,#f7f9fc);color:var(--text-color-high,#334155);font-weight:650;line-height:1.5;overflow-wrap:anywhere}
 				.myupdate-status-message.state-checked,.myupdate-status-message.state-downloaded,.myupdate-status-message.state-current{background:rgba(22,163,74,.07);color:var(--success-color,#166534);border-left-color:#16a34a}
 				.myupdate-status-message.state-downloading,.myupdate-status-message.state-running,.myupdate-status-message.state-verifying{background:rgba(37,99,235,.07);color:var(--info-color,#1d4ed8);border-left-color:#3b82f6}
 				.myupdate-status-message.state-error{background:rgba(220,38,38,.07);color:var(--error-color,#b91c1c);border-left-color:#dc2626}
 				.myupdate-status-message.state-upgrading{background:rgba(234,88,12,.08);color:var(--warning-color,#c2410c);border-left-color:#f97316}
-				.myupdate-status-overview{margin:0!important;padding:0!important;line-height:1.3}.myupdate-status-note{display:flex;align-items:center;margin:0!important;padding:4px 8px;border:1px solid var(--border-color-low,#e7ebf0);border-radius:7px;background:var(--background-color,#fafbfc);color:var(--gray-color-medium,#687385);font-size:.88em;line-height:1.45}
-				.myupdate-inline-notice{margin:0 0 10px;padding:9px 12px;border-radius:7px;font-weight:600;line-height:1.5;overflow-wrap:anywhere}
+				.myupdate-status-overview{margin:0!important;padding:0!important;line-height:1.3}.myupdate-status-note{display:flex;flex-wrap:nowrap;align-items:center;gap:8px;width:100%;box-sizing:border-box;white-space:nowrap;overflow:hidden;margin:0!important;padding:4px 8px;border:1px solid var(--border-color-low,#e7ebf0);border-radius:7px;background:var(--background-color,#fafbfc);color:var(--gray-color-medium,#687385);font-size:.88em;line-height:1.45}.myupdate-status-note-text{display:block;flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+				.myupdate-inline-notice{display:inline-flex;flex:0 0 auto;align-items:center;margin:0 0 0 auto;padding:2px 8px;border-radius:6px;font-size:.84em;font-weight:650;line-height:1.45;white-space:nowrap;overflow-wrap:normal;word-break:keep-all}
 				.myupdate-inline-notice.notice-info{background:var(--info-bg,#eff6ff);color:var(--info-color,#1d4ed8);border:1px solid rgba(59,130,246,.22)}
 				.myupdate-inline-notice.notice-error{background:var(--error-bg,#fef2f2);color:var(--error-color,#b91c1c);border:1px solid rgba(220,38,38,.22)}
 				.myupdate-actions{display:block;margin-top:4px;padding-top:4px;border-top:1px solid var(--border-color-low,#e6eaf0)}
@@ -706,7 +711,10 @@ return view.extend({
 					E('div', { 'class': 'myupdate-hero-copy' }, [
 						E('span', { 'class': 'myupdate-hero-eyebrow' }, _('SYSTEM MAINTENANCE')),
 						E('h2', _('固件在线升级')),
-						E('p', _('固件下载后验证 Minisign 签名、设备兼容和 SHA256。验证通过可升级，并按配置恢复，仅接受本项目生成的镜像。'))
+						E('p', { 'class': 'myupdate-hero-attribution' }, [
+						E('span', { 'class': 'myupdate-hero-tagline' }, _('一个用于管理自定义固件升级的插件')),
+						E('span', { 'class': 'myupdate-hero-author' }, '—— RodmanWang')
+					])
 					])
 				]),
 				mapNode
