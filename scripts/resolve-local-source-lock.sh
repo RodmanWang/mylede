@@ -77,7 +77,7 @@ lede_ref = f"refs/heads/{branch}" if branch else "HEAD"
 rows.append(("LEDE", lede_url, lede_ref, lede_commit))
 
 # Match the online preflight: choose the highest plain numeric stable Git tag,
-# then hash the exact official Release tarball consumed by minisign/Makefile.
+# then hash the exact Git tag source archive consumed by minisign/Makefile.
 minisign_source = make_value(repo_root / "minisign/Makefile", "PKG_SOURCE_URL")
 minisign_repo = github_repo_url(minisign_source, "minisign")
 tag_output = subprocess.check_output(
@@ -98,10 +98,8 @@ latest_tags = sorted(tag for numbers, tag in candidates if numbers == highest)
 if len(latest_tags) != 1:
     raise SystemExit(f"Ambiguous Minisign tags for latest version {highest}: {latest_tags!r}")
 minisign_version = latest_tags[0]
-archive_base_url = minisign_source.replace("$(PKG_VERSION)", minisign_version).rstrip("/")
-if archive_base_url == minisign_source:
-    raise SystemExit("minisign/Makefile PKG_SOURCE_URL does not contain $(PKG_VERSION)")
-archive_url = f"{archive_base_url}/minisign-{minisign_version}.tar.gz"
+archive_base_url = minisign_source.rstrip("/")
+archive_url = f"{archive_base_url}/{minisign_version}.tar.gz"
 with tempfile.TemporaryDirectory(prefix="mylede-minisign-") as temp_dir:
     archive_path = Path(temp_dir) / f"minisign-{minisign_version}.tar.gz"
     subprocess.check_call(["curl", "-fL", "--retry", "2", "--connect-timeout", "10", "--max-time", "180", "-o", str(archive_path), archive_url])

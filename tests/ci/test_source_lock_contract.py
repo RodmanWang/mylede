@@ -25,7 +25,7 @@ class SourceLockContractTests(unittest.TestCase):
         self.assertIn('"MINISIGN_RELEASE"', script)
         self.assertIn('"--tags", "--refs"', script)
         self.assertIn('"sha256sum"', script)
-        self.assertIn('"$(PKG_VERSION)"', script)
+        self.assertIn('archive_url = f"{archive_base_url}/{minisign_version}.tar.gz"', script)
         self.assertIn('git", "ls-remote"', script)
 
     def test_local_resolver_writes_plugin_feed_and_minisign_locks(self):
@@ -55,7 +55,7 @@ class SourceLockContractTests(unittest.TestCase):
                 encoding="utf-8",
             )
             (root / "minisign/Makefile").write_text(
-                "PKG_SOURCE_URL:=https://github.com/jedisct1/minisign/archive/refs/tags/$(PKG_VERSION)\n",
+                "PKG_SOURCE_URL:=https://github.com/jedisct1/minisign/archive/refs/tags\n",
                 encoding="utf-8",
             )
 
