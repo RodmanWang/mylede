@@ -416,7 +416,7 @@ return view.extend({
 			E('div', { 'class': 'myupdate-status-heading' }, [ statusText ]),
 			E('div', { 'class': 'myupdate-status-overview' }, [
 				E('p', { 'class': 'myupdate-status-note' }, [
-					_('固件下载后验证 Minisign 签名、设备兼容和 SHA256。验证通过可升级，并按配置恢复，仅接受本项目生成的镜像。'),
+					_('下载后校验签名、设备兼容性与 SHA256，通过后方可升级。'),
 					noticeNode
 				])
 			]),
@@ -545,7 +545,7 @@ return view.extend({
 				.myupdate-status-message.state-error{background:rgba(220,38,38,.07);color:var(--error-color,#b91c1c);border-left-color:#dc2626}
 				.myupdate-status-message.state-upgrading{background:rgba(234,88,12,.08);color:var(--warning-color,#c2410c);border-left-color:#f97316}
 				.myupdate-status-overview{margin:0!important;padding:0!important;line-height:1.3}.myupdate-status-note{display:flex;flex-wrap:wrap;align-items:center;column-gap:8px;row-gap:4px;width:100%;box-sizing:border-box;margin:0!important;padding:4px 8px;border:1px solid var(--border-color-low,#e7ebf0);border-radius:7px;background:var(--background-color,#fafbfc);color:var(--gray-color-medium,#687385);font-size:.88em;line-height:1.45}
-				.myupdate-inline-notice{display:inline-flex;flex:0 0 auto;align-items:center;margin:0 0 0 auto;padding:2px 8px;border-radius:6px;font-size:.84em;font-weight:650;line-height:1.45;white-space:normal;overflow-wrap:anywhere}
+				.myupdate-inline-notice{display:inline-flex;flex:0 0 auto;align-items:center;margin:0 0 0 auto;padding:2px 8px;border-radius:6px;font-size:.84em;font-weight:650;line-height:1.45;white-space:nowrap;overflow-wrap:normal;word-break:keep-all}
 				.myupdate-inline-notice.notice-info{background:var(--info-bg,#eff6ff);color:var(--info-color,#1d4ed8);border:1px solid rgba(59,130,246,.22)}
 				.myupdate-inline-notice.notice-error{background:var(--error-bg,#fef2f2);color:var(--error-color,#b91c1c);border:1px solid rgba(220,38,38,.22)}
 				.myupdate-actions{display:block;margin-top:4px;padding-top:4px;border-top:1px solid var(--border-color-low,#e6eaf0)}
