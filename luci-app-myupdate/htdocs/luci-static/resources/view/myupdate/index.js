@@ -708,7 +708,7 @@ return view.extend({
 					E('div', { 'class': 'myupdate-hero-copy' }, [
 						E('span', { 'class': 'myupdate-hero-eyebrow' }, _('SYSTEM MAINTENANCE')),
 						E('h2', _('固件在线升级')),
-						E('p', _('安全、可靠地管理固件在线升级。'))
+						E('p', _('用于管理自定义固件升级的 LuCI 插件。'))
 					])
 				]),
 				mapNode
