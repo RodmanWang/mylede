@@ -16,7 +16,7 @@ process_manual_request() {
 	[ ! -d "$R/task.lock" ] || return 0
 	# Claim the request atomically. A concurrent LuCI action can then publish
 	# a newer request without racing this dispatcher's read/remove sequence.
-	CLAIM_DIR="$R/dispatch.$"
+	CLAIM_DIR="$R/dispatch"
 	[ ! -e "$CLAIM_DIR" ] || rm -rf "$CLAIM_DIR"
 	mv "$REQUEST_DIR" "$CLAIM_DIR" 2>/dev/null || return 0
 	[ -f "$CLAIM_DIR/action" ] || {
