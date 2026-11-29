@@ -451,3 +451,24 @@ class DownloadProgressContractTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestStopTaskContract(unittest.TestCase):
+    def test_stop_task_refuses_upgrade_and_sets_cooperative_cancel(self):
+        rpc = RPC.read_text(encoding="utf-8")
+        self.assertIn("function stop_task()", rpc)
+        self.assertIn("active_action == 'upgrade' || status.state == 'upgrading'", rpc)
+        self.assertIn("RUNTIME + '/cancel'", rpc)
+        self.assertIn("stop_task: { call: function() { return stop_task(); } }", rpc)
+
+    def test_scheduler_does_not_erase_stop_request_after_lock_acquisition(self):
+        scheduler = (ROOT / "luci-app-myupdate/root/usr/libexec/myupdate/scheduler.sh").read_text(encoding="utf-8")
+        self.assertLess(scheduler.index('rm -f "$R/cancel"'), scheduler.index('mkdir "$R/task.lock"'))
+        self.assertNotIn('chmod 600 "$R/task-action"\n\trm -f "$R/cancel"', scheduler)
+
+    def test_stop_button_follows_upgrade_button_and_has_distinct_style(self):
+        view = VIEW.read_text(encoding="utf-8")
+        row = view.split("myupdate-actions-primary", 1)[1].split("myupdate-downgrade-row", 1)[0]
+        self.assertLess(row.index("执行升级"), row.index("停止任务"))
+        self.assertIn("method: 'stop_task'", view)
+        self.assertIn(".myupdate-stop-button{background:", view)
