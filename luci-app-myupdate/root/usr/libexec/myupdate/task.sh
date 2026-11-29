@@ -19,7 +19,7 @@ rm -f "$R/progress.json"
 if [ "$ACTION" = download ]; then
 	rm -f "$R/firmware.bin" "$R/image-name" "$R/image-version"
 fi
-trap '[ "$LOCK_HELD" = 1 ] || { rm -f "$R/task-action"; rmdir "$LOCK" 2>/dev/null || true; }' EXIT
+trap 'rm -f "$R/task-action"; rmdir "$LOCK" 2>/dev/null || true' EXIT
 STATUS="$R/status.json"
 . /etc/openwrt_release
 CFG() { uci -q get "myupdate.main.$1" 2>/dev/null || printf '%s' "$2"; }
