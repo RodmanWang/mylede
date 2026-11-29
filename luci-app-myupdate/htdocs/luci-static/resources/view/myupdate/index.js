@@ -13,6 +13,7 @@ var callCheck = rpc.declare({ object: 'myupdate', method: 'start_check' });
 var callDownload = rpc.declare({ object: 'myupdate', method: 'start_download' });
 var callUpload = rpc.declare({ object: 'myupdate', method: 'start_upload' });
 var callUpgrade = rpc.declare({ object: 'myupdate', method: 'start_upgrade' });
+var callStop = rpc.declare({ object: 'myupdate', method: 'stop_task' });
 
 function formatBytes(value) {
 	var n = Number(value || 0);
@@ -465,6 +466,17 @@ return view.extend({
 						if (!confirm(_('确定升级吗？设备将执行保留系统配置的升级并自动重启。建议提前备份重要配置，并确保有本地或带外访问方式。'))) return;
 						return reportTaskStart(callUpgrade(), _('升级任务启动失败，请先下载并验证固件'), notify);
 					} }, _('执行升级')),
+					E('button', { 'class': 'btn cbi-button myupdate-stop-button', click: function() {
+						return callStop().then(function(result) {
+							if (!result || !result.ok)
+								notify(result && result.error ? result.error : _('停止任务失败'), 'error');
+							else
+								notify(result.message || _('已发送停止请求'), 'info');
+							return result;
+						}).catch(function(error) {
+							notify(error && error.message ? error.message : String(error || _('停止任务失败')), 'error');
+						});
+					} }, _('停止任务')),
 					E('div', { 'class': 'myupdate-action-controls' }),
 				])
 			])
@@ -594,7 +606,7 @@ return view.extend({
 				.myupdate-actions{display:block;margin-top:4px;padding-top:4px;border-top:1px solid var(--border-color-low,#e6eaf0)}
 				.myupdate-actions-primary{display:flex;align-items:center;flex-wrap:nowrap;gap:8px}
 				.myupdate-actions-final{display:flex;justify-content:flex-end}
-				.myupdate-actions-primary>.btn{flex:0 0 auto;min-width:104px;min-height:38px;padding:6px 13px;border:0;border-radius:7px;font-weight:700;box-shadow:0 2px 5px rgba(15,23,42,.12)}.myupdate-actions-primary>.cbi-button-action{background:#1673e6!important;color:#fff!important}.myupdate-actions-primary>.cbi-button-positive{background:#16a34a!important;color:#fff!important}.myupdate-actions-primary>.myupdate-upgrade-button{background:#ef5548!important;color:#fff!important}.myupdate-actions-primary>.myupdate-manual-upload-button{background:#1673e6!important;color:#fff!important}
+				.myupdate-actions-primary>.btn{flex:0 0 auto;min-width:104px;min-height:38px;padding:6px 13px;border:0;border-radius:7px;font-weight:700;box-shadow:0 2px 5px rgba(15,23,42,.12)}.myupdate-actions-primary>.cbi-button-action{background:#1673e6!important;color:#fff!important}.myupdate-actions-primary>.cbi-button-positive{background:#16a34a!important;color:#fff!important}.myupdate-actions-primary>.myupdate-upgrade-button{background:#ef5548!important;color:#fff!important}.myupdate-actions-primary>.myupdate-manual-upload-button{background:#7652c8!important;color:#fff!important}.myupdate-actions-primary>.myupdate-stop-button{background:#475569!important;color:#fff!important}
 				.myupdate-action-controls{display:flex;align-items:center;flex:0 0 auto;min-width:0;gap:10px;margin-left:8px}.myupdate-action-controls>.myupdate-inline-control{display:flex!important;flex:0 0 auto!important;flex-direction:row!important;align-items:center!important;justify-content:flex-start;gap:5px!important;width:auto!important;min-width:0;max-width:none;margin:0!important;padding:0!important;border:0!important}.myupdate-action-controls>.myupdate-inline-control .cbi-value-title{flex:0 0 auto!important;width:auto!important;margin:0!important;padding:0!important;white-space:nowrap}.myupdate-action-controls>.myupdate-inline-control .cbi-value-field{flex:0 0 auto!important;width:auto!important;min-width:0!important;margin:0!important;padding:0!important}.myupdate-downgrade-row{display:flex!important;flex:0 0 auto!important;flex-direction:row!important;align-items:center!important;gap:6px!important;width:auto!important;min-width:0;margin:0 0 0 2px!important;padding:0!important;border:0!important}.myupdate-downgrade-row .cbi-value-title{display:block!important;flex:0 0 auto!important;float:none!important;width:auto!important;margin:0!important;padding:0!important;white-space:nowrap;line-height:1.2}.myupdate-downgrade-row .cbi-value-field{display:flex!important;flex:0 0 auto!important;float:none!important;width:auto!important;min-width:0!important;margin:0!important;padding:0!important}.myupdate-downgrade-row .myupdate-field-downgrade{display:inline-flex!important;align-items:center!important;width:auto!important;margin:0!important;padding:0!important}.myupdate-downgrade-row .myupdate-field-downgrade input[type=checkbox],.myupdate-downgrade-row .cbi-value-field input[type=checkbox]{display:inline-block!important;width:16px!important;height:16px!important;margin:0!important;vertical-align:middle}.myupdate-downgrade-row .cbi-value-description{display:none!important}
 				.myupdate-action-controls>.myupdate-inline-control .cbi-value-title{display:block!important;float:none!important;width:auto!important;margin:0!important;padding:0!important;color:var(--text-color-high,#344054);font-size:.9em;font-weight:700;line-height:1.2;white-space:nowrap;text-align:left}
 				.myupdate-action-controls>.myupdate-inline-control .cbi-value-field{display:block!important;float:none!important;width:auto!important;min-width:0;margin:0!important;padding:0!important}
@@ -762,7 +774,7 @@ return view.extend({
 				.myupdate-actions-primary>.btn{letter-spacing:.005em}
 				.myupdate-actions-primary>.cbi-button-action{background:linear-gradient(180deg,#2581ed,#1768cf)!important}
 				.myupdate-actions-primary>.cbi-button-positive{background:linear-gradient(180deg,#20ad63,#15934f)!important}
-				.myupdate-actions-primary>.myupdate-upgrade-button{background:linear-gradient(180deg,#f36b5f,#df493f)!important}
+				.myupdate-actions-primary>.myupdate-upgrade-button{background:linear-gradient(180deg,#f36b5f,#df493f)!important}.myupdate-actions-primary>.myupdate-stop-button{background:linear-gradient(180deg,#64748b,#475569)!important}
 				.myupdate-browser-toggle,.myupdate-path-manual-add,.myupdate-browser-add,.myupdate-key-convert .btn{border-radius:7px}
 				.myupdate-file-browser{background:var(--background-color,#f8fafc);border-color:var(--border-color-medium,#d8e0e9)}
 				.myupdate-browser-entry:last-child{border-bottom:0}

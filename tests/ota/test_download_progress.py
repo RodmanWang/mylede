@@ -107,8 +107,9 @@ class DownloadProgressContractTests(unittest.TestCase):
         self.assertIn("manualUploadPending && st.action == 'upload' && !st.busy", view)
         self.assertIn("printf '%s\\n' \"$ASSET\" > \"$R/image-name\"", task)
         self.assertLess(view.index("手动上传"), view.index("执行升级"))
-        self.assertIn('"cgi-io": [ "upload" ]', acl)
-        self.assertIn('"/tmp/myupdate/manual-firmware.bin": [ "write" ]', acl)
+        acl_data = json.loads(acl)
+        self.assertEqual(acl_data["luci-app-myupdate"]["write"]["cgi-io"], ["upload"])
+        self.assertEqual(acl_data["luci-app-myupdate"]["write"]["file"]["/tmp/myupdate/manual-firmware.bin"], ["write"])
 
     def test_service_stop_cancels_download_and_scheduler_recovers_orphaned_locks(self):
         init = (ROOT / "luci-app-myupdate/root/etc/init.d/myupdate").read_text(encoding="utf-8")
@@ -448,6 +449,35 @@ class DownloadProgressContractTests(unittest.TestCase):
         self.assertIn("404) fail 'GitHub 仓库不存在", api)
         self.assertIn('API_ERROR="$(cat "$R/api-error" 2>/dev/null || true)"', task)
         self.assertIn('${API_ERROR:-查询 GitHub Release 失败}', task)
+
+
+class TestStopTaskContract(unittest.TestCase):
+    def test_stop_task_refuses_upgrade_and_sets_cooperative_cancel(self):
+        rpc = RPC.read_text(encoding="utf-8")
+        self.assertIn("function stop_task()", rpc)
+        self.assertIn("active_action == 'upgrade' || status.state == 'upgrading'", rpc)
+        self.assertIn("RUNTIME + '/cancel'", rpc)
+        self.assertIn("stop_task: { call: function() { return stop_task(); } }", rpc)
+
+    def test_scheduler_does_not_erase_stop_request_after_lock_acquisition(self):
+        scheduler = (ROOT / "luci-app-myupdate/root/usr/libexec/myupdate/scheduler.sh").read_text(encoding="utf-8")
+        self.assertLess(scheduler.index('rm -f "$R/cancel"'), scheduler.index('mkdir "$R/task.lock"'))
+        self.assertNotIn('chmod 600 "$R/task-action"\n\trm -f "$R/cancel"', scheduler)
+
+    def test_status_reader_preserves_terminal_result_during_task_exit_trap(self):
+        rpc = RPC.read_text(encoding="utf-8")
+        # task.sh removes both PID files before removing task.lock. A status
+        # poll in that interval must not unlink the successful terminal status.
+        self.assertIn("scheduler.sh is the sole authority for recovering genuinely stale locks.", rpc)
+        self.assertNotIn("(owner == '' && pid == '' && status.busy !== true && status.state != 'upgrading')", rpc)
+        self.assertIn("fs.unlink(STATUS);", rpc)  # retained only for proven stale-owner/PID cases
+
+    def test_stop_button_follows_upgrade_button_and_has_distinct_style(self):
+        view = VIEW.read_text(encoding="utf-8")
+        row = view.split("myupdate-actions-primary", 1)[1].split("myupdate-downgrade-row", 1)[0]
+        self.assertLess(row.index("执行升级"), row.index("停止任务"))
+        self.assertIn("method: 'stop_task'", view)
+        self.assertIn(".myupdate-stop-button{background:", view)
 
 if __name__ == "__main__":
     unittest.main()

@@ -86,6 +86,9 @@ process_manual_request() {
 	recover_stale_task
 	REQUEST_DIR="$R/request"
 	[ -d "$REQUEST_DIR" ] || return 0
+	# Clear a previous cancellation before acquiring a new task. Do not clear
+	# it after publishing task.lock: a user stop request may arrive in that gap.
+	rm -f "$R/cancel"
 	# Acquire the execution lock before claiming the request. This closes
 	# the gap in which rpcd could otherwise queue a second action while the
 	# first request had been claimed but task.sh had not yet started.
@@ -124,7 +127,6 @@ process_manual_request() {
 	# owns the execution lock and task.sh reuses it for this dispatch.
 	printf '%s\n' "$REQUEST_ACTION" > "$R/task-action"
 	chmod 600 "$R/task-action"
-	rm -f "$R/cancel"
 	rm -rf "$CLAIM_DIR"
 	logger -t myupdate "开始执行 LuCI 请求的任务：$REQUEST_ACTION"
 	MYUPDATE_LOCK_HELD=1 "$TASK_SCRIPT" "$REQUEST_ACTION" || logger -t myupdate "LuCI 请求的任务执行失败：$REQUEST_ACTION"

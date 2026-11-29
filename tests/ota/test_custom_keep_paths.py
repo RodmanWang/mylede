@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Contract tests for MyUpdate custom sysupgrade keep-path UCI lists."""
 from pathlib import Path
+import json
 import unittest
 
 
@@ -151,7 +152,8 @@ class CustomKeepPathsContractTests(unittest.TestCase):
         source = BACKEND.read_text(encoding="utf-8")
         acl = (ROOT / "luci-app-myupdate/root/usr/share/rpcd/acl.d/luci-app-myupdate.json").read_text(encoding="utf-8")
         self.assertIn("list_keep_paths: { args: { path: 'String' }", source)
-        self.assertIn('"get_status", "get_config", "list_keep_paths"', acl)
+        acl_data = json.loads(acl)
+        self.assertEqual(acl_data["luci-app-myupdate"]["read"]["ubus"]["myupdate"], ["get_status", "get_config", "list_keep_paths"])
         self.assertIn("fs.lsdir(path)", source)
         self.assertIn("fs.lstat(child)", source)
         self.assertIn("fs.realpath(child) == child", source)
