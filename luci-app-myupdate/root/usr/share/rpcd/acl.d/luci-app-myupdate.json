@@ -2,19 +2,39 @@
   "luci-app-myupdate": {
     "description": "MyUpdate firmware update manager",
     "read": {
-      "uci": [ "myupdate" ],
+      "uci": [
+        "myupdate"
+      ],
       "ubus": {
-        "myupdate": [ "get_status", "get_config", "list_keep_paths" ]
+        "myupdate": [
+          "get_status",
+          "get_config",
+          "list_keep_paths"
+        ]
       }
     },
     "write": {
-      "cgi-io": [ "upload" ],
+      "cgi-io": [
+        "upload"
+      ],
       "file": {
-        "/tmp/myupdate/manual-firmware.bin": [ "write" ]
+        "/tmp/myupdate/manual-firmware.bin": [
+          "write"
+        ]
       },
-      "uci": [ "myupdate" ],
+      "uci": [
+        "myupdate"
+      ],
       "ubus": {
-        "myupdate": [ "save_config", "set_token", "start_check", "start_download", "start_upload", "start_upgrade" ]
+        "myupdate": [
+          "save_config",
+          "set_token",
+          "start_check",
+          "start_download",
+          "start_upload",
+          "start_upgrade",
+          "stop_task"
+        ]
       }
     }
   }
