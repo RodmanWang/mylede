@@ -35,7 +35,7 @@ if [ "$VISIBILITY" = private ]; then
 	unset TOKEN
 fi
 chmod 600 "$CFG"
-curl --silent --show-error --connect-timeout 10 --max-time 35 --proto '=https' --tlsv1.2 --config "$CFG" -o "$TMP/release.json" -w '%{http_code}' "$URL" > "$TMP/http-code" &
+curl --silent --show-error --connect-timeout 10 --max-time 120 --retry 2 --retry-delay 2 --retry-max-time 300 --proto '=https' --tlsv1.2 --config "$CFG" -o "$TMP/release.json" -w '%{http_code}' "$URL" > "$TMP/http-code" &
 CURL_PID="$!"
 while kill -0 "$CURL_PID" 2>/dev/null; do
 	[ ! -e /tmp/myupdate/cancel ] || { kill "$CURL_PID" 2>/dev/null || true; wait "$CURL_PID" 2>/dev/null || true; CURL_PID=""; fail 'GitHub API 请求已取消'; exit 1; }

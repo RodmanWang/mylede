@@ -70,9 +70,12 @@ function read_status() {
 		}
 	}
 	else if (status.busy === true || [ 'running', 'downloading', 'verifying', 'upgrading' ].indexOf(status.state) >= 0) {
+		// Preserve the last task stage when the task process ended without a final status.
 		fs.unlink(RUNTIME + '/progress.json');
-		fs.unlink(STATUS);
-		return idle_status('后台任务已停止，状态已重置；可以重新发起操作');
+		status.state = 'error';
+		status.message = '任务进程已结束，但未收到完成状态；最后阶段：' + (status.message || '未知阶段');
+		status.busy = false;
+		return status;
 	}
 	let progress_raw = fs.readfile(RUNTIME + '/progress.json');
 	if (progress_raw != null && progress_raw != '') {

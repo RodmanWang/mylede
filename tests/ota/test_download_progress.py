@@ -32,14 +32,16 @@ class DownloadProgressContractTests(unittest.TestCase):
         self.assertIn('"percent":%s,"downloaded_bytes":%s,"total_bytes":%s', source)
         self.assertIn('mv "$PROGRESS_TMP" /tmp/myupdate/progress.json', source)
         self.assertIn('WORKERS=4', source)
-        self.assertNotIn('[ "$EXPECTED_SIZE" -ge 8388608 ]', source)
+        self.assertIn('[ "$EXPECTED_SIZE" -ge 8388608 ]', source)
         self.assertIn('--range "$START-$END"', source)
         self.assertIn('--max-filesize "$CHUNK_LENGTH"', source)
-        self.assertNotIn('PROBE_CODE=', source)
-        self.assertNotIn('--range 0-0', source)
+        self.assertIn('PROBE_CODE=', source)
+        self.assertIn('--range 0-0', source)
         self.assertIn('content-range:', source)
         self.assertIn('download_single || fail', source)
         self.assertIn('/tmp/myupdate/cancel', source)
+        self.assertIn('Parallel range download failed validation; falling back to a single connection', source)
+        self.assertIn('Range worker $i failed', source)
 
     def test_rpc_exposes_progress_and_luci_renders_it(self):
         rpc = RPC.read_text(encoding="utf-8")
@@ -69,8 +71,10 @@ class DownloadProgressContractTests(unittest.TestCase):
     def test_metadata_timeouts_are_bounded_without_shortening_firmware_download(self):
         api = (ROOT / "luci-app-myupdate/root/usr/libexec/myupdate/github-api.sh").read_text(encoding="utf-8")
         downloader = (ROOT / "luci-app-myupdate/root/usr/libexec/myupdate/github-download-asset.sh").read_text(encoding="utf-8")
-        self.assertIn("--connect-timeout 10 --max-time 35", api)
-        self.assertIn("--connect-timeout 10 --max-time 60", downloader)
+        self.assertIn("--connect-timeout 10 --max-time 120", api)
+        self.assertIn("--retry 2 --retry-delay 2 --retry-max-time 300", api)
+        self.assertIn("--retry 3 --retry-delay 2 --retry-max-time 600", downloader)
+        self.assertIn("--connect-timeout 10 --max-time 300", downloader)
         self.assertIn("--connect-timeout 10 --max-time 1800", downloader)
 
 
@@ -97,7 +101,11 @@ class DownloadProgressContractTests(unittest.TestCase):
         self.assertIn('mv "$LOCAL_IMAGE" "$R/firmware.bin"', task)
         self.assertIn("start_upload: { call: function() { return start_task('upload'); } }", rpc)
         self.assertIn("callUpload", view)
-        self.assertIn("ui.uploadFile('/tmp/myupdate/manual-firmware.bin'", view)
+        self.assertIn("ui.uploadFile('/tmp/myupdate/manual-firmware.bin', uploadProgressText", view)
+        self.assertIn("var uploadProgressText = document.createTextNode('')", view)
+        self.assertIn("myupdate-upload-progress", view)
+        self.assertIn("manualUploadPending && st.action == 'upload' && !st.busy", view)
+        self.assertIn("printf '%s\\n' \"$ASSET\" > \"$R/image-name\"", task)
         self.assertLess(view.index("手动上传"), view.index("执行升级"))
         self.assertIn('"cgi-io": [ "upload" ]', acl)
         self.assertIn('"/tmp/myupdate/manual-firmware.bin": [ "write" ]', acl)
@@ -116,7 +124,9 @@ class DownloadProgressContractTests(unittest.TestCase):
         self.assertIn('task.pid', task)
         self.assertIn("trap 'exit 143' HUP INT TERM", task)
         self.assertIn("function clear_stale_runtime()", rpc)
-        self.assertIn("后台任务已停止，状态已重置", rpc)
+        self.assertIn("任务进程已结束，但未收到完成状态", rpc)
+        self.assertIn("status.state = 'error'", rpc)
+        self.assertNotIn("return idle_status('后台任务已停止，状态已重置", rpc)
 
     def test_scheduler_claims_requests_atomically_before_dispatch(self):
         scheduler = (ROOT / "luci-app-myupdate/root/usr/libexec/myupdate/scheduler.sh").read_text(encoding="utf-8")
