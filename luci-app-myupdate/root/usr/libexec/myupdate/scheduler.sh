@@ -14,6 +14,28 @@ recover_stale_task() {
 	ACTION="$(cat "$R/task-action" 2>/dev/null || true)"
 	OWNER="$(cat "$R/task-owner" 2>/dev/null || true)"
 	PID="$(cat "$R/task.pid" 2>/dev/null || true)"
+	STATE="$(jsonfilter -i "$R/status.json" -e '@.state' 2>/dev/null || true)"
+	# Migrate locks left by pre-PID package versions. Only treat them as stale
+	# when their persisted status says a non-upgrade task was active.
+	if [ -z "$OWNER" ] && [ -z "$PID" ] && [ -z "$ACTION" ]; then
+		case "$STATE" in
+			running|downloading|verifying)
+				LEGACY_PID=""
+				for proc in /proc/[0-9]*; do
+					LEGACY_CANDIDATE="${proc#/proc/}"
+					LEGACY_CMD="$(tr '\\000' ' ' < "$proc/cmdline" 2>/dev/null || true)"
+					case "$LEGACY_CMD" in *"/usr/libexec/myupdate/task.sh"*) LEGACY_PID="$LEGACY_CANDIDATE"; break;; esac
+				done
+				if [ -n "$LEGACY_PID" ]; then
+					touch "$R/cancel"
+					kill -TERM "$LEGACY_PID" 2>/dev/null || true
+					i=0
+					while kill -0 "$LEGACY_PID" 2>/dev/null && [ "$i" -lt 5 ]; do sleep 1; i=$((i + 1)); done
+				fi
+				;;
+			*) return 0;;
+		esac
+	fi
 	# A live scheduler owner means another instance still owns this task.
 	case "$OWNER" in
 		''|*[!0-9]*) ;;
