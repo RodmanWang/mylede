@@ -6,14 +6,20 @@ case "$ACTION" in check|download|upgrade) ;; *) exit 2;; esac
 R=/tmp/myupdate
 mkdir -p "$R"; chmod 700 "$R"
 LOCK="$R/task.lock"
-if ! mkdir "$LOCK" 2>/dev/null; then exit 1; fi
-printf '%s\n' "$ACTION" > "$R/task-action"
-chmod 600 "$R/task-action"
-rm -f "$R/cancel" "$R/progress.json"
+LOCK_HELD="${MYUPDATE_LOCK_HELD:-0}"
+if [ "$LOCK_HELD" = 1 ]; then
+	[ -d "$LOCK" ] || exit 1
+else
+	if ! mkdir "$LOCK" 2>/dev/null; then exit 1; fi
+	printf '%s\n' "$ACTION" > "$R/task-action"
+	chmod 600 "$R/task-action"
+	rm -f "$R/cancel"
+fi
+rm -f "$R/progress.json"
 if [ "$ACTION" = download ]; then
 	rm -f "$R/firmware.bin" "$R/image-name" "$R/image-version"
 fi
-trap 'rm -f "$R/task-action"; rmdir "$LOCK" 2>/dev/null || true' EXIT
+trap '[ "$LOCK_HELD" = 1 ] || { rm -f "$R/task-action"; rmdir "$LOCK" 2>/dev/null || true; }' EXIT
 STATUS="$R/status.json"
 . /etc/openwrt_release
 CFG() { uci -q get "myupdate.main.$1" 2>/dev/null || printf '%s' "$2"; }
