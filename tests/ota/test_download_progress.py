@@ -32,7 +32,7 @@ class DownloadProgressContractTests(unittest.TestCase):
         self.assertIn('"percent":%s,"downloaded_bytes":%s,"total_bytes":%s', source)
         self.assertIn('mv "$PROGRESS_TMP" /tmp/myupdate/progress.json', source)
         self.assertIn('WORKERS=4', source)
-        self.assertIn('[ "$EXPECTED_SIZE" -ge 8388608 ] || return 1', source)
+        self.assertNotIn('[ "$EXPECTED_SIZE" -ge 8388608 ]', source)
         self.assertIn('--range "$START-$END"', source)
         self.assertIn('--max-filesize "$CHUNK_LENGTH"', source)
         self.assertNotIn('PROBE_CODE=', source)
