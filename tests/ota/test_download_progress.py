@@ -327,7 +327,7 @@ class DownloadProgressContractTests(unittest.TestCase):
 
     def test_minisign_upstream_tag_archive_is_reused_by_firmware_job(self):
         workflow = (ROOT / ".github/workflows/build.yml").read_text(encoding="utf-8")
-        self.assertIn('MINISIGN_ARCHIVE_URL="https://github.com/jedisct1/minisign/releases/download/${MINISIGN_VERSION}/minisign-${MINISIGN_VERSION}.tar.gz"', workflow)
+        self.assertIn('MINISIGN_ARCHIVE_URL="https://github.com/jedisct1/minisign/archive/refs/tags/${MINISIGN_VERSION}.tar.gz"', workflow)
         self.assertNotIn('git -C "$MINISIGN_REPO" archive --format=tar.gz', workflow)
         self.assertNotIn('git -C "$MINISIGN_GIT" archive --format=tar.gz', workflow)
         self.assertIn('SOURCE_ARCHIVE="/home/ubuntu/dl/minisign-${MINISIGN_VERSION}.tar.gz"', workflow)
