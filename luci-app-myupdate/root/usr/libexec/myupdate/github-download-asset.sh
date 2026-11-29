@@ -78,11 +78,11 @@ case "$CODE" in
 			[ "$(cat "$T/single-code" 2>/dev/null || true)" = 200 ]
 		}
 		download_parallel() {
-			# Always attempt four real byte-range transfers immediately. There
+			# Always attempt eight real byte-range transfers immediately. There
 			# is no separate capability probe; invalid/ignored ranges fail
 			# validation and fall back to one ordinary connection.
 			cancelled
-			WORKERS=4
+			WORKERS=8
 			CHUNK=$(( (EXPECTED_SIZE + WORKERS - 1) / WORKERS ))
 			i=0
 			while [ "$i" -lt "$WORKERS" ]; do
@@ -111,6 +111,7 @@ case "$CODE" in
 					if [ -n "$PID" ] && kill -0 "$PID" 2>/dev/null; then
 						ALL_DONE=0
 					elif [ -n "$PID" ] && [ "$(cat "$T/code.$i" 2>/dev/null || true)" != 206 ]; then
+						logger -t myupdate "Range worker $i failed (HTTP $(cat "$T/code.$i" 2>/dev/null || echo unknown)); abandoning parallel download"
 						return 1
 					fi
 					i=$((i + 1))
@@ -147,6 +148,7 @@ case "$CODE" in
 		}
 		if ! download_parallel; then
 			cancelled
+			logger -t myupdate "Parallel range download failed validation; falling back to a single connection"
 			stop_workers
 			rm -f "$T/part."* "$T/headers."* "$T/code."* "$T/file"
 			download_single || fail '资产下载失败（分块下载失败，单连接回退也未成功）'
