@@ -184,7 +184,7 @@ class DownloadProgressContractTests(unittest.TestCase):
         checker = (ROOT / "luci-app-myupdate/root/usr/libexec/myupdate/check-partition-layout.sh").read_text(encoding="utf-8")
         self.assertIn("KERNEL_PARTSIZE=\"$(sed -n '6p' \"$R/verified-manifest.txt\")\"", task)
         self.assertEqual(task.count('check-partition-layout.sh "$KERNEL_PARTSIZE" "$ROOTFS_PARTSIZE"'), 1)
-        download_branch = task.split('if [ "$ACTION" = download ]; then', 1)[1].split('if [ "$ACTION" = download ]; then', 1)[0]
+        download_branch = task.split("write_status downloading", 1)[1].split('if [ "$ACTION" = download ]; then', 1)[0]
         self.assertIn('df -Pk /tmp', download_branch)
         self.assertIn('NEED_KB=$(( (SIZE + 1023) / 1024 + 32768 ))', download_branch)
         self.assertNotIn('check-partition-layout.sh', download_branch)
