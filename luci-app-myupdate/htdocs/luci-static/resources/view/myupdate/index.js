@@ -432,13 +432,13 @@ return view.extend({
 			progressPanel,
 			E('div', { 'class': 'myupdate-actions' }, [
 				E('div', { 'class': 'myupdate-actions-primary' }, [
-					E('button', { 'class': 'btn cbi-button cbi-button-action', click: function() {
+					E('button', { 'class': 'btn cbi-button cbi-button-action myupdate-action-button myupdate-action-check', click: function() {
 						return reportTaskStart(callCheck(), _('检查任务启动失败'), notify);
 					} }, _('检查更新')),
-					E('button', { 'class': 'btn cbi-button cbi-button-positive', click: function() {
+					E('button', { 'class': 'btn cbi-button cbi-button-positive myupdate-action-button myupdate-action-download', click: function() {
 						return reportTaskStart(callDownload(), _('下载并验证任务启动失败'), notify);
 					} }, _('下载验证')),
-					E('button', { 'class': 'btn cbi-button cbi-button-action myupdate-manual-upload-button', click: function() {
+					E('button', { 'class': 'btn cbi-button cbi-button-action myupdate-manual-upload-button myupdate-action-button myupdate-action-upload', click: function() {
 						uploadProgressText.data = _('准备上传固件…');
 						manualUploadPending = false;
 						return callStatus().then(function(st) {
@@ -462,11 +462,11 @@ return view.extend({
 							notify(error && error.message ? error.message : String(error || _('固件上传失败')), 'error');
 						});
 					} }, _('手动上传')),
-					E('button', { 'class': 'btn cbi-button cbi-button-negative myupdate-upgrade-button', click: function() {
+					E('button', { 'class': 'btn cbi-button cbi-button-negative myupdate-upgrade-button myupdate-action-button myupdate-action-upgrade', click: function() {
 						if (!confirm(_('确定升级吗？设备将执行保留系统配置的升级并自动重启。建议提前备份重要配置，并确保有本地或带外访问方式。'))) return;
 						return reportTaskStart(callUpgrade(), _('升级任务启动失败，请先下载并验证固件'), notify);
 					} }, _('执行升级')),
-					E('button', { 'class': 'btn cbi-button myupdate-stop-button', click: function() {
+					E('button', { 'class': 'btn cbi-button myupdate-stop-button myupdate-action-button myupdate-action-stop', click: function() {
 						return callStop().then(function(result) {
 							if (!result || !result.ok)
 								notify(result && result.error ? result.error : _('停止任务失败'), 'error');
@@ -783,6 +783,14 @@ return view.extend({
 				.myupdate-path-hint{line-height:1.45}
 				.myupdate-progress{background:var(--background-color,#f8fafc);border-color:var(--border-color-low,#e4e9ef)}
 				.myupdate-progress-track{background:var(--border-color-low,#e5eaf0)}
+
+				/* Five primary actions share one geometry and interaction model; only their semantic colors differ. */
+				.myupdate-actions-primary>.myupdate-action-button{display:inline-flex;flex:1 1 0;align-items:center;justify-content:center;box-sizing:border-box;min-width:104px;min-height:38px;height:38px;margin:0;padding:0 13px;border:0;border-radius:7px;color:#fff!important;font-size:.92em;font-weight:700;line-height:1.2;letter-spacing:.005em;text-align:center;text-decoration:none;white-space:nowrap;box-shadow:0 2px 5px rgba(15,23,42,.12)}
+				.myupdate-actions-primary>.myupdate-action-check{background:linear-gradient(180deg,#2581ed,#1768cf)!important}
+				.myupdate-actions-primary>.myupdate-action-download{background:linear-gradient(180deg,#20ad63,#15934f)!important}
+				.myupdate-actions-primary>.myupdate-action-upload{background:linear-gradient(180deg,#8b68d8,#6842b5)!important}
+				.myupdate-actions-primary>.myupdate-action-upgrade{background:linear-gradient(180deg,#f36b5f,#df493f)!important}
+				.myupdate-actions-primary>.myupdate-action-stop{background:linear-gradient(180deg,#64748b,#475569)!important}
 				.myupdate-progress-fill{background:linear-gradient(90deg,var(--primary-color,#2563eb),#0d9488)}
 				.myupdate-page button:focus-visible,.myupdate-page input:focus-visible,.myupdate-page select:focus-visible,.myupdate-page textarea:focus-visible{outline:2px solid var(--primary-color,#2563eb);outline-offset:2px}
 				@media(max-width:767px){
