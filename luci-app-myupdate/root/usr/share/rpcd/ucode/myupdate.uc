@@ -41,6 +41,22 @@ function read_status() {
 	let pid = trim(fs.readfile(RUNTIME + '/task.pid') || '');
 	let scheduler_pid = trim(fs.readfile(RUNTIME + '/scheduler.pid') || '');
 	let scheduler_alive = process_alive(scheduler_pid);
+
+	// A request is published before the scheduler acquires the task lock.
+	// During that window (and while the scheduler claims / dispatches it),
+	// expose the queued action instead of returning a stale idle status.
+	let pending_action = trim(fs.readfile(REQUEST + '/action') ||
+		fs.readfile(RUNTIME + '/dispatch/action') || '');
+	if (pending_action != '' && status.busy !== true) {
+		let labels = {
+			check: '检查更新', download: '下载并验证固件',
+			upload: '验证手动上传的固件', upgrade: '执行固件升级'
+		};
+		status.state = 'queued';
+		status.action = pending_action;
+		status.message = (labels[pending_action] || '任务') + '已排队，等待后台服务接管';
+		status.busy = true;
+	}
 	if (fs.access(LOCK) === true) {
 		if (!scheduler_alive && action != 'upgrade' && status.state != 'upgrading') {
 			fs.writefile(RUNTIME + '/cancel', 'scheduler stopped\\n');
