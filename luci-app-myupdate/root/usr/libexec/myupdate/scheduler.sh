@@ -8,7 +8,7 @@ LAST_RUN="${MYUPDATE_LAST_RUN_FILE:-$CONFIG_DIR/last-auto-upgrade-date}"
 TASK_SCRIPT="${MYUPDATE_TASK_SCRIPT:-/usr/libexec/myupdate/task.sh}"
 mkdir -p "$R" "$CONFIG_DIR"
 chmod 700 "$R" "$CONFIG_DIR"
-printf '%s\\n' "$" > "$R/scheduler.pid"
+printf '%s\n' "$" > "$R/scheduler.pid"
 chmod 600 "$R/scheduler.pid"
 trap 'rm -f "$R/scheduler.pid"' EXIT
 trap 'exit 143' HUP INT TERM
