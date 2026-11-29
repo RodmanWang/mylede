@@ -123,6 +123,25 @@ out.write_bytes(b'fixture minisign archive')
         self.assertIn('manifest.get("minisign_release")', validator)
         self.assertIn('minisign.get("sha256", "")', validator)
 
+    def test_release_job_builds_minisign_from_locked_upstream_archive(self):
+        workflow = (ROOT / ".github/workflows/build.yml").read_text(encoding="utf-8")
+        install_step = workflow.split(
+            "      - name: 使用源码锁定版本构建 Minisign 签名工具", 1
+        )[1].split("      - name: 使用 minisign 对发布清单进行签名", 1)[0]
+        self.assertIn('release-input/manifest.json', install_step)
+        self.assertIn('release.get("url", "")', install_step)
+        self.assertIn('release.get("version", "")', install_step)
+        self.assertIn('release.get("sha256", "")', install_step)
+        self.assertIn('git -C "$MINISIGN_GIT" fetch --no-tags --depth=1 origin', install_step)
+        self.assertIn('git -C "$MINISIGN_GIT" archive --format=tar.gz', install_step)
+        self.assertIn('sha256sum --check -', install_step)
+        self.assertIn('cmake --build "$BUILD_DIR"', install_step)
+        self.assertIn('cmake --install "$BUILD_DIR"', install_step)
+        self.assertIn('"$MINISIGN_BIN" -S -W', install_step)
+        self.assertIn('"$MINISIGN_BIN" -V', install_step)
+        self.assertNotIn('apt-get install -y minisign', workflow)
+        self.assertNotIn('apt-get install -y --no-install-recommends minisign', workflow)
+
 
 if __name__ == "__main__":
     unittest.main()
