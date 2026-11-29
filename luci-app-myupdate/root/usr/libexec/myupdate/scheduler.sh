@@ -20,7 +20,7 @@ recover_stale_task() {
 		*)
 			if kill -0 "$OWNER" 2>/dev/null; then
 				OWNER_CMD="$(tr '\000' ' ' < "/proc/$OWNER/cmdline" 2>/dev/null || true)"
-				case "$OWNER_CMD" in *scheduler.sh*) return 0;; esac
+				case "$OWNER_CMD" in *scheduler.sh*|*task.sh*) return 0;; esac
 			fi
 			;;
 	esac
