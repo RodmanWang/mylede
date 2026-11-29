@@ -16,9 +16,6 @@ else
 	rm -f "$R/cancel"
 fi
 rm -f "$R/progress.json"
-if [ "$ACTION" = download ]; then
-	rm -f "$R/firmware.bin" "$R/image-name" "$R/image-version"
-fi
 trap 'rm -f "$R/task-action"; rmdir "$LOCK" 2>/dev/null || true' EXIT
 STATUS="$R/status.json"
 . /etc/openwrt_release
@@ -36,9 +33,6 @@ write_status() {
 cancel_if_requested() {
 	[ ! -e "$R/cancel" ] || {
 		rm -f "$R/cancel" "$R/progress.json"
-		if [ "$ACTION" = download ]; then
-			rm -f "$R/firmware.bin" "$R/image-name" "$R/image-version"
-		fi
 		write_status cancelled '任务已被新的操作替换' false false false
 		exit 143
 	}
