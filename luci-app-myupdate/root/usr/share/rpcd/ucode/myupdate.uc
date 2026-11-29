@@ -11,26 +11,79 @@ const REQUEST = RUNTIME + '/request';
 const LOCK = RUNTIME + '/task.lock';
 
 function cursor() { return uci.cursor(); }
-function read_status() {
-	let raw = fs.readfile(STATUS);
-	if (raw == null || raw == '') return {
-		state: 'idle', message: '尚未检查更新', current_version: '', latest_version: '',
+function idle_status(message) {
+	return {
+		state: 'idle', message: message || '尚未检查更新', current_version: '', latest_version: '',
 		update_available: false, image_ready: false, image_verified: false, busy: false, updated_at: ''
 	};
-	try {
-		let status = json(raw);
-		let progress_raw = fs.readfile(RUNTIME + '/progress.json');
-		if (progress_raw != null && progress_raw != '') {
-			try {
-				let progress = json(progress_raw);
-				status.download_percent = progress.percent ?? 0;
-				status.downloaded_bytes = progress.downloaded_bytes ?? 0;
-				status.total_bytes = progress.total_bytes ?? 0;
-			} catch (e) {}
-		}
-		return status;
+}
+function process_alive(pid) {
+	return type(pid) == 'string' && match(pid, /^[0-9]+$/) && fs.access('/proc/' + pid) === true;
+}
+function clear_stale_runtime() {
+	fs.unlink(RUNTIME + '/task.pid');
+	fs.unlink(RUNTIME + '/task-owner');
+	fs.unlink(RUNTIME + '/task-action');
+	fs.unlink(RUNTIME + '/cancel');
+	fs.unlink(RUNTIME + '/progress.json');
+	fs.unlink(RUNTIME + '/progress.tmp');
+	fs.rmdir(LOCK);
+}
+function read_status() {
+	let raw = fs.readfile(STATUS);
+	let status = idle_status();
+	if (raw != null && raw != '') {
+		try { status = json(raw); }
+		catch (e) { status = { state: 'error', message: '状态文件无法解析', busy: false }; }
 	}
-	catch (e) { return { state: 'error', message: '状态文件无法解析', busy: false }; }
+	let action = trim(fs.readfile(RUNTIME + '/task-action') || status.action || '');
+	let owner = trim(fs.readfile(RUNTIME + '/task-owner') || '');
+	let pid = trim(fs.readfile(RUNTIME + '/task.pid') || '');
+	let scheduler_pid = trim(fs.readfile(RUNTIME + '/scheduler.pid') || '');
+	let scheduler_alive = process_alive(scheduler_pid);
+	if (fs.access(LOCK) === true) {
+		if (!scheduler_alive && action != 'upgrade' && status.state != 'upgrading') {
+			fs.writefile(RUNTIME + '/cancel', 'scheduler stopped\\n');
+			fs.unlink(RUNTIME + '/progress.json');
+			status.state = 'cancelled';
+			status.message = 'MyUpdate 后台服务已停止；任务正在取消或等待服务重新启动';
+			status.busy = false;
+			return status;
+		}
+		let owner_alive = process_alive(owner);
+		let task_alive = process_alive(pid);
+		// A live upgrade PID is always protected, including sysupgrade after exec.
+		if (action == 'upgrade' && task_alive)
+			return status;
+		// Old package versions did not persist PIDs. Only reclaim their lock
+		// when no busy state remains; never guess that a live task is stale.
+		if ((owner != '' && !owner_alive && !task_alive) ||
+		    (owner == '' && pid != '' && !task_alive) ||
+		    (owner == '' && pid == '' && status.busy !== true && status.state != 'upgrading')) {
+			clear_stale_runtime();
+			fs.unlink(STATUS);
+			return idle_status('检测到后台任务已退出，已清理遗留任务锁；可以重新发起操作');
+		}
+		if (owner != '' && !owner_alive && task_alive) {
+			fs.writefile(RUNTIME + '/cancel', 'orphaned task\\n');
+			return status;
+		}
+	}
+	else if (status.busy === true || [ 'running', 'downloading', 'verifying', 'upgrading' ].indexOf(status.state) >= 0) {
+		fs.unlink(RUNTIME + '/progress.json');
+		fs.unlink(STATUS);
+		return idle_status('后台任务已停止，状态已重置；可以重新发起操作');
+	}
+	let progress_raw = fs.readfile(RUNTIME + '/progress.json');
+	if (progress_raw != null && progress_raw != '') {
+		try {
+			let progress = json(progress_raw);
+			status.download_percent = progress.percent ?? 0;
+			status.downloaded_bytes = progress.downloaded_bytes ?? 0;
+			status.total_bytes = progress.total_bytes ?? 0;
+		} catch (e) {}
+	}
+	return status;
 }
 function get_config() {
 	let c = cursor(), out = {};
@@ -211,8 +264,14 @@ function cleanup_task_request(temp_dir, action_file) {
 	if (action_file != null) fs.unlink(action_file);
 	if (temp_dir != null) fs.rmdir(temp_dir);
 }
+function remove_queued_request() {
+	if (fs.access(REQUEST) === true) {
+		fs.unlink(REQUEST + '/action');
+		fs.rmdir(REQUEST);
+	}
+}
 function start_task(action) {
-	if (action != 'check' && action != 'download' && action != 'upgrade')
+	if (action != 'check' && action != 'download' && action != 'upload' && action != 'upgrade')
 		return { ok: false, error: '操作无效' };
 
 	let temp_dir = null, action_file = null, error = null;
@@ -223,11 +282,26 @@ function start_task(action) {
 		    fs.access(RUNTIME) !== true)
 			return { ok: false, error: '无法创建 MyUpdate 运行目录：' + (fs.error() || '未知文件系统错误') };
 
-		if (fs.access(LOCK) === true)
-			return { ok: false, error: '已有 MyUpdate 任务正在执行，请等待任务完成' };
+		let active = fs.access(LOCK) === true;
+		let cancel_active = false;
+		if (active) {
+			let status = read_status();
+			let active_action = trim(fs.readfile(RUNTIME + '/task-action') || '');
+			if (active_action == 'upgrade' || status.action == 'upgrade' || status.state == 'upgrading')
+				return { ok: false, error: '升级任务正在执行，不能中断或替换升级任务' };
+			// If the task has only just acquired its lock, queue the replacement
+			// without cancelling it until its action type is known.
+			cancel_active = active_action == 'check' || active_action == 'download' || active_action == 'upload';
+		}
 
-		if (fs.access(REQUEST) === true)
-			return { ok: false, error: '已有任务正在排队，请稍后查看升级状态' };
+		let scheduler_pid = trim(fs.readfile(RUNTIME + '/scheduler.pid') || '');
+		if (!process_alive(scheduler_pid))
+			return { ok: false, error: 'MyUpdate 后台服务未运行，请先执行 /etc/init.d/myupdate start' };
+
+		// New manual requests replace an older queued request. The scheduler
+		// atomically claims a request before dispatching it, so this never
+		// changes a request that is already being executed.
+		remove_queued_request();
 
 		// Publish a complete request by atomically renaming a private temporary
 		// directory. The rpcd handler never forks or waits for a child process.
@@ -245,6 +319,14 @@ function start_task(action) {
 		else {
 			temp_dir = null;
 			action_file = null;
+			if (active && cancel_active) {
+				if (fs.writefile(RUNTIME + '/cancel', 'replace\n') == null)
+					return { ok: false, error: '新任务已排队，但无法通知当前任务停止：' + (fs.error() || '未知文件系统错误') };
+				fs.chmod(RUNTIME + '/cancel', 0o600);
+				return { ok: true, queued: true, replaced: true, message: '已请求停止前一任务，新任务将在停止后执行' };
+			}
+			if (active)
+				return { ok: true, queued: true, message: '任务正在启动，新请求已排队，将在当前任务结束后执行' };
 			return { ok: true, queued: true, message: '任务请求已排队，后台服务将在数秒内执行' };
 		}
 	}
@@ -266,5 +348,6 @@ return { myupdate: {
 	set_token: { args: { token: 'String' }, call: function(request) { return set_token(request.args); } },
 	start_check: { call: function() { return start_task('check'); } },
 	start_download: { call: function() { return start_task('download'); } },
+	start_upload: { call: function() { return start_task('upload'); } },
 	start_upgrade: { call: function() { return start_task('upgrade'); } }
 } };

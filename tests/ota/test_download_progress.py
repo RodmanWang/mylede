@@ -31,7 +31,15 @@ class DownloadProgressContractTests(unittest.TestCase):
         self.assertIn('DOWNLOADED="$(wc -c < "$T/file"', source)
         self.assertIn('"percent":%s,"downloaded_bytes":%s,"total_bytes":%s', source)
         self.assertIn('mv "$PROGRESS_TMP" /tmp/myupdate/progress.json', source)
-        self.assertIn('printf \'%s\\n\' "$RESULT" > "$T/finished"', source)
+        self.assertIn('WORKERS=4', source)
+        self.assertNotIn('[ "$EXPECTED_SIZE" -ge 8388608 ]', source)
+        self.assertIn('--range "$START-$END"', source)
+        self.assertIn('--max-filesize "$CHUNK_LENGTH"', source)
+        self.assertNotIn('PROBE_CODE=', source)
+        self.assertNotIn('--range 0-0', source)
+        self.assertIn('content-range:', source)
+        self.assertIn('download_single || fail', source)
+        self.assertIn('/tmp/myupdate/cancel', source)
 
     def test_rpc_exposes_progress_and_luci_renders_it(self):
         rpc = RPC.read_text(encoding="utf-8")
@@ -64,6 +72,60 @@ class DownloadProgressContractTests(unittest.TestCase):
         self.assertIn("--connect-timeout 10 --max-time 35", api)
         self.assertIn("--connect-timeout 10 --max-time 60", downloader)
         self.assertIn("--connect-timeout 10 --max-time 1800", downloader)
+
+
+    def test_manual_actions_replace_cancellable_tasks_but_never_upgrade(self):
+        rpc = RPC.read_text(encoding="utf-8")
+        task = TASK.read_text(encoding="utf-8")
+        self.assertIn("let cancel_active = false", rpc)
+        self.assertIn("RUNTIME + '/task-action'", rpc)
+        self.assertIn("cancel_active = active_action == 'check' || active_action == 'download' || active_action == 'upload'", rpc)
+        self.assertIn("fs.writefile(RUNTIME + '/cancel'", rpc)
+        self.assertIn("status.action == 'upgrade'", rpc)
+        self.assertIn("cancel_if_requested()", task)
+        self.assertIn('"action":"%s"', task)
+        self.assertIn('write_status cancelled', task)
+
+    def test_manual_upload_is_verified_against_the_signed_release_manifest(self):
+        task = TASK.read_text(encoding="utf-8")
+        rpc = RPC.read_text(encoding="utf-8")
+        view = VIEW.read_text(encoding="utf-8")
+        acl = (ROOT / "luci-app-myupdate/root/usr/share/rpcd/acl.d/luci-app-myupdate.json").read_text(encoding="utf-8")
+        self.assertIn("check|download|upload|upgrade", task)
+        self.assertIn('LOCAL_IMAGE="$R/manual-firmware.bin"', task)
+        self.assertIn('verify-image.sh "$LOCAL_IMAGE" "$HASH" "$SIZE"', task)
+        self.assertIn('mv "$LOCAL_IMAGE" "$R/firmware.bin"', task)
+        self.assertIn("start_upload: { call: function() { return start_task('upload'); } }", rpc)
+        self.assertIn("callUpload", view)
+        self.assertIn("ui.uploadFile('/tmp/myupdate/manual-firmware.bin'", view)
+        self.assertLess(view.index("手动上传"), view.index("执行升级"))
+        self.assertIn('"cgi-io": [ "upload" ]', acl)
+        self.assertIn('"/tmp/myupdate/manual-firmware.bin": [ "write" ]', acl)
+
+    def test_service_stop_cancels_download_and_scheduler_recovers_orphaned_locks(self):
+        init = (ROOT / "luci-app-myupdate/root/etc/init.d/myupdate").read_text(encoding="utf-8")
+        scheduler = (ROOT / "luci-app-myupdate/root/usr/libexec/myupdate/scheduler.sh").read_text(encoding="utf-8")
+        task = TASK.read_text(encoding="utf-8")
+        rpc = RPC.read_text(encoding="utf-8")
+        self.assertIn("stop_service()", init)
+        self.assertIn('touch "$R/cancel"', init)
+        self.assertIn('[ "$ACTION" != upgrade ]', init)
+        self.assertIn('recover_stale_task()', scheduler)
+        self.assertIn('kill -0 "$OWNER"', scheduler)
+        self.assertIn('rm -rf "$R/task.lock" "$R/dispatch"', scheduler)
+        self.assertIn('task.pid', task)
+        self.assertIn("trap 'exit 143' HUP INT TERM", task)
+        self.assertIn("function clear_stale_runtime()", rpc)
+        self.assertIn("后台任务已停止，状态已重置", rpc)
+
+    def test_scheduler_claims_requests_atomically_before_dispatch(self):
+        scheduler = (ROOT / "luci-app-myupdate/root/usr/libexec/myupdate/scheduler.sh").read_text(encoding="utf-8")
+        self.assertIn('CLAIM_DIR="$R/dispatch"', scheduler)
+        self.assertIn('mv "$REQUEST_DIR" "$CLAIM_DIR"', scheduler)
+        self.assertIn('rm -rf "$CLAIM_DIR"', scheduler)
+        self.assertLess(scheduler.index('mkdir "$R/task.lock"'), scheduler.index('mv "$REQUEST_DIR" "$CLAIM_DIR"'))
+        self.assertIn('MYUPDATE_LOCK_HELD=1 "$TASK_SCRIPT"', scheduler)
+        self.assertIn('LOCK_HELD="${MYUPDATE_LOCK_HELD:-0}"', (ROOT / "luci-app-myupdate/root/usr/libexec/myupdate/task.sh").read_text(encoding="utf-8"))
 
     def test_luci_uses_embedded_auto_dismissing_notices(self):
         source = VIEW.read_text(encoding="utf-8")
@@ -160,7 +222,7 @@ class DownloadProgressContractTests(unittest.TestCase):
         checker = (ROOT / "luci-app-myupdate/root/usr/libexec/myupdate/check-partition-layout.sh").read_text(encoding="utf-8")
         self.assertIn("KERNEL_PARTSIZE=\"$(sed -n '6p' \"$R/verified-manifest.txt\")\"", task)
         self.assertEqual(task.count('check-partition-layout.sh "$KERNEL_PARTSIZE" "$ROOTFS_PARTSIZE"'), 1)
-        download_branch = task.split('if [ "$ACTION" = download ]; then', 1)[1].split('if [ "$ACTION" = download ]; then', 1)[0]
+        download_branch = task.split("write_status downloading", 1)[1].split('if [ "$ACTION" = download ]; then', 1)[0]
         self.assertIn('df -Pk /tmp', download_branch)
         self.assertIn('NEED_KB=$(( (SIZE + 1023) / 1024 + 32768 ))', download_branch)
         self.assertNotIn('check-partition-layout.sh', download_branch)

@@ -8,33 +8,128 @@ LAST_RUN="${MYUPDATE_LAST_RUN_FILE:-$CONFIG_DIR/last-auto-upgrade-date}"
 TASK_SCRIPT="${MYUPDATE_TASK_SCRIPT:-/usr/libexec/myupdate/task.sh}"
 mkdir -p "$R" "$CONFIG_DIR"
 chmod 700 "$R" "$CONFIG_DIR"
+IFS=' ' read -r SCHEDULER_PID _ < /proc/self/stat
+printf '%s\n' "$SCHEDULER_PID" > "$R/scheduler.pid"
+chmod 600 "$R/scheduler.pid"
+trap 'rm -f "$R/scheduler.pid"' EXIT
+trap 'exit 143' HUP INT TERM
+
+recover_stale_task() {
+	[ -d "$R/task.lock" ] || return 0
+	ACTION="$(cat "$R/task-action" 2>/dev/null || true)"
+	OWNER="$(cat "$R/task-owner" 2>/dev/null || true)"
+	PID="$(cat "$R/task.pid" 2>/dev/null || true)"
+	STATE="$(jsonfilter -i "$R/status.json" -e '@.state' 2>/dev/null || true)"
+	# Migrate locks left by pre-PID package versions. Only treat them as stale
+	# when their persisted status says a non-upgrade task was active.
+	if [ -z "$OWNER" ] && [ -z "$PID" ] && [ -z "$ACTION" ]; then
+		case "$STATE" in
+			running|downloading|verifying)
+				LEGACY_PID=""
+				for proc in /proc/[0-9]*; do
+					LEGACY_CANDIDATE="${proc#/proc/}"
+					LEGACY_CMD="$(tr '\\000' ' ' < "$proc/cmdline" 2>/dev/null || true)"
+					case "$LEGACY_CMD" in *"/usr/libexec/myupdate/task.sh"*) LEGACY_PID="$LEGACY_CANDIDATE"; break;; esac
+				done
+				if [ -n "$LEGACY_PID" ]; then
+					touch "$R/cancel"
+					kill -TERM "$LEGACY_PID" 2>/dev/null || true
+					i=0
+					while kill -0 "$LEGACY_PID" 2>/dev/null && [ "$i" -lt 5 ]; do sleep 1; i=$((i + 1)); done
+					kill -0 "$LEGACY_PID" 2>/dev/null && return 0
+				fi
+				;;
+			*) return 0;;
+		esac
+	fi
+	# A live scheduler owner means another instance still owns this task.
+	case "$OWNER" in
+		''|*[!0-9]*) ;;
+		*)
+			if kill -0 "$OWNER" 2>/dev/null; then
+				OWNER_CMD="$(tr '\000' ' ' < "/proc/$OWNER/cmdline" 2>/dev/null || true)"
+				case "$OWNER_CMD" in *scheduler.sh*|*task.sh*) return 0;; esac
+			fi
+			;;
+	esac
+	# An upgrade process is never cancelled. Its PID remains the task PID
+	# after task.sh execs sysupgrade.
+	if [ "$ACTION" = upgrade ]; then
+		case "$PID" in
+			''|*[!0-9]*) return 0;;
+			*) kill -0 "$PID" 2>/dev/null && return 0;;
+		esac
+	fi
+	# The old scheduler disappeared. Ask any orphaned check/download process
+	# to stop, then force cleanup only after its PID has exited.
+	if [ -n "$PID" ] && kill -0 "$PID" 2>/dev/null; then
+		touch "$R/cancel"
+		i=0
+		while kill -0 "$PID" 2>/dev/null && [ "$i" -lt 8 ]; do
+			sleep 1
+			i=$((i + 1))
+		done
+		if kill -0 "$PID" 2>/dev/null; then
+			kill -TERM "$PID" 2>/dev/null || true
+			sleep 2
+		fi
+		kill -0 "$PID" 2>/dev/null && return 0
+	fi
+	rm -rf "$R/task.lock" "$R/dispatch"
+	rm -f "$R/task.pid" "$R/task-owner" "$R/task-action" "$R/cancel" "$R/progress.json" "$R/progress.tmp"
+	# Drop stale busy status; RPC will report idle until a new task starts.
+	rm -f "$R/status.json"
+	logger -t myupdate "清理已退出任务留下的锁和状态"
+}
 
 process_manual_request() {
+	recover_stale_task
 	REQUEST_DIR="$R/request"
 	[ -d "$REQUEST_DIR" ] || return 0
-	# Never consume a request while another task owns the execution lock.
-	[ ! -d "$R/task.lock" ] || return 0
-	[ -f "$REQUEST_DIR/action" ] || {
-		rm -rf "$REQUEST_DIR"
+	# Acquire the execution lock before claiming the request. This closes
+	# the gap in which rpcd could otherwise queue a second action while the
+	# first request had been claimed but task.sh had not yet started.
+	mkdir "$R/task.lock" 2>/dev/null || return 0
+	IFS=' ' read -r SCHEDULER_PID _ < /proc/self/stat
+	printf '%s\n' "$SCHEDULER_PID" > "$R/task-owner"
+	chmod 600 "$R/task-owner"
+	CLAIM_DIR="$R/dispatch"
+	[ ! -e "$CLAIM_DIR" ] || rm -rf "$CLAIM_DIR"
+	if ! mv "$REQUEST_DIR" "$CLAIM_DIR" 2>/dev/null; then
+		rm -f "$R/task-owner"
+		rmdir "$R/task.lock" 2>/dev/null || true
+		return 0
+	fi
+	[ -f "$CLAIM_DIR/action" ] || {
+		rm -rf "$CLAIM_DIR"
+		rm -f "$R/task-owner"
+		rmdir "$R/task.lock" 2>/dev/null || true
 		logger -t myupdate "丢弃不完整的任务请求"
 		return 0
 	}
 
-	REQUEST_ACTION="$(cat "$REQUEST_DIR/action" 2>/dev/null || true)"
+	REQUEST_ACTION="$(cat "$CLAIM_DIR/action" 2>/dev/null || true)"
 	case "$REQUEST_ACTION" in
-		check|download|upgrade) ;;
+		check|download|upload|upgrade) ;;
 		*)
-			rm -rf "$REQUEST_DIR"
+			rm -rf "$CLAIM_DIR"
+			rm -f "$R/task-owner"
+			rmdir "$R/task.lock" 2>/dev/null || true
 			logger -t myupdate "丢弃无效的任务请求"
 			return 0
 			;;
 	esac
 
-	# The request directory is atomically published by rpcd, so it is safe to
-	# remove it before running the task. task.sh creates its own execution lock.
-	rm -rf "$REQUEST_DIR"
+	# The request directory is atomically published by rpcd. The scheduler
+	# owns the execution lock and task.sh reuses it for this dispatch.
+	printf '%s\n' "$REQUEST_ACTION" > "$R/task-action"
+	chmod 600 "$R/task-action"
+	rm -f "$R/cancel"
+	rm -rf "$CLAIM_DIR"
 	logger -t myupdate "开始执行 LuCI 请求的任务：$REQUEST_ACTION"
-	"$TASK_SCRIPT" "$REQUEST_ACTION" || logger -t myupdate "LuCI 请求的任务执行失败：$REQUEST_ACTION"
+	MYUPDATE_LOCK_HELD=1 "$TASK_SCRIPT" "$REQUEST_ACTION" || logger -t myupdate "LuCI 请求的任务执行失败：$REQUEST_ACTION"
+	rm -f "$R/task.pid" "$R/task-owner" "$R/task-action"
+	rmdir "$R/task.lock" 2>/dev/null || true
 }
 
 wait_interval() {

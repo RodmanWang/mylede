@@ -2,6 +2,7 @@
 'require view';
 'require form';
 'require rpc';
+'require ui';
 'require poll';
 
 var callStatus = rpc.declare({ object: 'myupdate', method: 'get_status' });
@@ -10,6 +11,7 @@ var callListKeepPaths = rpc.declare({ object: 'myupdate', method: 'list_keep_pat
 var callToken = rpc.declare({ object: 'myupdate', method: 'set_token', params: [ 'token' ] });
 var callCheck = rpc.declare({ object: 'myupdate', method: 'start_check' });
 var callDownload = rpc.declare({ object: 'myupdate', method: 'start_download' });
+var callUpload = rpc.declare({ object: 'myupdate', method: 'start_upload' });
 var callUpgrade = rpc.declare({ object: 'myupdate', method: 'start_upgrade' });
 
 function formatBytes(value) {
@@ -429,6 +431,20 @@ return view.extend({
 					E('button', { 'class': 'btn cbi-button cbi-button-positive', click: function() {
 						return reportTaskStart(callDownload(), _('下载并验证任务启动失败'), notify);
 					} }, _('下载验证')),
+					E('button', { 'class': 'btn cbi-button cbi-button-action myupdate-manual-upload-button', click: function() {
+						var uploadProgress = E('span');
+						return callStatus().then(function(st) {
+							if (st && st.busy && (st.action == 'upgrade' || st.state == 'upgrading'))
+								throw new Error(_('升级任务正在执行，不能上传或替换固件。'));
+							return ui.uploadFile('/tmp/myupdate/manual-firmware.bin', uploadProgress,
+								_('上传后将从当前 Release 获取签名 Manifest，并校验固件 SHA256；校验通过前不会替换已验证固件。'));
+						}).then(function(reply) {
+							notify(_('固件上传完成，正在依据签名 Manifest 验证…'), 'info');
+							return reportTaskStart(callUpload(), _('手动固件验证任务启动失败'), notify);
+						}).catch(function(error) {
+							notify(error && error.message ? error.message : String(error || _('固件上传失败')), 'error');
+						});
+					} }, _('手动上传')),
 					E('button', { 'class': 'btn cbi-button cbi-button-negative myupdate-upgrade-button', click: function() {
 						if (!confirm(_('确定升级吗？设备将执行保留系统配置的升级并自动重启。建议提前备份重要配置，并确保有本地或带外访问方式。'))) return;
 						return reportTaskStart(callUpgrade(), _('升级任务启动失败，请先下载并验证固件'), notify);
@@ -554,7 +570,7 @@ return view.extend({
 				.myupdate-actions{display:block;margin-top:4px;padding-top:4px;border-top:1px solid var(--border-color-low,#e6eaf0)}
 				.myupdate-actions-primary{display:flex;align-items:center;flex-wrap:nowrap;gap:8px}
 				.myupdate-actions-final{display:flex;justify-content:flex-end}
-				.myupdate-actions-primary>.btn{flex:0 0 auto;min-width:104px;min-height:38px;padding:6px 13px;border:0;border-radius:7px;font-weight:700;box-shadow:0 2px 5px rgba(15,23,42,.12)}.myupdate-actions-primary>.cbi-button-action{background:#1673e6!important;color:#fff!important}.myupdate-actions-primary>.cbi-button-positive{background:#16a34a!important;color:#fff!important}.myupdate-actions-primary>.myupdate-upgrade-button{background:#ef5548!important;color:#fff!important}
+				.myupdate-actions-primary>.btn{flex:0 0 auto;min-width:104px;min-height:38px;padding:6px 13px;border:0;border-radius:7px;font-weight:700;box-shadow:0 2px 5px rgba(15,23,42,.12)}.myupdate-actions-primary>.cbi-button-action{background:#1673e6!important;color:#fff!important}.myupdate-actions-primary>.cbi-button-positive{background:#16a34a!important;color:#fff!important}.myupdate-actions-primary>.myupdate-upgrade-button{background:#ef5548!important;color:#fff!important}.myupdate-actions-primary>.myupdate-manual-upload-button{background:#1673e6!important;color:#fff!important}
 				.myupdate-action-controls{display:flex;align-items:center;flex:0 0 auto;min-width:0;gap:10px;margin-left:8px}.myupdate-action-controls>.myupdate-inline-control{display:flex!important;flex:0 0 auto!important;flex-direction:row!important;align-items:center!important;justify-content:flex-start;gap:5px!important;width:auto!important;min-width:0;max-width:none;margin:0!important;padding:0!important;border:0!important}.myupdate-action-controls>.myupdate-inline-control .cbi-value-title{flex:0 0 auto!important;width:auto!important;margin:0!important;padding:0!important;white-space:nowrap}.myupdate-action-controls>.myupdate-inline-control .cbi-value-field{flex:0 0 auto!important;width:auto!important;min-width:0!important;margin:0!important;padding:0!important}.myupdate-downgrade-row{display:flex!important;flex:0 0 auto!important;flex-direction:row!important;align-items:center!important;gap:6px!important;width:auto!important;min-width:0;margin:0 0 0 2px!important;padding:0!important;border:0!important}.myupdate-downgrade-row .cbi-value-title{display:block!important;flex:0 0 auto!important;float:none!important;width:auto!important;margin:0!important;padding:0!important;white-space:nowrap;line-height:1.2}.myupdate-downgrade-row .cbi-value-field{display:flex!important;flex:0 0 auto!important;float:none!important;width:auto!important;min-width:0!important;margin:0!important;padding:0!important}.myupdate-downgrade-row .myupdate-field-downgrade{display:inline-flex!important;align-items:center!important;width:auto!important;margin:0!important;padding:0!important}.myupdate-downgrade-row .myupdate-field-downgrade input[type=checkbox],.myupdate-downgrade-row .cbi-value-field input[type=checkbox]{display:inline-block!important;width:16px!important;height:16px!important;margin:0!important;vertical-align:middle}.myupdate-downgrade-row .cbi-value-description{display:none!important}
 				.myupdate-action-controls>.myupdate-inline-control .cbi-value-title{display:block!important;float:none!important;width:auto!important;margin:0!important;padding:0!important;color:var(--text-color-high,#344054);font-size:.9em;font-weight:700;line-height:1.2;white-space:nowrap;text-align:left}
 				.myupdate-action-controls>.myupdate-inline-control .cbi-value-field{display:block!important;float:none!important;width:auto!important;min-width:0;margin:0!important;padding:0!important}

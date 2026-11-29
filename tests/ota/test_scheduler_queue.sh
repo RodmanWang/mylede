@@ -60,6 +60,8 @@ done
 
 # A request must remain queued while another task owns the task lock.
 mkdir -p "$MYUPDATE_RUNTIME_DIR/task.lock"
+printf '%s\n' "$SCHED_PID" > "$MYUPDATE_RUNTIME_DIR/task-owner"
+printf '%s\n' download > "$MYUPDATE_RUNTIME_DIR/task-action"
 mkdir "$MYUPDATE_RUNTIME_DIR/request.tmp"
 printf '%s\n' download > "$MYUPDATE_RUNTIME_DIR/request.tmp/action"
 mv "$MYUPDATE_RUNTIME_DIR/request.tmp" "$MYUPDATE_RUNTIME_DIR/request"
@@ -68,6 +70,7 @@ sleep 2
 [ "$(wc -l < "$MYUPDATE_TEST_LOG" | tr -d ' ')" = 1 ] || { echo "task ran while task lock was held" >&2; exit 1; }
 
 rmdir "$MYUPDATE_RUNTIME_DIR/task.lock"
+rm -f "$MYUPDATE_RUNTIME_DIR/task-owner" "$MYUPDATE_RUNTIME_DIR/task-action"
 attempt=0
 while [ "$attempt" -lt 8 ] && [ "$(wc -l < "$MYUPDATE_TEST_LOG" | tr -d ' ')" -lt 2 ]; do
 	sleep 1
