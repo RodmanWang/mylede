@@ -144,6 +144,8 @@ class DownloadProgressContractTests(unittest.TestCase):
         self.assertIn("status.state = 'queued'", rpc)
         self.assertIn("status.action = pending_action", rpc)
         self.assertIn("pending_action == '' && (status.busy === true", rpc)
+        self.assertIn("let queued_action = trim(fs.readfile(REQUEST + '/action')", rpc)
+        self.assertIn("queued_action == 'upgrade'", rpc)
 
     def test_download_progress_distinguishes_range_probe_from_transfer(self):
         downloader = DOWNLOADER.read_text(encoding="utf-8")
