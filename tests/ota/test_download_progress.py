@@ -71,7 +71,9 @@ class DownloadProgressContractTests(unittest.TestCase):
     def test_metadata_timeouts_are_bounded_without_shortening_firmware_download(self):
         api = (ROOT / "luci-app-myupdate/root/usr/libexec/myupdate/github-api.sh").read_text(encoding="utf-8")
         downloader = (ROOT / "luci-app-myupdate/root/usr/libexec/myupdate/github-download-asset.sh").read_text(encoding="utf-8")
-        self.assertIn("--connect-timeout 10 --max-time 35", api)
+        self.assertIn("--connect-timeout 10 --max-time 120", api)
+        self.assertIn("--retry 2 --retry-delay 2 --retry-max-time 300", api)
+        self.assertIn("--retry 3 --retry-delay 2 --retry-max-time 600", downloader)
         self.assertIn("--connect-timeout 10 --max-time 300", downloader)
         self.assertIn("--connect-timeout 10 --max-time 1800", downloader)
 
