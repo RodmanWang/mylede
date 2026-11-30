@@ -30,7 +30,7 @@ class TaskSubmissionContractTests(unittest.TestCase):
     def test_view_disables_mutating_actions_while_busy(self):
         source = VIEW.read_text(encoding="utf-8")
         self.assertIn("actionButtons[i].disabled = !!busy", source)
-        self.assertIn("stopButton.disabled = !stoppable || state == 'upgrading'", source)
+        self.assertIn("stopButton.disabled = !stoppable || state == 'upgrading' || state == 'cancelling'", source)
         self.assertIn("function submitTask(request, fallback, action)", source)
         self.assertIn("if (actionPending || uploadInProgress || status.busy === true)", source)
 
@@ -43,7 +43,8 @@ class TaskSubmissionContractTests(unittest.TestCase):
     def test_rpc_does_not_report_idle_while_locked_task_is_starting(self):
         source = RPC.read_text(encoding="utf-8")
         self.assertIn("let locked_action = trim(fs.readfile(RUNTIME + '/task-action') || '')", source)
-        self.assertIn("if (status.state == 'idle' && locked_action != '')", source)
+        self.assertIn("let locked_id = trim(fs.readfile(RUNTIME + '/task-id') || '')", source)
+        self.assertIn("status.task_id != locked_id", source)
         self.assertIn("status.busy = true", source)
         self.assertIn("正在下载并验证固件", source)
         self.assertIn("正在验证手动上传的固件", source)
@@ -59,7 +60,8 @@ class TaskSubmissionContractTests(unittest.TestCase):
         self.assertIn("manualUploadTaskObserved", source)
         self.assertIn("manualUploadWaitPolls >= 5", source)
         self.assertIn("手动上传验证任务状态丢失或未启动", source)
-        self.assertIn("st.action == 'upload' || st.state == 'cancelled'", source)
+        self.assertIn("st.task_id == expectedTaskId", source)
+        self.assertIn("manualUploadPending && expectedTaskId", source)
 
 
     def test_status_fallback_never_misreports_a_missing_status_as_not_checked(self):
@@ -92,12 +94,41 @@ class TaskSubmissionContractTests(unittest.TestCase):
         stop = rpc[rpc.index("function stop_task()"):rpc.index("function start_task(action)")]
         self.assertNotIn("active_action == 'upgrade'", stop)
         self.assertIn("if [ \"$ACTION\" = upgrade ]; then write_status cancelled '升级任务已取消，尚未开始刷写'", task)
-        self.assertIn("if ! sysupgrade -T \"$R/firmware.bin\"; then", task)
+        self.assertIn("if ! run_child sysupgrade -T \"$R/firmware.bin\"; then", task)
         self.assertIn("fi\ncancel_if_requested\n# Partition layout matters", task)
-        self.assertIn("cancel_if_requested\nif ! /bin/sh /usr/libexec/myupdate/prepare-sysupgrade-backup.sh", task)
+        self.assertIn("cancel_if_requested\nif ! run_child /bin/sh", task)
         self.assertIn("fi\ncancel_if_requested\nwrite_status upgrading", task)
         self.assertIn("write_status upgrading", task)
         self.assertIn("cancel_if_requested\nsync\nexec sysupgrade -v", task)
+
+    def test_every_task_is_correlated_by_id_across_rpc_scheduler_and_status(self):
+        rpc = RPC.read_text(encoding="utf-8")
+        view = VIEW.read_text(encoding="utf-8")
+        task = (ROOT / "luci-app-myupdate/root/usr/libexec/myupdate/task.sh").read_text(encoding="utf-8")
+        scheduler = (ROOT / "luci-app-myupdate/root/usr/libexec/myupdate/scheduler.sh").read_text(encoding="utf-8")
+        self.assertIn("temp_dir + '/id'", rpc)
+        self.assertIn("task_id: request_id", rpc)
+        self.assertIn("status.task_id != pending_id", rpc)
+        self.assertIn('printf \'%s\\n\' "$REQUEST_ID" > "$R/task-id"', scheduler)
+        self.assertIn('MYUPDATE_TASK_ID="$REQUEST_ID"', scheduler)
+        self.assertIn('"task_id":"%s"', task)
+        self.assertIn("var expectedTaskId = status.task_id || '';", view)
+        self.assertIn("st.task_id != expectedTaskId", view)
+
+    def test_upload_mutex_is_acquired_before_the_first_async_status_read(self):
+        source = VIEW.read_text(encoding="utf-8")
+        start = source.index("myupdate-manual-upload-button', click:")
+        end = source.index("myupdate-upgrade-button', click:", start)
+        body = source[start:end]
+        self.assertLess(body.index("uploadInProgress = true"), body.index("return refreshStatus()"))
+        self.assertIn("rapid second click", body)
+
+    def test_cancel_state_is_not_reported_as_completed_until_task_acknowledges(self):
+        rpc = RPC.read_text(encoding="utf-8")
+        view = VIEW.read_text(encoding="utf-8")
+        self.assertIn("status.state = 'cancelling'", rpc)
+        self.assertIn("任务退出并完成清理后才会显示已停止", rpc)
+        self.assertIn("'cancelling'", view)
 
     def test_upgrade_action_remains_confirmed_and_backend_revalidates_before_flash(self):
         view = VIEW.read_text(encoding="utf-8")
