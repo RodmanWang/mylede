@@ -97,6 +97,8 @@ required_package_patterns=(
     'luci-app-myupdate_*.ipk'
     'luci-i18n-myupdate-zh-cn_*.ipk'
     'minisign_*.ipk'
+    'aria2_*.ipk'
+    'aria2-openssl_*.ipk'
     'libstdcpp*.ipk'
     'libopenssl*.ipk'
     'zlib_*.ipk'
