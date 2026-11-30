@@ -333,8 +333,8 @@ function stop_task() {
 	if (status.state == 'upgrading')
 		return { ok: false, error: '升级已经进入 sysupgrade 刷写阶段，不支持停止；请勿断电或重启设备' };
 
-	let queued_id = trim(fs.readfile(REQUEST + '/id') || fs.readfile(RUNTIME + '/dispatch/id') || status.task_id || '');
-	let queued_action = trim(fs.readfile(REQUEST + '/action') || fs.readfile(RUNTIME + '/dispatch/action') || status.action || '');
+	let queued_id = trim(fs.readfile(REQUEST + '/id') || fs.readfile(RUNTIME + '/dispatch/id') || '');
+	let queued_action = trim(fs.readfile(REQUEST + '/action') || fs.readfile(RUNTIME + '/dispatch/action') || '');
 	remove_queued_request();
 	if (fs.access(LOCK) !== true) {
 		fs.unlink(RUNTIME + '/dispatch/action');
