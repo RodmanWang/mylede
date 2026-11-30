@@ -94,13 +94,14 @@ class DownloadProgressContractTests(unittest.TestCase):
         self.assertIn("--connect-timeout 10 --max-time 1800", downloader)
 
 
-    def test_manual_actions_replace_cancellable_tasks_but_never_upgrade(self):
+    def test_manual_actions_cannot_replace_active_or_queued_tasks(self):
         rpc = RPC.read_text(encoding="utf-8")
         task = TASK.read_text(encoding="utf-8")
-        self.assertIn("let cancel_active = false", rpc)
-        self.assertIn("RUNTIME + '/task-action'", rpc)
-        self.assertIn("cancel_active = active_action == 'check' || active_action == 'download' || active_action == 'upload'", rpc)
-        self.assertIn("fs.writefile(RUNTIME + '/cancel'", rpc)
+        self.assertIn("let active = fs.access(LOCK) === true", rpc)
+        self.assertIn("已有任务正在执行", rpc)
+        self.assertIn("已有任务（' + queued_action + '）正在排队", rpc)
+        self.assertNotIn("cancel_active", rpc)
+        self.assertNotIn("replace\\n", rpc)
         self.assertIn("status.action == 'upgrade'", rpc)
         self.assertIn("cancel_if_requested()", task)
         self.assertIn('"action":"%s"', task)
@@ -162,7 +163,7 @@ class DownloadProgressContractTests(unittest.TestCase):
         self.assertIn("status.action = pending_action", rpc)
         self.assertIn("pending_action == '' && (status.busy === true", rpc)
         self.assertIn("let queued_action = trim(fs.readfile(REQUEST + '/action')", rpc)
-        self.assertIn("queued_action == 'upgrade'", rpc)
+        self.assertIn("queued_action != ''", rpc)
 
     def test_download_progress_distinguishes_range_probe_from_transfer(self):
         downloader = DOWNLOADER.read_text(encoding="utf-8")
@@ -177,9 +178,9 @@ class DownloadProgressContractTests(unittest.TestCase):
         source = VIEW.read_text(encoding="utf-8")
         self.assertIn("myupdate-inline-notice", source)
         self.assertIn("}, 3000);", source)
-        self.assertIn("reportTaskStart(callCheck(), _('检查任务启动失败'), notify)", source)
-        self.assertIn("reportTaskStart(callDownload(), _('下载并验证任务启动失败'), notify)", source)
-        self.assertIn("reportTaskStart(callUpgrade(), _('升级任务启动失败，请先下载并验证固件'), notify)", source)
+        self.assertIn("submitTask(callCheck, _('检查任务启动失败'))", source)
+        self.assertIn("submitTask(callDownload, _('下载并验证任务启动失败'))", source)
+        self.assertIn("submitTask(callUpgrade, _('升级任务启动失败，请先下载并验证固件'))", source)
         self.assertNotIn("ui.addNotification", source)
 
     def test_filesystem_browser_is_server_side_and_filters_symlinks_and_virtual_paths(self):
@@ -526,7 +527,7 @@ class TestStopTaskContract(unittest.TestCase):
 
     def test_stop_button_follows_upgrade_button_and_has_distinct_style(self):
         view = VIEW.read_text(encoding="utf-8")
-        row = view.split("myupdate-actions-primary", 1)[1].split("myupdate-downgrade-row", 1)[0]
+        row = view.split("E('div', { 'class': 'myupdate-actions-primary' }, [", 1)[1].split("myupdate-action-controls", 1)[0]
         self.assertLess(row.index("执行升级"), row.index("停止任务"))
         self.assertIn("method: 'stop_task'", view)
         self.assertIn(".myupdate-stop-button{background:", view)
