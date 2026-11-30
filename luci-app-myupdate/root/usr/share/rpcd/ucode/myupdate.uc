@@ -318,11 +318,15 @@ function set_token(args) {
 }
 function cleanup_task_request(temp_dir, action_file) {
 	if (action_file != null) fs.unlink(action_file);
-	if (temp_dir != null) fs.rmdir(temp_dir);
+	if (temp_dir != null) {
+		fs.unlink(temp_dir + '/id');
+		fs.rmdir(temp_dir);
+	}
 }
 function remove_queued_request() {
 	if (fs.access(REQUEST) === true) {
 		fs.unlink(REQUEST + '/action');
+		fs.unlink(REQUEST + '/id');
 		fs.rmdir(REQUEST);
 	}
 }
