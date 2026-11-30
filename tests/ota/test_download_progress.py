@@ -44,11 +44,16 @@ class DownloadProgressContractTests(unittest.TestCase):
         self.assertIn("--max-tries=5 --retry-wait=2", source)
         self.assertIn("--check-certificate=true", source)
         self.assertIn("ACTUAL_SIZE", source)
-        self.assertIn("/tmp/myupdate/cancel", source)
+        self.assertIn('[ -e "$R/cancel" ]', source)
         self.assertNotIn("curl --fail -sS --location", source)
         # printf must emit a real newline, not the two literal characters \\ and n.
-        self.assertIn('printf \'{"percent":%s,"downloaded_bytes":%s,"total_bytes":%s,"phase":"%s"}\\n\'', source)
-        self.assertIn('printf \'{"percent":100,"downloaded_bytes":%s,"total_bytes":%s}\\n\'', source)
+        self.assertIn('"task_id":"%s"', source)
+        self.assertIn('"estimated":true', source)
+        self.assertIn('"estimated":false', source)
+        self.assertIn('aria2-console.log', source)
+        self.assertIn("grep -Eo '[0-9]{1,3}%'", source)
+        transfer_loop = source.split('while kill -0 "$PIDS" 2>/dev/null; do', 1)[1].split('\n\tdone', 1)[0]
+        self.assertNotIn('wc -c < "$T/file"', transfer_loop)
 
     def test_package_declares_aria2_runtime_dependency(self):
         makefile = (ROOT / "luci-app-myupdate/Makefile").read_text(encoding="utf-8")
@@ -68,6 +73,7 @@ class DownloadProgressContractTests(unittest.TestCase):
         rpc = RPC.read_text(encoding="utf-8")
         view = VIEW.read_text(encoding="utf-8")
         self.assertIn("status.download_percent = progress.percent", rpc)
+        self.assertIn("progress.task_id == status.task_id", rpc)
         self.assertIn("progressFill.style.width = percent + '%'", view)
         self.assertIn("formatBytes(s.downloaded_bytes)", view)
         self.assertIn("myupdate-status-panel", view)
@@ -79,15 +85,16 @@ class DownloadProgressContractTests(unittest.TestCase):
         self.assertIn("识别并转换", view)
 
 
-    def test_check_pipeline_reports_stages_and_fetches_manifests_in_parallel(self):
+    def test_metadata_stages_are_sequential_and_fail_fast(self):
         source = TASK.read_text(encoding="utf-8")
-        self.assertIn("Release 已获取，正在并行下载 Manifest 和签名", source)
-        self.assertIn("正在验证签名和设备兼容性", source)
-        self.assertIn('"$R/manifest.json" &', source)
-        self.assertIn('"$R/manifest.minisig" &', source)
-        self.assertIn('wait "$MANIFEST_PID"', source)
-        self.assertIn('wait "$SIGNATURE_PID"', source)
+        self.assertIn("Release 已获取，正在下载 Manifest", source)
+        self.assertIn("Manifest 已下载，正在下载签名", source)
+        self.assertIn('run_child "$LIBEXEC"/github-download-asset.sh "$OWNER" "$REPO" "$VIS" "$MANIFEST_ID"', source)
+        self.assertIn('run_child "$LIBEXEC"/github-download-asset.sh "$OWNER" "$REPO" "$VIS" "$SIGNATURE_ID"', source)
+        self.assertNotIn("MANIFEST_PID", source)
+        self.assertNotIn("SIGNATURE_PID", source)
         self.assertIn("verify-manifest.sh", source)
+        self.assertIn("CHILD_PIDS", source)
 
     def test_metadata_timeouts_are_bounded_without_shortening_firmware_download(self):
         api = (ROOT / "luci-app-myupdate/root/usr/libexec/myupdate/github-api.sh").read_text(encoding="utf-8")
