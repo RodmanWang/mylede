@@ -32,7 +32,7 @@ function showStatus(node, s, progressFill, progressLabel, progressPanel, actionP
 	node.textContent = (s.message || fallbackMessage) + (details ? '　｜　' + details : '');
 	node.className = 'myupdate-status-message state-' + state;
 	var busy = pending || s.busy === true || state == 'queued' ||
-		[ 'running', 'downloading', 'verifying', 'upgrading' ].indexOf(state) >= 0;
+		[ 'running', 'downloading', 'verifying', 'upgrading', 'cancelling' ].indexOf(state) >= 0;
 	if (actionPanel) {
 		var actionButtons = actionPanel.querySelectorAll('.myupdate-action-check, .myupdate-action-download, .myupdate-action-upload, .myupdate-action-upgrade');
 		for (var i = 0; i < actionButtons.length; i++)
@@ -41,7 +41,7 @@ function showStatus(node, s, progressFill, progressLabel, progressPanel, actionP
 		if (stopButton) {
 			var stoppable = s.busy === true || state == 'queued' ||
 				[ 'running', 'downloading', 'verifying' ].indexOf(state) >= 0;
-			stopButton.disabled = !stoppable || state == 'upgrading';
+			stopButton.disabled = !stoppable || state == 'upgrading' || state == 'cancelling';
 		}
 	}
 	var downloading = state == 'downloading';
@@ -449,6 +449,7 @@ return view.extend({
 			if (actionPending || uploadInProgress || status.busy === true)
 				return Promise.resolve({ ok: false, error: _('已有任务正在执行，请等待完成或先停止任务。') });
 			actionPending = true;
+			expectedTaskId = '';
 			status = Object.assign({}, status, {
 				state: 'submitting', action: action, busy: false,
 				message: '正在提交' + ({ check: '检查更新', download: '下载验证', upgrade: '执行升级' }[action] || '任务') + '请求'
@@ -505,18 +506,22 @@ return view.extend({
 					E('button', { 'class': 'btn cbi-button cbi-button-action myupdate-manual-upload-button myupdate-action-button myupdate-action-upload', click: function() {
 						if (actionPending || uploadInProgress || status.busy === true)
 							return;
+					// Lock the upload button before awaiting RPC status; otherwise a
+					// rapid second click can start another upload to the same temp file.
+					uploadInProgress = true;
+					expectedTaskId = '';
+					status = Object.assign({}, status, { state: 'uploading', action: 'upload', busy: false, message: '正在检查后台任务并准备上传' });
+					showStatus(statusText, status, progressFill, progressLabel, progressPanel, statusPanel, true);
 					return refreshStatus().then(function(st) {
-							status = st || {};
-							if (status.busy === true)
-								throw new Error(_('已有任务正在执行，请等待完成或先停止任务。'));
-							uploadInProgress = true;
-							status = Object.assign({}, status, { state: 'uploading', action: 'upload', busy: false, message: '正在上传固件到设备' });
-							showStatus(statusText, status, progressFill, progressLabel, progressPanel, statusPanel, true);
-							uploadProgressText.data = _('准备上传固件…');
-							manualUploadPending = false;
-							return ui.uploadFile('/tmp/myupdate/manual-firmware.bin', uploadProgressText,
-								_('上传后将从当前 Release 获取签名 Manifest，并校验固件 SHA256；校验通过前不会替换已验证固件。'));
-						}).then(function(reply) {
+						if (st.busy === true)
+							throw new Error(_('已有任务正在执行，请等待完成或先停止任务。'));
+						status = Object.assign({}, st, { state: 'uploading', action: 'upload', busy: false, message: '正在上传固件到设备' });
+						showStatus(statusText, status, progressFill, progressLabel, progressPanel, statusPanel, true);
+						uploadProgressText.data = _('准备上传固件…');
+						manualUploadPending = false;
+						return ui.uploadFile('/tmp/myupdate/manual-firmware.bin', uploadProgressText,
+							_('上传后将从当前 Release 获取签名 Manifest，并校验固件 SHA256；校验通过前不会替换已验证固件。'));
+					}).then(function(reply) {
 							manualUploadPending = true;
 							manualUploadTaskObserved = false;
 							manualUploadWaitPolls = 0;
@@ -524,6 +529,8 @@ return view.extend({
 							status = Object.assign({}, status, { state: 'submitting', action: 'upload', busy: false, message: '固件上传完成，正在提交验证请求' });
 							showStatus(statusText, status, progressFill, progressLabel, progressPanel, statusPanel, true);
 							return reportTaskStart(callUpload(), _('手动固件验证任务启动失败'), notify).then(function(result) {
+								if (result && result.ok && result.queued && result.task_id)
+									expectedTaskId = result.task_id;
 								if (!result || !result.ok) {
 									manualUploadPending = false;
 									manualUploadTaskObserved = false;
