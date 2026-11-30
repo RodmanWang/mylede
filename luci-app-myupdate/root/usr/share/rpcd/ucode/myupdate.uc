@@ -107,7 +107,8 @@ function read_status() {
 		let owner_alive = process_alive(owner);
 		let task_alive = process_alive(pid);
 		// A live upgrade PID is always protected, including sysupgrade after exec.
-		if ((action == 'upgrade' || locked_action == 'upgrade') && task_alive)
+		if ((action == 'upgrade' || locked_action == 'upgrade') &&
+		    (status.state == 'upgrading' || process_is_sysupgrade(pid)))
 			return status;
 		if ((owner != '' && !owner_alive && !task_alive) ||
 		    (owner == '' && pid != '' && !task_alive)) {
