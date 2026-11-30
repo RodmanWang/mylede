@@ -76,7 +76,7 @@ recover_stale_task() {
 		kill -0 "$PID" 2>/dev/null && return 0
 	fi
 	rm -rf "$R/task.lock" "$R/dispatch"
-	rm -f "$R/task.pid" "$R/task-owner" "$R/task-action" "$R/cancel" "$R/progress.json" "$R/progress.tmp"
+	rm -f "$R/task.pid" "$R/task-owner" "$R/task-action" "$R/task-id" "$R/cancel" "$R/progress.json" "$R/progress.tmp"
 	# Keep status.json when recovering a stale lock. It may contain a successful
 	# terminal result (checked/current/downloaded) written just before the
 	# scheduler or task exited. If it still says busy, myupdate.uc converts that
@@ -114,6 +114,7 @@ process_manual_request() {
 	}
 
 	REQUEST_ACTION="$(cat "$CLAIM_DIR/action" 2>/dev/null || true)"
+	REQUEST_ID="$(cat "$CLAIM_DIR/id" 2>/dev/null || true)"
 	case "$REQUEST_ACTION" in
 		check|download|upload|upgrade) ;;
 		*)
@@ -128,11 +129,12 @@ process_manual_request() {
 	# The request directory is atomically published by rpcd. The scheduler
 	# owns the execution lock and task.sh reuses it for this dispatch.
 	printf '%s\n' "$REQUEST_ACTION" > "$R/task-action"
-	chmod 600 "$R/task-action"
+	printf '%s\n' "$REQUEST_ID" > "$R/task-id"
+	chmod 600 "$R/task-action" "$R/task-id"
 	rm -rf "$CLAIM_DIR"
 	logger -t myupdate "开始执行 LuCI 请求的任务：$REQUEST_ACTION"
-	MYUPDATE_LOCK_HELD=1 "$TASK_SCRIPT" "$REQUEST_ACTION" || logger -t myupdate "LuCI 请求的任务执行失败：$REQUEST_ACTION"
-	rm -f "$R/task.pid" "$R/task-owner" "$R/task-action"
+	MYUPDATE_TASK_ID="$REQUEST_ID" MYUPDATE_LOCK_HELD=1 "$TASK_SCRIPT" "$REQUEST_ACTION" || logger -t myupdate "LuCI 请求的任务执行失败：$REQUEST_ACTION"
+	rm -f "$R/task.pid" "$R/task-owner" "$R/task-action" "$R/task-id"
 	rmdir "$R/task.lock" 2>/dev/null || true
 }
 
