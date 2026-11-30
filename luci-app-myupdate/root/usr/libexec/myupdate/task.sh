@@ -251,7 +251,7 @@ fi
 cancel_if_requested
 # Require the downloaded image to be re-verified immediately before handing it to sysupgrade.
 [ -s "$R/firmware.bin" ] && [ "$(cat "$R/image-version" 2>/dev/null || true)" = "$VERSION" ] || { write_status error '没有当前版本的已验证固件，请重新下载' true false false; exit 1; }
-"$LIBEXEC"/verify-image.sh "$R/firmware.bin" "$HASH" "$SIZE" >/dev/null || { write_status error '刷写前固件复验失败' true false false; exit 1; }
+run_child "$LIBEXEC"/verify-image.sh "$R/firmware.bin" "$HASH" "$SIZE" >/dev/null || { write_status error '刷写前固件复验失败' true false false; exit 1; }
 command -v sysupgrade >/dev/null 2>&1 || { write_status error '系统没有 sysupgrade 命令' true true true; exit 1; }
 cancel_if_requested
 write_status running '正在执行 sysupgrade -T 镜像预检查' true true true
@@ -262,12 +262,12 @@ fi
 cancel_if_requested
 # Partition layout matters for flashing, not for downloading to /tmp.
 # Re-read sysfs immediately before sysupgrade.
-/bin/sh "$LIBEXEC"/check-partition-layout.sh "$KERNEL_PARTSIZE" "$ROOTFS_PARTSIZE" || {
+run_child /bin/sh "$LIBEXEC"/check-partition-layout.sh "$KERNEL_PARTSIZE" "$ROOTFS_PARTSIZE" || {
 	write_status error '刷写前再次检查发现分区容量不足，已取消升级' true true true
 	exit 1
 }
 cancel_if_requested
-if ! /bin/sh "$LIBEXEC"/prepare-sysupgrade-backup.sh; then
+if ! run_child /bin/sh "$LIBEXEC"/prepare-sysupgrade-backup.sh; then
 	write_status error '自定义文件保留路径准备失败，已取消刷写' true true true
 	exit 1
 fi
