@@ -527,8 +527,9 @@ class TestStopTaskContract(unittest.TestCase):
 
     def test_stop_button_follows_upgrade_button_and_has_distinct_style(self):
         view = VIEW.read_text(encoding="utf-8")
-        row = view.split("myupdate-action-button myupdate-action-check', click:", 1)[1].split("myupdate-action-controls", 1)[0]
-        self.assertLess(row.index("执行升级"), row.index("停止任务"))
+        upgrade_button = view.index("myupdate-action-upgrade', click:")
+        stop_button = view.index("myupdate-action-stop', click:")
+        self.assertLess(upgrade_button, stop_button)
         self.assertIn("method: 'stop_task'", view)
         self.assertIn(".myupdate-stop-button{background:", view)
 
