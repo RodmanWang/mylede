@@ -179,14 +179,15 @@ class DownloadProgressContractTests(unittest.TestCase):
         self.assertIn("let queued_action = trim(fs.readfile(REQUEST + '/action')", rpc)
         self.assertIn("queued_action != ''", rpc)
 
-    def test_download_progress_distinguishes_range_probe_from_transfer(self):
+    def test_download_progress_reports_transfer_without_range_probe_stage(self):
         downloader = DOWNLOADER.read_text(encoding="utf-8")
         rpc = RPC.read_text(encoding="utf-8")
         view = VIEW.read_text(encoding="utf-8")
-        self.assertIn('DOWNLOAD_PHASE=probing', downloader)
+        self.assertIn('DOWNLOAD_PHASE=downloading', downloader)
         self.assertIn('"phase":"%s"', downloader)
         self.assertIn('status.download_phase = progress.phase', rpc)
-        self.assertIn("正在探测下载服务器能力", view)
+        self.assertNotIn('DOWNLOAD_PHASE=probing', downloader)
+        self.assertNotIn("正在探测下载服务器能力", view)
 
     def test_luci_uses_embedded_auto_dismissing_notices(self):
         source = VIEW.read_text(encoding="utf-8")
