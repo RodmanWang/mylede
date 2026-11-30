@@ -53,68 +53,53 @@ case "$CODE" in
 301|302|303|307|308)
 	LOC="$(awk 'tolower($1)=="location:" { sub(/\r$/, "", $2); v=$2 } END { print v }' "$T/headers")"
 	case "$LOC" in https://release-assets.githubusercontent.com/*|https://objects.githubusercontent.com/*|https://github.com/*) ;; *) fail '资产重定向地址不受信任';; esac
-	if [ "$EXPECTED_SIZE" -gt 0 ]; then
-		[ -x /usr/bin/aria2c ] || command -v aria2c >/dev/null 2>&1 || fail '缺少 aria2c 下载器，请安装 aria2 软件包'
-		DOWNLOAD_PHASE=downloading
-		PROGRESS_MAX=0
-		publish_progress() {
-			DOWNLOADED="$1"
-			# Keep the displayed byte count monotonic if aria2 retries a segment.
-			if [ "$DOWNLOADED" -lt "$PROGRESS_MAX" ]; then
-				DOWNLOADED="$PROGRESS_MAX"
-			else
-				PROGRESS_MAX="$DOWNLOADED"
-			fi
+	DOWNLOAD_PHASE=downloading
+	PROGRESS_MAX=0
+	publish_progress() {
+		DOWNLOADED="$1"
+		if [ "$DOWNLOADED" -lt "$PROGRESS_MAX" ]; then
+			DOWNLOADED="$PROGRESS_MAX"
+		else
+			PROGRESS_MAX="$DOWNLOADED"
+		fi
+		if [ "$EXPECTED_SIZE" -gt 0 ]; then
 			PERCENT=$((DOWNLOADED * 100 / EXPECTED_SIZE))
 			[ "$PERCENT" -le 99 ] || PERCENT=99
-			PROGRESS_TMP="/tmp/myupdate/progress.tmp"
-			printf '{"percent":%s,"downloaded_bytes":%s,"total_bytes":%s,"phase":"%s"}\n' "$PERCENT" "$DOWNLOADED" "$EXPECTED_SIZE" "$DOWNLOAD_PHASE" > "$PROGRESS_TMP"
-			chmod 600 "$PROGRESS_TMP"; mv "$PROGRESS_TMP" /tmp/myupdate/progress.json
-		}
-		publish_progress 0
-		# aria2 manages the HTTP range requests, retries and assembly itself.
-		# split=8 and max-connection-per-server=8 cap this asset at 8 concurrent
-		# connections. If the server does not support ranges, aria2 uses one.
-		aria2c \
-			--dir="$T" --out=file \
-			--split=8 --max-connection-per-server=8 --min-split-size=1M \
-			--max-tries=5 --retry-wait=2 --connect-timeout=10 --timeout=30 \
-			--max-redirect=5 --check-certificate=true \
-			--file-allocation=none --allow-overwrite=true --auto-file-renaming=false \
-			--show-console-readout=false --summary-interval=0 --quiet=true \
-			--log="$T/aria2.log" --log-level=warn "$LOC" &
-		PIDS="$!"
-		while kill -0 "$PIDS" 2>/dev/null; do
-			cancelled
-			DOWNLOADED="$(wc -c < "$T/file" 2>/dev/null | tr -d ' ' || echo 0)"
-			case "$DOWNLOADED" in ''|*[!0-9]*) DOWNLOADED=0;; esac
-			[ "$DOWNLOADED" -le "$EXPECTED_SIZE" ] || DOWNLOADED="$EXPECTED_SIZE"
-			publish_progress "$DOWNLOADED"
-			sleep 1
-		done
-		if wait "$PIDS"; then DOWNLOAD_OK=1; else DOWNLOAD_OK=0; fi
-		PIDS=""
-		[ "$DOWNLOAD_OK" -eq 1 ] || {
-			ERROR="$(tail -n 5 "$T/aria2.log" 2>/dev/null | tr '\n' ' ' || true)"
-			logger -t myupdate "aria2 download failed: $ERROR"
-			fail '固件下载失败（aria2c 多连接下载未完成）'
-		}
-		ACTUAL_SIZE="$(wc -c < "$T/file" | tr -d ' ')"
+			TOTAL="$EXPECTED_SIZE"
+		else
+			PERCENT=0
+			TOTAL=0
+		fi
+		PROGRESS_TMP="/tmp/myupdate/progress.tmp"
+		printf '{"percent":%s,"downloaded_bytes":%s,"total_bytes":%s,"phase":"%s"}\\n' "$PERCENT" "$DOWNLOADED" "$TOTAL" "$DOWNLOAD_PHASE" > "$PROGRESS_TMP"
+		chmod 600 "$PROGRESS_TMP"; mv "$PROGRESS_TMP" /tmp/myupdate/progress.json
+	}
+	publish_progress 0
+	# Use the system-provided curl for asset transfer; no extra downloader package.
+	curl --fail -sS --location --connect-timeout 10 --max-time 600 \
+		--retry 3 --retry-delay 2 --retry-max-time 600 \
+		--proto '=https' --proto-redir '=https' --tlsv1.2 \
+		-o "$T/file" -w '%{http_code}' "$LOC" > "$T/download-code" &
+	PIDS="$!"
+	while kill -0 "$PIDS" 2>/dev/null; do
+		cancelled
+		DOWNLOADED="$(wc -c < "$T/file" 2>/dev/null | tr -d ' ' || echo 0)"
+		case "$DOWNLOADED" in ''|*[!0-9]*) DOWNLOADED=0;; esac
+		if [ "$EXPECTED_SIZE" -gt 0 ] && [ "$DOWNLOADED" -gt "$EXPECTED_SIZE" ]; then DOWNLOADED="$EXPECTED_SIZE"; fi
+		publish_progress "$DOWNLOADED"
+		sleep 1
+	done
+	if wait "$PIDS"; then DOWNLOAD_OK=1; else DOWNLOAD_OK=0; fi
+	PIDS=""
+	[ "$DOWNLOAD_OK" -eq 1 ] || fail '固件下载失败（系统 curl 请求未完成）'
+	CODE="$(cat "$T/download-code" 2>/dev/null || true)"
+	[ "$CODE" = 200 ] || fail "资产下载 HTTP $CODE"
+	ACTUAL_SIZE="$(wc -c < "$T/file" | tr -d ' ')"
+	if [ "$EXPECTED_SIZE" -gt 0 ]; then
 		[ "$ACTUAL_SIZE" = "$EXPECTED_SIZE" ] || fail "固件下载大小不匹配（期望 $EXPECTED_SIZE 字节，实际 $ACTUAL_SIZE 字节）"
 		publish_progress "$EXPECTED_SIZE"
-		printf '{"percent":100,"downloaded_bytes":%s,"total_bytes":%s}\n' "$EXPECTED_SIZE" "$EXPECTED_SIZE" > /tmp/myupdate/progress.json
+		printf '{"percent":100,"downloaded_bytes":%s,"total_bytes":%s}\\n' "$EXPECTED_SIZE" "$EXPECTED_SIZE" > /tmp/myupdate/progress.json
 		chmod 600 /tmp/myupdate/progress.json
-	else
-		cancelled
-		curl --fail -sS --connect-timeout 10 --max-time 300 --retry 3 --retry-delay 2 --retry-max-time 600 --proto '=https' --tlsv1.2 -o "$T/file" -w '%{http_code}' "$LOC" > "$T/single-code" &
-		PIDS="$!"
-		while kill -0 "$PIDS" 2>/dev/null; do
-			cancelled
-			sleep 1
-		done
-		wait "$PIDS" || fail '资产下载失败'
-		PIDS=""
-		[ "$(cat "$T/single-code")" = 200 ] || fail "资产下载 HTTP $(cat "$T/single-code")"
 	fi;;
 *) fail "GitHub 资产 API HTTP $CODE";;
 esac

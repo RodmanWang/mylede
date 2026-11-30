@@ -35,40 +35,24 @@ class DownloadProgressContractTests(unittest.TestCase):
         self.assertIn("最后阶段：", stale)
         self.assertNotIn("return idle_status(", stale)
 
-    def test_download_progress_never_moves_backwards_when_aria2_retries_a_segment(self):
+    def test_download_uses_system_curl_without_external_downloader_dependency(self):
         source = DOWNLOADER.read_text(encoding="utf-8")
-        self.assertIn("PROGRESS_MAX=0", source)
-        self.assertIn('if [ "$DOWNLOADED" -lt "$PROGRESS_MAX" ]; then', source)
-        self.assertIn('DOWNLOADED="$PROGRESS_MAX"', source)
-        self.assertIn('PROGRESS_MAX="$DOWNLOADED"', source)
-
-    def test_downloader_uses_aria2_with_eight_connections_and_atomic_progress(self):
-        source = DOWNLOADER.read_text(encoding="utf-8")
-        self.assertIn('DOWNLOADED="$(wc -c < "$T/file"', source)
-        self.assertIn('"percent":%s,"downloaded_bytes":%s,"total_bytes":%s', source)
-        self.assertIn('mv "$PROGRESS_TMP" /tmp/myupdate/progress.json', source)
-        self.assertIn("--split=8", source)
-        self.assertIn("--max-connection-per-server=8", source)
-        self.assertIn("--min-split-size=1M", source)
-        self.assertIn("--max-tries=5", source)
-        self.assertIn("--retry-wait=2", source)
-        self.assertIn("--file-allocation=none", source)
-        self.assertIn("--check-certificate=true", source)
-        self.assertIn("aria2c", source)
-        self.assertNotIn("--range", source)
-        self.assertNotIn("WORKERS=4", source)
-        self.assertNotIn("download_parallel", source)
-        self.assertNotIn("download_single", source)
-        self.assertIn("/tmp/myupdate/cancel", source)
+        self.assertIn("curl --fail -sS --location", source)
+        self.assertIn("--retry 3 --retry-delay 2 --retry-max-time 600", source)
+        self.assertIn("--proto-redir '=https'", source)
         self.assertIn("ACTUAL_SIZE", source)
+        self.assertIn("/tmp/myupdate/cancel", source)
+        self.assertNotIn("aria2", source)
+        self.assertNotIn("--split=", source)
+        self.assertNotIn("--range", source)
 
-
-    def test_package_declares_aria2_runtime_dependency(self):
+    def test_package_uses_curl_without_aria2_runtime_dependency(self):
         makefile = (ROOT / "luci-app-myupdate/Makefile").read_text(encoding="utf-8")
-        self.assertIn("+aria2", makefile)
+        self.assertIn("+curl", makefile)
+        self.assertNotIn("+aria2", makefile)
         build = (ROOT / "scripts/build-myupdate-package.sh").read_text(encoding="utf-8")
-        self.assertIn("'aria2_*.ipk'", build)
-        self.assertIn("'aria2-openssl_*.ipk'", build)
+        self.assertNotIn("'aria2_*.ipk'", build)
+        self.assertNotIn("'aria2-openssl_*.ipk'", build)
 
     def test_rpc_exposes_progress_and_luci_renders_it(self):
         rpc = RPC.read_text(encoding="utf-8")
@@ -102,8 +86,8 @@ class DownloadProgressContractTests(unittest.TestCase):
         self.assertIn("--retry 2 --retry-delay 2 --retry-max-time 300", api)
         self.assertIn("--retry 3 --retry-delay 2 --retry-max-time 600", downloader)
         self.assertIn("--connect-timeout 10 --max-time 300", downloader)
-        self.assertIn("--max-tries=5 --retry-wait=2", downloader)
-        self.assertIn("--connect-timeout=10 --timeout=30", downloader)
+        self.assertIn("--retry 3 --retry-delay 2 --retry-max-time 600", downloader)
+        self.assertIn("--connect-timeout 10 --max-time 600", downloader)
 
 
     def test_manual_actions_cannot_replace_active_or_queued_tasks(self):
