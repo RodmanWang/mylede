@@ -100,7 +100,7 @@ case "$CODE" in
 		publish_progress "$EXPECTED_SIZE"
 		printf '{"percent":100,"downloaded_bytes":%s,"total_bytes":%s}\\n' "$EXPECTED_SIZE" "$EXPECTED_SIZE" > /tmp/myupdate/progress.json
 		chmod 600 /tmp/myupdate/progress.json
-	fi;
+	fi;;
 *) fail "GitHub 资产 API HTTP $CODE";;
 esac
 cancelled
