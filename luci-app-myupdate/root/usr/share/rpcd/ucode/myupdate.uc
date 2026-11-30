@@ -321,8 +321,10 @@ function stop_task() {
 	let active_action = trim(fs.readfile(RUNTIME + '/task-action') ||
 		fs.readfile(RUNTIME + '/dispatch/action') ||
 		fs.readfile(REQUEST + '/action') || status.action || '');
-	if (active_action == 'upgrade' || status.state == 'upgrading')
-		return { ok: false, error: '升级任务已经开始执行，不支持停止；请勿断电或重启设备' };
+	// An upgrade request is cancellable while queued or in preflight. Refuse
+	// cancellation only after task.sh has published the sysupgrade commit point.
+	if (status.state == 'upgrading')
+		return { ok: false, error: '升级已经进入 sysupgrade 刷写阶段，不支持停止；请勿断电或重启设备' };
 
 	remove_queued_request();
 	if (fs.access(LOCK) !== true) {
