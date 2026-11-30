@@ -40,7 +40,7 @@ on:
         default: false
 
   schedule:
-    - cron: "35 16 * * *"
+    - cron: "35 10 * * *"
 
 permissions:
   contents: read
