@@ -37,7 +37,11 @@ function showStatus(node, s, progressFill, progressLabel, progressPanel, actionP
 		for (var i = 0; i < actionButtons.length; i++)
 			actionButtons[i].disabled = !!busy;
 		var stopButton = actionPanel.querySelector('.myupdate-action-stop');
-		if (stopButton) stopButton.disabled = !busy || state == 'upgrading';
+		if (stopButton) {
+			var stoppable = s.busy === true || state == 'queued' ||
+				[ 'running', 'downloading', 'verifying' ].indexOf(state) >= 0;
+			stopButton.disabled = !stoppable || state == 'upgrading';
+		}
 	}
 	var downloading = state == 'downloading';
 	progressPanel.style.display = downloading ? '' : 'none';
