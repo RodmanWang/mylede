@@ -450,9 +450,15 @@ return view.extend({
 			return Promise.resolve().then(request).then(function(promise) {
 				return reportTaskStart(Promise.resolve(promise), fallback, notify);
 			}).then(function(result) {
+				if (!result || !result.ok) {
+					actionPending = false;
+					return refreshStatus().then(function(st) {
+						showStatus(statusText, st, progressFill, progressLabel, progressPanel, statusPanel, false);
+						return result;
+					});
+				}
 				return refreshStatus().then(function(st) {
-					if (result && result.ok && result.queued &&
-					    (!st || st.state == 'idle' || st.action != action)) {
+					if (result.queued && (!st || st.state == 'idle' || st.action != action)) {
 						status = Object.assign({}, status, {
 							state: 'queued', action: action, busy: true,
 							message: result.message || '任务请求已排队，等待后台服务接管'
@@ -514,11 +520,19 @@ return view.extend({
 								if (!result || !result.ok) {
 									manualUploadPending = false;
 									manualUploadTaskObserved = false;
+									manualUploadWaitPolls = 0;
 									uploadProgressText.data = '';
+									uploadInProgress = false;
+									status = Object.assign({}, status, {
+										state: 'error', action: 'upload', busy: false,
+										message: result && result.error ? result.error : '手动固件验证任务提交失败'
+									});
+									showStatus(statusText, status, progressFill, progressLabel, progressPanel, statusPanel, false);
+									return result;
 								}
 								return refreshStatus().then(function(st) {
 									uploadInProgress = false;
-									if (result && result.ok && result.queued && (!st || st.state == 'idle' || st.action != 'upload'))
+									if (result.queued && (!st || st.state == 'idle' || st.action != 'upload'))
 										status = Object.assign({}, status, { state: 'queued', action: 'upload', busy: true, message: result.message || '手动固件验证任务已排队，等待后台服务接管' });
 									showStatus(statusText, status, progressFill, progressLabel, progressPanel, statusPanel, actionPending);
 								});
