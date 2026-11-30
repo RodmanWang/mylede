@@ -470,6 +470,7 @@ return view.extend({
 				});
 			}).catch(function(error) {
 				actionPending = false;
+				notify(error && error.message ? error.message : String(error || fallback), 'error');
 				return refreshStatus().then(function(st) {
 					showStatus(statusText, st, progressFill, progressLabel, progressPanel, statusPanel, false);
 					throw error;
