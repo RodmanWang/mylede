@@ -495,18 +495,15 @@ return view.extend({
 					E('button', { 'class': 'btn cbi-button cbi-button-action myupdate-manual-upload-button myupdate-action-button myupdate-action-upload', click: function() {
 						if (actionPending || uploadInProgress || status.busy === true)
 							return;
-					uploadInProgress = true;
-
-					status = Object.assign({}, status, { state: 'running', action: 'upload', busy: true, message: '正在上传固件到设备' });
-
-					showStatus(statusText, status, progressFill, progressLabel, progressPanel, statusPanel, true);
-
-					uploadProgressText.data = _('准备上传固件…');
-						manualUploadPending = false;
-						return refreshStatus().then(function(st) {
+					return refreshStatus().then(function(st) {
 							status = st || {};
 							if (status.busy === true)
 								throw new Error(_('已有任务正在执行，请等待完成或先停止任务。'));
+							uploadInProgress = true;
+							status = Object.assign({}, status, { state: 'running', action: 'upload', busy: true, message: '正在上传固件到设备' });
+							showStatus(statusText, status, progressFill, progressLabel, progressPanel, statusPanel, true);
+							uploadProgressText.data = _('准备上传固件…');
+							manualUploadPending = false;
 							return ui.uploadFile('/tmp/myupdate/manual-firmware.bin', uploadProgressText,
 								_('上传后将从当前 Release 获取签名 Manifest，并校验固件 SHA256；校验通过前不会替换已验证固件。'));
 						}).then(function(reply) {
