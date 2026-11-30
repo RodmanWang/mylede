@@ -552,8 +552,8 @@ return view.extend({
 
 		poll.add(function() {
 			return refreshStatus().then(function(st) {
-				if (manualUploadPending && !manualUploadTaskObserved &&
-				    st.state == 'idle' && !st.busy) {
+				if (manualUploadPending && !manualUploadTaskObserved && !st.busy &&
+				    st.action != 'upload' && st.state != 'cancelled') {
 					manualUploadWaitPolls++;
 				}
 				if (manualUploadPending && !st.busy &&
