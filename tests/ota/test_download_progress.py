@@ -521,7 +521,7 @@ class TestStopTaskContract(unittest.TestCase):
         rpc = RPC.read_text(encoding="utf-8")
         self.assertIn("function stop_task()", rpc)
         stop = rpc[rpc.index("function stop_task()"):rpc.index("function start_task(action)")]
-        self.assertIn("if (status.state == 'upgrading')", stop)
+        self.assertIn("status.state == 'upgrading' || active_action == 'upgrade' && process_is_sysupgrade(active_pid)", stop)
         self.assertNotIn("active_action == 'upgrade'", stop)
         self.assertIn("RUNTIME + '/cancel'", rpc)
         self.assertIn("stop_task: { call: function() { return stop_task(); } }", rpc)
@@ -535,7 +535,7 @@ class TestStopTaskContract(unittest.TestCase):
         rpc = RPC.read_text(encoding="utf-8")
         # task.sh removes both PID files before removing task.lock. A status
         # poll in that interval must not unlink the successful terminal status.
-        self.assertIn("scheduler.sh is the sole authority for recovering genuinely stale locks.", rpc)
+        self.assertIn("process_is_sysupgrade(pid)", rpc)
         self.assertNotIn("(owner == '' && pid == '' && status.busy !== true && status.state != 'upgrading')", rpc)
         stale_recovery = rpc.split("if ((owner != '' && !owner_alive && !task_alive)", 1)[1].split("\n\t\t}", 1)[0]
         self.assertIn("clear_stale_runtime();", stale_recovery)
