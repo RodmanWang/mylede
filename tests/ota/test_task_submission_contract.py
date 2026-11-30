@@ -30,7 +30,7 @@ class TaskSubmissionContractTests(unittest.TestCase):
     def test_view_disables_mutating_actions_while_busy(self):
         source = VIEW.read_text(encoding="utf-8")
         self.assertIn("actionButtons[i].disabled = !!busy", source)
-        self.assertIn("stopButton.disabled = !busy || state == 'upgrading'", source)
+        self.assertIn("stopButton.disabled = !stoppable || state == 'upgrading'", source)
         self.assertIn("function submitTask(request, fallback)", source)
         self.assertIn("if (actionPending || uploadInProgress || status.busy === true)", source)
 
