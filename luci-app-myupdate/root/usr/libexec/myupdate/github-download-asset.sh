@@ -33,7 +33,7 @@ CFG="$T/curl.conf"
 printf 'header = "Accept: application/octet-stream"\nheader = "X-GitHub-Api-Version: 2022-11-28"\n' > "$CFG"
 if [ "$VISIBILITY" = private ]; then
 	[ -s "$CONFIG_DIR/token" ] || fail '私有仓库未配置 Token'
-	TOKEN="$(cat "$CONFIG_DIR/token")
+	TOKEN="$(cat "$CONFIG_DIR/token")"
 	case "$TOKEN" in ''|*[!A-Za-z0-9_]* ) fail 'Token 格式无效';; esac
 	printf 'header = "Authorization: Bearer %s"\n' "$TOKEN" >> "$CFG"
 	unset TOKEN
@@ -92,7 +92,7 @@ case "$CODE" in
 	while kill -0 "$PIDS" 2>/dev/null; do
 		cancelled
 		if [ "$EXPECTED_SIZE" -gt 0 ]; then
-			PERCENT="$(tail -c 4096 "$T/aria2-console.log" 2>/dev/null | tr '\\r' '\\n' | grep -Eo '[0-9]{1,3}%' | tail -n 1 | tr -d '%' || true)"
+			PERCENT="$(tail -c 4096 "$T/aria2-console.log" 2>/dev/null | tr '\r' '\n' | grep -Eo '[0-9]{1,3}%' | tail -n 1 | tr -d '%' || true)"
 			case "$PERCENT" in ''|*[!0-9]*) PERCENT=0;; esac
 			[ "$PERCENT" -le 99 ] || PERCENT=99
 			DOWNLOADED=$((EXPECTED_SIZE * PERCENT / 100))
