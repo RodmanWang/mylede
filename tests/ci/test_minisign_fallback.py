@@ -132,7 +132,7 @@ class MinisignFallbackTests(unittest.TestCase):
 
     def test_publish_job_downloads_and_revalidates_locked_minisign_archive(self):
         workflow = (ROOT / ".github/workflows/build.yml").read_text(encoding="utf-8")
-        publish_job = workflow.split("  publish:\\n", 1)[1]
+        publish_job = workflow.split("  publish:", 1)[1]
         self.assertIn(
             "name: 下载预检阶段锁定的 Minisign 源码归档",
             publish_job,
