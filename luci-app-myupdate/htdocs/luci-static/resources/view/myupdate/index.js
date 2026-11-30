@@ -500,7 +500,7 @@ return view.extend({
 							if (status.busy === true)
 								throw new Error(_('已有任务正在执行，请等待完成或先停止任务。'));
 							uploadInProgress = true;
-							status = Object.assign({}, status, { state: 'running', action: 'upload', busy: true, message: '正在上传固件到设备' });
+							status = Object.assign({}, status, { state: 'uploading', action: 'upload', busy: false, message: '正在上传固件到设备' });
 							showStatus(statusText, status, progressFill, progressLabel, progressPanel, statusPanel, true);
 							uploadProgressText.data = _('准备上传固件…');
 							manualUploadPending = false;
@@ -572,7 +572,7 @@ return view.extend({
 				// Ignore an older in-flight poll if a newer status request has already
 				// completed; otherwise a stale idle response can overwrite upload progress.
 				if (requestId == statusRequestSerial) {
-					if ((actionPending || uploadInProgress) && status.busy === true && st.state == 'idle')
+					if (((actionPending || uploadInProgress) && status.busy === true || uploadInProgress && status.state == 'uploading') && st.state == 'idle')
 						return status;
 					status = st;
 					if (manualUploadPending && st.action == 'upload')
