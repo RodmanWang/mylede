@@ -522,7 +522,7 @@ class TestStopTaskContract(unittest.TestCase):
         self.assertIn("function stop_task()", rpc)
         stop = rpc[rpc.index("function stop_task()"):rpc.index("function start_task(action)")]
         self.assertIn("status.state == 'upgrading' || active_action == 'upgrade' && process_is_sysupgrade(active_pid)", stop)
-        self.assertNotIn("active_action == 'upgrade'", stop)
+        self.assertNotIn("if (active_action == 'upgrade')", stop)
         self.assertIn("RUNTIME + '/cancel'", rpc)
         self.assertIn("stop_task: { call: function() { return stop_task(); } }", rpc)
 
