@@ -19,6 +19,13 @@ stop_service() {
 	case "$PID" in
 		''|*[!0-9]*) ;;
 		*)
+			TASK_CMD="$(tr '\\000' ' ' < "/proc/$PID/cmdline" 2>/dev/null || true)"
+			case "$TASK_CMD" in *task.sh*) ;; *) PID="";; esac
+			;;
+	esac
+		case "$PID" in
+			''|*[!0-9]*) ;;
+			*)
 			i=0
 			while kill -0 "$PID" 2>/dev/null && [ "$i" -lt 12 ]; do
 				sleep 1
