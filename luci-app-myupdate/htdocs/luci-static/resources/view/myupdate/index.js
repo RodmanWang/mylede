@@ -458,7 +458,7 @@ return view.extend({
 					});
 				}
 				return refreshStatus().then(function(st) {
-					if (result.queued && (!st || st.state == 'idle' || st.action != action)) {
+					if (result.queued && (!st || st.state == 'idle' || st.state == 'submitting' || st.action != action)) {
 						status = Object.assign({}, status, {
 							state: 'queued', action: action, busy: true,
 							message: result.message || '任务请求已排队，等待后台服务接管'
@@ -530,7 +530,7 @@ return view.extend({
 								}
 								return refreshStatus().then(function(st) {
 									uploadInProgress = false;
-									if (result.queued && (!st || st.state == 'idle' || st.action != 'upload'))
+									if (result.queued && (!st || st.state == 'idle' || st.state == 'submitting' || st.action != 'upload'))
 										status = Object.assign({}, status, { state: 'queued', action: 'upload', busy: true, message: result.message || '手动固件验证任务已排队，等待后台服务接管' });
 									showStatus(statusText, status, progressFill, progressLabel, progressPanel, statusPanel, actionPending);
 								});
