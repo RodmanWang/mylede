@@ -443,8 +443,8 @@ return view.extend({
 				return Promise.resolve({ ok: false, error: _('已有任务正在执行，请等待完成或先停止任务。') });
 			actionPending = true;
 			status = Object.assign({}, status, {
-				state: 'queued', action: action, busy: true,
-				message: '已提交' + ({ check: '检查更新', download: '下载验证', upgrade: '执行升级' }[action] || '任务') + '请求，等待后台服务接管'
+				state: 'submitting', action: action, busy: false,
+				message: '正在提交' + ({ check: '检查更新', download: '下载验证', upgrade: '执行升级' }[action] || '任务') + '请求'
 			});
 			showStatus(statusText, status, progressFill, progressLabel, progressPanel, statusPanel, true);
 			return Promise.resolve().then(request).then(function(promise) {
@@ -512,7 +512,7 @@ return view.extend({
 							manualUploadTaskObserved = false;
 							manualUploadWaitPolls = 0;
 							uploadProgressText.data = '';
-							status = Object.assign({}, status, { state: 'queued', action: 'upload', busy: true, message: '固件上传完成，验证请求已提交，等待后台服务接管' });
+							status = Object.assign({}, status, { state: 'submitting', action: 'upload', busy: false, message: '固件上传完成，正在提交验证请求' });
 							showStatus(statusText, status, progressFill, progressLabel, progressPanel, statusPanel, true);
 							return reportTaskStart(callUpload(), _('手动固件验证任务启动失败'), notify).then(function(result) {
 								if (!result || !result.ok) {
@@ -573,7 +573,9 @@ return view.extend({
 				// Ignore an older in-flight poll if a newer status request has already
 				// completed; otherwise a stale idle response can overwrite upload progress.
 				if (requestId == statusRequestSerial) {
-					if (((actionPending || uploadInProgress) && status.busy === true || uploadInProgress && status.state == 'uploading') && st.state == 'idle')
+					if (((actionPending && status.state == 'submitting') ||
+					    (uploadInProgress && (status.state == 'uploading' || status.state == 'submitting')) ||
+					    ((actionPending || uploadInProgress) && status.busy === true)) && st.state == 'idle')
 						return status;
 					status = st;
 					if (manualUploadPending && st.action == 'upload')
