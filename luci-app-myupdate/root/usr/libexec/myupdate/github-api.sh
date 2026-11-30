@@ -18,7 +18,7 @@ case "$CHANNEL" in stable) ;; *) exit 2;; esac
 mkdir -p "$R"; chmod 700 "$R"
 : > "$API_ERROR"
 chmod 600 "$API_ERROR"
-TMP="$(mktemp -d /tmp/myupdate/api.XXXXXX)"
+TMP="$(mktemp -d "$R/api.XXXXXX")"
 CURL_PID=""
 cleanup() {
 	[ -z "$CURL_PID" ] || { kill "$CURL_PID" 2>/dev/null || true; wait "$CURL_PID" 2>/dev/null || true; }
