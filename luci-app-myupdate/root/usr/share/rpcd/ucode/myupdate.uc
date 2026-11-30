@@ -24,6 +24,7 @@ function clear_stale_runtime() {
 	fs.unlink(RUNTIME + '/task.pid');
 	fs.unlink(RUNTIME + '/task-owner');
 	fs.unlink(RUNTIME + '/task-action');
+	fs.unlink(RUNTIME + '/task-id');
 	fs.unlink(RUNTIME + '/cancel');
 	fs.unlink(RUNTIME + '/progress.json');
 	fs.unlink(RUNTIME + '/progress.tmp');
@@ -33,7 +34,11 @@ function read_status() {
 	let raw = fs.readfile(STATUS);
 	let status = idle_status();
 	if (raw != null && raw != '') {
-		try { status = json(raw); }
+		try {
+			status = json(raw);
+			if (type(status) != 'object' || status == null || type(status.state) != 'string' || status.state == '')
+				status = { state: 'error', message: '状态文件内容无效', busy: false };
+		}
 		catch (e) { status = { state: 'error', message: '状态文件无法解析', busy: false }; }
 	}
 	let action = trim(fs.readfile(RUNTIME + '/task-action') || status.action || '');
@@ -42,64 +47,64 @@ function read_status() {
 	let scheduler_pid = trim(fs.readfile(RUNTIME + '/scheduler.pid') || '');
 	let scheduler_alive = process_alive(scheduler_pid);
 
-	// A request is published before the scheduler acquires the task lock.
-	// During that window (and while the scheduler claims / dispatches it),
-	// expose the queued action instead of returning a stale idle status.
+	// Correlate every visible state with the unique request ID. An old
+	// terminal status must never be mistaken for a newly queued/running task
+	// merely because both happen to use the same action name.
 	let pending_action = trim(fs.readfile(REQUEST + '/action') ||
 		fs.readfile(RUNTIME + '/dispatch/action') || '');
-	if (pending_action != '' && status.busy !== true) {
+	let pending_id = trim(fs.readfile(REQUEST + '/id') ||
+		fs.readfile(RUNTIME + '/dispatch/id') || '');
+	if (pending_action != '' && (pending_id == '' || status.task_id != pending_id)) {
 		let labels = {
 			check: '检查更新', download: '下载并验证固件',
 			upload: '验证手动上传的固件', upgrade: '执行固件升级'
 		};
 		status.state = 'queued';
 		status.action = pending_action;
+		status.task_id = pending_id;
 		status.message = (labels[pending_action] || '任务') + '已排队，等待后台服务接管';
 		status.busy = true;
 	}
 	if (fs.access(LOCK) === true) {
-		// The lock and task-action are published before task.sh writes its first
-		// status.json update. If status.json is absent, unreadable, or still has
-		// the previous idle state during that startup window, never report the
-		// active task as "尚未检测更新".
 		let locked_action = trim(fs.readfile(RUNTIME + '/task-action') || '');
-		if (status.state == 'idle' && locked_action != '') {
-			let labels = {
-				check: '正在检查更新',
-				download: '正在下载并验证固件',
-				upload: '正在验证手动上传的固件',
-				upgrade: '正在执行固件升级'
-			};
+		let locked_id = trim(fs.readfile(RUNTIME + '/task-id') || '');
+		let labels = {
+			check: '正在检查更新',
+			download: '正在下载并验证固件',
+			upload: '正在验证手动上传的固件',
+			upgrade: '正在执行固件升级'
+		};
+		// The lock is the execution authority. If its ID differs from the
+		// persisted status ID, synthesize a startup state for this exact task.
+		if (locked_action != '' && (locked_id != '' && status.task_id != locked_id ||
+		    status.state == 'idle' || status.state == 'error' && status.task_id != locked_id)) {
 			status.state = 'running';
 			status.action = locked_action;
+			status.task_id = locked_id;
 			status.message = labels[locked_action] || '后台任务正在启动';
 			status.busy = true;
+		}
+		if (fs.access(RUNTIME + '/cancel') === true && status.state != 'upgrading') {
+			status.state = 'cancelling';
+			status.message = '已收到停止请求，正在结束任务和清理临时文件';
+			status.busy = true;
+			return status;
 		}
 		if (!scheduler_alive && action != 'upgrade' && status.state != 'upgrading') {
 			fs.writefile(RUNTIME + '/cancel', 'scheduler stopped\\n');
 			fs.unlink(RUNTIME + '/progress.json');
-			status.state = 'cancelled';
-			status.message = 'MyUpdate 后台服务已停止；任务正在取消或等待服务重新启动';
-			status.busy = false;
+			status.state = 'cancelling';
+			status.message = '后台服务已停止，正在请求任务退出';
+			status.busy = true;
 			return status;
 		}
 		let owner_alive = process_alive(owner);
 		let task_alive = process_alive(pid);
 		// A live upgrade PID is always protected, including sysupgrade after exec.
-		if (action == 'upgrade' && task_alive)
+		if ((action == 'upgrade' || locked_action == 'upgrade') && task_alive)
 			return status;
-		// Old package versions did not persist PIDs. Only reclaim their lock
-		// when no busy state remains; never guess that a live task is stale.
-		// Do not reclaim a lock merely because both task PID files are absent.
-		// task.sh removes task.pid/task-owner before rmdir(lock) in its EXIT trap;
-		// a concurrent status poll in that tiny completion window must preserve
-		// the terminal status (checked/current/downloaded/error/cancelled).
-		// scheduler.sh is the sole authority for recovering genuinely stale locks.
 		if ((owner != '' && !owner_alive && !task_alive) ||
 		    (owner == '' && pid != '' && !task_alive)) {
-			// Reclaim only the stale runtime lock. Never delete STATUS here:
-			// the last Release/manifest/download stage is essential diagnostics,
-			// and may already contain a successful terminal result.
 			clear_stale_runtime();
 			status.state = 'error';
 			status.message = '后台任务进程已退出；最后阶段：' + (status.message || '未知阶段');
@@ -108,11 +113,13 @@ function read_status() {
 		}
 		if (owner != '' && !owner_alive && task_alive) {
 			fs.writefile(RUNTIME + '/cancel', 'orphaned task\\n');
+			status.state = 'cancelling';
+			status.message = '任务调度进程异常退出，正在请求后台任务清理';
+			status.busy = true;
 			return status;
 		}
 	}
-	else if (pending_action == '' && (status.busy === true || [ 'running', 'downloading', 'verifying', 'upgrading' ].indexOf(status.state) >= 0)) {
-		// Preserve the last task stage when the task process ended without a final status.
+	else if (pending_action == '' && (status.busy === true || [ 'running', 'downloading', 'verifying', 'upgrading', 'cancelling' ].indexOf(status.state) >= 0)) {
 		fs.unlink(RUNTIME + '/progress.json');
 		status.state = 'error';
 		status.message = '任务进程已结束，但未收到完成状态；最后阶段：' + (status.message || '未知阶段');
@@ -123,10 +130,13 @@ function read_status() {
 	if (progress_raw != null && progress_raw != '') {
 		try {
 			let progress = json(progress_raw);
-			status.download_percent = progress.percent ?? 0;
-			status.downloaded_bytes = progress.downloaded_bytes ?? 0;
-			status.total_bytes = progress.total_bytes ?? 0;
-			status.download_phase = progress.phase ?? '';
+			if (progress.task_id == null || status.task_id == null || progress.task_id == status.task_id) {
+				status.download_percent = progress.percent ?? 0;
+				status.downloaded_bytes = progress.downloaded_bytes ?? 0;
+				status.total_bytes = progress.total_bytes ?? 0;
+				status.download_phase = progress.phase ?? '';
+				status.download_estimated = progress.estimated === true;
+			}
 		} catch (e) {}
 	}
 	return status;
@@ -318,24 +328,33 @@ function remove_queued_request() {
 }
 function stop_task() {
 	let status = read_status();
-	// An upgrade request is cancellable while queued or in preflight. Refuse
-	// cancellation only after task.sh has published the sysupgrade commit point.
+	// Once sysupgrade is executing, cancellation is unsafe. All earlier
+	// stages, including queued/preflight, remain cooperatively cancellable.
 	if (status.state == 'upgrading')
 		return { ok: false, error: '升级已经进入 sysupgrade 刷写阶段，不支持停止；请勿断电或重启设备' };
 
+	let queued_id = trim(fs.readfile(REQUEST + '/id') || fs.readfile(RUNTIME + '/dispatch/id') || status.task_id || '');
+	let queued_action = trim(fs.readfile(REQUEST + '/action') || fs.readfile(RUNTIME + '/dispatch/action') || status.action || '');
 	remove_queued_request();
 	if (fs.access(LOCK) !== true) {
 		fs.unlink(RUNTIME + '/dispatch/action');
+		fs.unlink(RUNTIME + '/dispatch/id');
 		fs.rmdir(RUNTIME + '/dispatch');
 		fs.unlink(RUNTIME + '/progress.json');
-		fs.writefile(STATUS, '{"state":"cancelled","action":"","message":"任务已停止；可以重新发起操作","busy":false}\\n');
-		return { ok: true, stopped: true, message: '排队任务已取消，可以重新发起操作' };
+		if (queued_action == '' && queued_id == '')
+			return { ok: false, error: '当前没有正在运行或排队的任务' };
+		let cancelled = '{"state":"cancelled","action":"' + queued_action + '","task_id":"' + queued_id +
+			'","message":"排队任务已取消；可以重新发起操作","busy":false}\\n';
+		fs.writefile(STATUS + '.tmp', cancelled);
+		fs.chmod(STATUS + '.tmp', 0o600);
+		fs.rename(STATUS + '.tmp', STATUS);
+		return { ok: true, stopped: true, task_id: queued_id, message: '排队任务已取消，可以重新发起操作' };
 	}
 
 	if (fs.writefile(RUNTIME + '/cancel', 'user requested stop\\n') == null)
 		return { ok: false, error: '无法发送停止请求：' + (fs.error() || '未知文件系统错误') };
 	fs.chmod(RUNTIME + '/cancel', 0o600);
-	return { ok: true, stopping: true, message: '已发送停止请求，后台任务正在清理下载进程和临时文件；完成后即可重新操作' };
+	return { ok: true, stopping: true, task_id: status.task_id || '', message: '已发送停止请求；任务退出并完成清理后才会显示已停止' };
 }
 function start_task(action) {
 	if (action != 'check' && action != 'download' && action != 'upload' && action != 'upgrade')
@@ -374,17 +393,22 @@ function start_task(action) {
 		if (temp_dir == null)
 			return { ok: false, error: '无法创建任务请求：' + (fs.error() || '未知文件系统错误') };
 
+		let request_id = substr(temp_dir, length(RUNTIME) + 1);
 		action_file = temp_dir + '/action';
 		if (fs.writefile(action_file, action + '\n') == null)
 			error = '无法写入任务请求：' + (fs.error() || '未知文件系统错误');
 		else if (fs.chmod(action_file, 0o600) !== true)
 			error = '无法设置任务请求权限：' + (fs.error() || '未知文件系统错误');
+		else if (fs.writefile(temp_dir + '/id', request_id + '\n') == null)
+			error = '无法写入任务编号：' + (fs.error() || '未知文件系统错误');
+		else if (fs.chmod(temp_dir + '/id', 0o600) !== true)
+			error = '无法设置任务编号权限：' + (fs.error() || '未知文件系统错误');
 		else if (fs.rename(temp_dir, REQUEST) !== true)
 			error = '任务队列已被占用或无法发布请求：' + (fs.error() || '未知文件系统错误');
 		else {
 			temp_dir = null;
 			action_file = null;
-			return { ok: true, queued: true, message: '任务请求已排队，后台服务将在数秒内执行' };
+			return { ok: true, queued: true, task_id: request_id, message: '任务请求已排队，后台服务将在数秒内执行' };
 		}
 	}
 	catch (e) {
