@@ -83,7 +83,7 @@ class TaskSubmissionContractTests(unittest.TestCase):
         self.assertIn("submitTask(callUpgrade, _('升级任务启动失败，请先下载并验证固件'), 'upgrade')", source)
         self.assertIn("state: 'submitting', action: action, busy: false", source)
         self.assertIn("state: 'queued', action: action, busy: true", source)
-        self.assertIn("result.queued && (!st || st.state == 'idle' || st.action != action)", source)
+        self.assertIn("result.queued && (!st || st.state == 'idle' || st.state == 'submitting' || st.action != action)", source)
 
     def test_queued_upgrade_can_be_cancelled_until_sysupgrade_commit_point(self):
         rpc = RPC.read_text(encoding="utf-8")
