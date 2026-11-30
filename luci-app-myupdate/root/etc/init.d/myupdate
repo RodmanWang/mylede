@@ -16,26 +16,26 @@ stop_service() {
 	# procd stops the resident scheduler.
 	touch "$R/cancel"
 	PID="$(cat "$R/task.pid" 2>/dev/null || true)"
-	case "$PID" in
-		''|*[!0-9]*) ;;
-		*)
-			TASK_CMD="$(tr '\\000' ' ' < "/proc/$PID/cmdline" 2>/dev/null || true)"
-			case "$TASK_CMD" in *task.sh*) ;; *) PID="";; esac
-			;;
-	esac
-		case "$PID" in
-			''|*[!0-9]*) ;;
-			*)
-			i=0
-			while kill -0 "$PID" 2>/dev/null && [ "$i" -lt 12 ]; do
-				sleep 1
-				i=$((i + 1))
-			done
-			if kill -0 "$PID" 2>/dev/null; then
-				kill -TERM "$PID" 2>/dev/null || true
-			fi
-			;;
-	esac
+case "$PID" in
+	''|*[!0-9]*) ;;
+	*)
+		TASK_CMD="$(tr '\000' ' ' < "/proc/$PID/cmdline" 2>/dev/null || true)"
+		case "$TASK_CMD" in *task.sh*) ;; *) PID="";; esac
+		;;
+esac
+case "$PID" in
+	''|*[!0-9]*) ;;
+	*)
+		i=0
+		while kill -0 "$PID" 2>/dev/null && [ "$i" -lt 12 ]; do
+			sleep 1
+			i=$((i + 1))
+		done
+		if kill -0 "$PID" 2>/dev/null; then
+			kill -TERM "$PID" 2>/dev/null || true
+		fi
+		;;
+esac
 	i=0
 	while [ -d "$R/task.lock" ] && [ "$i" -lt 5 ]; do
 		sleep 1
