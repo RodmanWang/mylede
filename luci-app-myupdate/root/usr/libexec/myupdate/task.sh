@@ -60,6 +60,21 @@ cancel_if_requested() {
 		exit 143
 	}
 }
+
+# Track the currently awaited helper so a task-shell signal cannot leave
+# curl/aria2 running after the task lock has been released.
+run_child() {
+	"$@" &
+	CHILD_PIDS="$!"
+	if wait "$CHILD_PIDS"; then
+		CHILD_PIDS=""
+		return 0
+	else
+		CHILD_STATUS="$?"
+		CHILD_PIDS=""
+		return "$CHILD_STATUS"
+	fi
+}
 VIS="$(CFG repo_visibility public)"; CHANNEL=stable
 REPO_URL="$(CFG repo_url '')"
 if [ -n "$REPO_URL" ]; then
@@ -113,7 +128,7 @@ printf '%s\n' "$MINISIGN_KEY" | grep -Eq '^RW[A-Za-z0-9+/]{54}$' || {
 }
 cancel_if_requested
 write_status running '正在查询 GitHub Release' false false false
-if ! "$LIBEXEC"/github-api.sh "$OWNER" "$REPO" "$VIS" "$CHANNEL"; then
+if ! run_child "$LIBEXEC"/github-api.sh "$OWNER" "$REPO" "$VIS" "$CHANNEL"; then
 	cancel_if_requested
 	API_ERROR="$(cat "$R/api-error" 2>/dev/null || true)"
 	write_status error "${API_ERROR:-查询 GitHub Release 失败}" false false false
@@ -137,20 +152,25 @@ while IFS= read -r name && IFS= read -r id <&3; do
 	[ "$name" = manifest.minisig ] && SIGNATURE_ID="$id"
 done < "$NAMES_FILE" 3< "$IDS_FILE"
 [ -n "$MANIFEST_ID" ] && [ -n "$SIGNATURE_ID" ] || { write_status error 'Release 缺少 manifest.json 或 manifest.minisig' "$UPDATE" false false; exit 1; }
-write_status running 'Release 已获取，正在并行下载 Manifest 和签名' false false false
-"$LIBEXEC"/github-download-asset.sh "$OWNER" "$REPO" "$VIS" "$MANIFEST_ID" "$R/manifest.json" &
-MANIFEST_PID=$!
-"$LIBEXEC"/github-download-asset.sh "$OWNER" "$REPO" "$VIS" "$SIGNATURE_ID" "$R/manifest.minisig" &
-SIGNATURE_PID=$!
-MANIFEST_OK=0; SIGNATURE_OK=0
-if wait "$MANIFEST_PID"; then MANIFEST_OK=1; fi
-if wait "$SIGNATURE_PID"; then SIGNATURE_OK=1; fi
+write_status running 'Release 已获取，正在下载 Manifest' false false false
+if ! run_child "$LIBEXEC"/github-download-asset.sh "$OWNER" "$REPO" "$VIS" "$MANIFEST_ID" "$R/manifest.json"; then
+	cancel_if_requested
+	write_status error 'Manifest 下载失败' "$UPDATE" false false
+	exit 1
+fi
 cancel_if_requested
-[ "$MANIFEST_OK" -eq 1 ] || { write_status error 'Manifest 下载失败' "$UPDATE" false false; exit 1; }
-[ "$SIGNATURE_OK" -eq 1 ] || { write_status error 'Manifest 签名下载失败' "$UPDATE" false false; exit 1; }
+write_status running 'Manifest 已下载，正在下载签名' false false false
+if ! run_child "$LIBEXEC"/github-download-asset.sh "$OWNER" "$REPO" "$VIS" "$SIGNATURE_ID" "$R/manifest.minisig"; then
+	cancel_if_requested
+	write_status error 'Manifest 签名下载失败' "$UPDATE" false false
+	exit 1
+fi
 cancel_if_requested
 write_status running 'Manifest 与签名已下载，正在验证签名和设备兼容性' false false false
-"$LIBEXEC"/verify-manifest.sh "$R/manifest.json" "$R/manifest.minisig" "$TAG" "$CHANNEL" || { write_status error 'Manifest 验签或设备兼容性检查失败' "$UPDATE" false false; exit 1; }
+if ! run_child "$LIBEXEC"/verify-manifest.sh "$R/manifest.json" "$R/manifest.minisig" "$TAG" "$CHANNEL"; then
+	write_status error 'Manifest 验签或设备兼容性检查失败' "$UPDATE" false false
+	exit 1
+fi
 cancel_if_requested
 VERSION="$(sed -n '1p' "$R/verified-manifest.txt")"
 ASSET="$(sed -n '3p' "$R/verified-manifest.txt")"
@@ -194,7 +214,7 @@ if [ "$ACTION" = upload ]; then
 		exit 1
 	}
 	write_status verifying '手动固件已上传，正在校验 SHA256 和设备镜像格式' true false false
-	"$LIBEXEC"/verify-image.sh "$LOCAL_IMAGE" "$HASH" "$SIZE" >/dev/null || {
+	run_child "$LIBEXEC"/verify-image.sh "$LOCAL_IMAGE" "$HASH" "$SIZE" >/dev/null || {
 		rm -f "$LOCAL_IMAGE"
 		write_status error '手动上传固件 SHA256 或文件大小校验失败' true false false
 		exit 1
@@ -215,12 +235,12 @@ if [ "$ACTION" = download ]; then
 	NEED_KB=$(( (SIZE + 1023) / 1024 + 32768 ))
 	[ "$FREE_KB" -ge "$NEED_KB" ] || { write_status error ' /tmp 可用空间不足，无法安全下载和升级' true false false; exit 1; }
 	rm -f "$R/progress.json"
-	"$LIBEXEC"/github-download-asset.sh "$OWNER" "$REPO" "$VIS" "$ASSET_ID" "$R/firmware.bin" "$SIZE" || { cancel_if_requested; rm -f "$R/progress.json"; write_status error '固件下载失败' true false false; exit 1; }
+	run_child "$LIBEXEC"/github-download-asset.sh "$OWNER" "$REPO" "$VIS" "$ASSET_ID" "$R/firmware.bin" "$SIZE" || { cancel_if_requested; rm -f "$R/progress.json"; write_status error '固件下载失败' true false false; exit 1; }
 	cancel_if_requested
 	rm -f "$R/progress.json"
 	cancel_if_requested
 	write_status verifying '下载完成，正在校验固件大小和 SHA256' true false false
-	"$LIBEXEC"/verify-image.sh "$R/firmware.bin" "$HASH" "$SIZE" >/dev/null || { rm -f "$R/firmware.bin"; write_status error '固件大小或 SHA256 校验失败' true false false; exit 1; }
+	run_child "$LIBEXEC"/verify-image.sh "$R/firmware.bin" "$HASH" "$SIZE" >/dev/null || { rm -f "$R/firmware.bin"; write_status error '固件大小或 SHA256 校验失败' true false false; exit 1; }
 	printf '%s\n' "$ASSET" > "$R/image-name"; printf '%s\n' "$VERSION" > "$R/image-version"
 	chmod 600 "$R/image-name" "$R/image-version"
 fi
@@ -235,7 +255,7 @@ cancel_if_requested
 command -v sysupgrade >/dev/null 2>&1 || { write_status error '系统没有 sysupgrade 命令' true true true; exit 1; }
 cancel_if_requested
 write_status running '正在执行 sysupgrade -T 镜像预检查' true true true
-if ! sysupgrade -T "$R/firmware.bin"; then
+if ! run_child sysupgrade -T "$R/firmware.bin"; then
 	write_status error 'LEDE sysupgrade 镜像预检查失败，已取消刷写' true true true
 	exit 1
 fi
