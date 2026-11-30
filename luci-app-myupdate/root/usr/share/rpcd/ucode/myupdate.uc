@@ -91,7 +91,7 @@ function read_status() {
 			return status;
 		}
 		if (!scheduler_alive && action != 'upgrade' && status.state != 'upgrading') {
-			fs.writefile(RUNTIME + '/cancel', 'scheduler stopped\\n');
+			fs.writefile(RUNTIME + '/cancel', 'scheduler stopped\n');
 			fs.unlink(RUNTIME + '/progress.json');
 			status.state = 'cancelling';
 			status.message = '后台服务已停止，正在请求任务退出';
@@ -112,7 +112,7 @@ function read_status() {
 			return status;
 		}
 		if (owner != '' && !owner_alive && task_alive) {
-			fs.writefile(RUNTIME + '/cancel', 'orphaned task\\n');
+			fs.writefile(RUNTIME + '/cancel', 'orphaned task\n');
 			status.state = 'cancelling';
 			status.message = '任务调度进程异常退出，正在请求后台任务清理';
 			status.busy = true;
@@ -344,14 +344,14 @@ function stop_task() {
 		if (queued_action == '' && queued_id == '')
 			return { ok: false, error: '当前没有正在运行或排队的任务' };
 		let cancelled = '{"state":"cancelled","action":"' + queued_action + '","task_id":"' + queued_id +
-			'","message":"排队任务已取消；可以重新发起操作","busy":false}\\n';
+			'","message":"排队任务已取消；可以重新发起操作","busy":false}\n';
 		fs.writefile(STATUS + '.tmp', cancelled);
 		fs.chmod(STATUS + '.tmp', 0o600);
 		fs.rename(STATUS + '.tmp', STATUS);
 		return { ok: true, stopped: true, task_id: queued_id, message: '排队任务已取消，可以重新发起操作' };
 	}
 
-	if (fs.writefile(RUNTIME + '/cancel', 'user requested stop\\n') == null)
+	if (fs.writefile(RUNTIME + '/cancel', 'user requested stop\n') == null)
 		return { ok: false, error: '无法发送停止请求：' + (fs.error() || '未知文件系统错误') };
 	fs.chmod(RUNTIME + '/cancel', 0o600);
 	return { ok: true, stopping: true, task_id: status.task_id || '', message: '已发送停止请求；任务退出并完成清理后才会显示已停止' };
