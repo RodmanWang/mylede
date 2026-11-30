@@ -31,7 +31,7 @@ class TaskSubmissionContractTests(unittest.TestCase):
         source = VIEW.read_text(encoding="utf-8")
         self.assertIn("actionButtons[i].disabled = !!busy", source)
         self.assertIn("stopButton.disabled = !stoppable || state == 'upgrading'", source)
-        self.assertIn("function submitTask(request, fallback)", source)
+        self.assertIn("function submitTask(request, fallback, action)", source)
         self.assertIn("if (actionPending || uploadInProgress || status.busy === true)", source)
 
     def test_status_messages_are_separate_blocks(self):
@@ -72,6 +72,7 @@ class TaskSubmissionContractTests(unittest.TestCase):
         source = VIEW.read_text(encoding="utf-8")
         self.assertNotIn("固件已上传，验证任务正在提交", source)
         self.assertIn("uploadProgressText.data = '';", source)
+        self.assertIn("state: 'uploading', action: 'upload', busy: false", source)
         self.assertIn("message: '固件上传完成，验证请求已提交，等待后台服务接管'", source)
 
     def test_each_task_button_submits_its_explicit_action_and_shows_queued_state(self):
