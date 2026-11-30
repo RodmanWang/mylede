@@ -6,6 +6,22 @@ R="${MYUPDATE_RUNTIME_DIR:-/tmp/myupdate}"
 CONFIG_DIR="${MYUPDATE_CONFIG_DIR:-/etc/myupdate}"
 LAST_RUN="${MYUPDATE_LAST_RUN_FILE:-$CONFIG_DIR/last-auto-upgrade-date}"
 TASK_SCRIPT="${MYUPDATE_TASK_SCRIPT:-/usr/libexec/myupdate/task.sh}"
+task_is_sysupgrade() {
+	PID_TO_CHECK="$1"
+	case "$PID_TO_CHECK" in ''|*[!0-9]*) return 1;; esac
+	[ -r "/proc/$PID_TO_CHECK/cmdline" ] || return 1
+	PROCESS_CMD="$(tr '\000' ' ' < "/proc/$PID_TO_CHECK/cmdline" 2>/dev/null || true)"
+	case "$PROCESS_CMD" in *sysupgrade*) return 0;; esac
+	return 1
+}
+task_is_task_shell() {
+	PID_TO_CHECK="$1"
+	case "$PID_TO_CHECK" in ''|*[!0-9]*) return 1;; esac
+	[ -r "/proc/$PID_TO_CHECK/cmdline" ] || return 1
+	PROCESS_CMD="$(tr '\000' ' ' < "/proc/$PID_TO_CHECK/cmdline" 2>/dev/null || true)"
+	case "$PROCESS_CMD" in *task.sh*) return 0;; esac
+	return 1
+}
 mkdir -p "$R" "$CONFIG_DIR"
 chmod 700 "$R" "$CONFIG_DIR"
 IFS=' ' read -r SCHEDULER_PID _ < /proc/self/stat
@@ -54,15 +70,12 @@ recover_stale_task() {
 	esac
 	# An upgrade process is never cancelled. Its PID remains the task PID
 	# after task.sh execs sysupgrade.
-	if [ "$ACTION" = upgrade ]; then
-		case "$PID" in
-			''|*[!0-9]*) return 0;;
-			*) kill -0 "$PID" 2>/dev/null && return 0;;
-		esac
+	if [ "$ACTION" = upgrade ] && task_is_sysupgrade "$PID"; then
+		return 0
 	fi
 	# The old scheduler disappeared. Ask any orphaned check/download process
 	# to stop, then force cleanup only after its PID has exited.
-	if [ -n "$PID" ] && kill -0 "$PID" 2>/dev/null; then
+	if task_is_task_shell "$PID"; then
 		touch "$R/cancel"
 		i=0
 		while kill -0 "$PID" 2>/dev/null && [ "$i" -lt 8 ]; do
