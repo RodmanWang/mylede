@@ -334,31 +334,23 @@ function start_task(action) {
 			return { ok: false, error: '无法创建 MyUpdate 运行目录：' + (fs.error() || '未知文件系统错误') };
 
 		let active = fs.access(LOCK) === true;
-		let cancel_active = false;
 		if (active) {
 			let status = read_status();
-			let active_action = trim(fs.readfile(RUNTIME + '/task-action') || '');
+			let active_action = trim(fs.readfile(RUNTIME + '/task-action') || status.action || '');
 			if (active_action == 'upgrade' || status.action == 'upgrade' || status.state == 'upgrading')
 				return { ok: false, error: '升级任务正在执行，不能中断或替换升级任务' };
-			// If the task has only just acquired its lock, queue the replacement
-			// without cancelling it until its action type is known.
-			cancel_active = active_action == 'check' || active_action == 'download' || active_action == 'upload';
+			return { ok: false, error: '已有任务正在执行（' + (active_action || '启动中') + '），请等待完成或使用“停止任务”后再操作' };
 		}
 
 		let scheduler_pid = trim(fs.readfile(RUNTIME + '/scheduler.pid') || '');
 		if (!process_alive(scheduler_pid))
 			return { ok: false, error: 'MyUpdate 后台服务未运行，请先执行 /etc/init.d/myupdate start' };
 
-		// Never let a later click replace an upgrade request during the
-		// short interval before the scheduler acquires the execution lock.
+		// Do not replace a request that has already been accepted into the queue.
 		let queued_action = trim(fs.readfile(REQUEST + '/action') || '');
-		if (queued_action == 'upgrade')
-			return { ok: false, error: '升级任务已排队，不能被其他操作替换' };
+		if (queued_action != '')
+			return { ok: false, error: '已有任务（' + queued_action + '）正在排队，请等待后台服务接管或先停止任务' };
 
-		// New manual requests replace an older queued request. The scheduler
-		// atomically claims a request before dispatching it, so this never
-		// changes a request that is already being executed.
-		remove_queued_request();
 
 		// Publish a complete request by atomically renaming a private temporary
 		// directory. The rpcd handler never forks or waits for a child process.
@@ -376,14 +368,6 @@ function start_task(action) {
 		else {
 			temp_dir = null;
 			action_file = null;
-			if (active && cancel_active) {
-				if (fs.writefile(RUNTIME + '/cancel', 'replace\n') == null)
-					return { ok: false, error: '新任务已排队，但无法通知当前任务停止：' + (fs.error() || '未知文件系统错误') };
-				fs.chmod(RUNTIME + '/cancel', 0o600);
-				return { ok: true, queued: true, replaced: true, message: '已请求停止前一任务，新任务将在停止后执行' };
-			}
-			if (active)
-				return { ok: true, queued: true, message: '任务正在启动，新请求已排队，将在当前任务结束后执行' };
 			return { ok: true, queued: true, message: '任务请求已排队，后台服务将在数秒内执行' };
 		}
 	}

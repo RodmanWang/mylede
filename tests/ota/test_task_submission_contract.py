@@ -1,0 +1,45 @@
+#!/usr/bin/env python3
+"""Regression contracts for MyUpdate task submission and status presentation."""
+from pathlib import Path
+import unittest
+
+ROOT = Path(__file__).resolve().parents[2]
+RPC = ROOT / "luci-app-myupdate/root/usr/share/rpcd/ucode/myupdate.uc"
+VIEW = ROOT / "luci-app-myupdate/htdocs/luci-static/resources/view/myupdate/index.js"
+
+
+class TaskSubmissionContractTests(unittest.TestCase):
+    def test_rpc_rejects_new_actions_while_a_task_is_active(self):
+        source = RPC.read_text(encoding="utf-8")
+        start = source.index("function start_task(action)")
+        end = source.index("\nreturn { myupdate:", start)
+        body = source[start:end]
+        self.assertIn("if (active)", body)
+        self.assertIn("已有任务正在执行", body)
+        self.assertNotIn("cancel_active", body)
+        self.assertNotIn("replace\\n", body)
+
+    def test_rpc_preserves_an_already_queued_request(self):
+        source = RPC.read_text(encoding="utf-8")
+        start = source.index("function start_task(action)")
+        end = source.index("\nreturn { myupdate:", start)
+        body = source[start:end]
+        self.assertIn("已有任务（' + queued_action + '）正在排队", body)
+        self.assertNotIn("remove_queued_request();", body)
+
+    def test_view_disables_mutating_actions_while_busy(self):
+        source = VIEW.read_text(encoding="utf-8")
+        self.assertIn("actionButtons[i].disabled = !!busy", source)
+        self.assertIn("stopButton.disabled = !stoppable || state == 'upgrading'", source)
+        self.assertIn("function submitTask(request, fallback)", source)
+        self.assertIn("if (actionPending || uploadInProgress || status.busy === true)", source)
+
+    def test_status_messages_are_separate_blocks(self):
+        source = VIEW.read_text(encoding="utf-8")
+        self.assertIn("E('div', { 'class': 'myupdate-status-note-text' }", source)
+        self.assertIn("E('div', { 'class': 'myupdate-upload-progress'", source)
+        self.assertNotIn("E('p', { 'class': 'myupdate-status-note' }, [", source)
+
+
+if __name__ == "__main__":
+    unittest.main()

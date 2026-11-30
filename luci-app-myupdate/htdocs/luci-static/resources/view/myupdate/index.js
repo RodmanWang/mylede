@@ -23,13 +23,26 @@ function formatBytes(value) {
 	return n + ' B';
 }
 
-function showStatus(node, s, progressFill, progressLabel, progressPanel) {
+function showStatus(node, s, progressFill, progressLabel, progressPanel, actionPanel, pending) {
 	var state = s.state || 'idle';
 	var current = s.current_version ? '当前版本：' + s.current_version : '';
 	var latest = s.latest_version ? '最新版本：' + s.latest_version : '';
 	var details = [ current, latest ].filter(Boolean).join('　');
 	node.textContent = (s.message || '尚未检测更新') + (details ? '　｜　' + details : '');
 	node.className = 'myupdate-status-message state-' + state;
+	var busy = pending || s.busy === true || state == 'queued' ||
+		[ 'running', 'downloading', 'verifying', 'upgrading' ].indexOf(state) >= 0;
+	if (actionPanel) {
+		var actionButtons = actionPanel.querySelectorAll('.myupdate-action-check, .myupdate-action-download, .myupdate-action-upload, .myupdate-action-upgrade');
+		for (var i = 0; i < actionButtons.length; i++)
+			actionButtons[i].disabled = !!busy;
+		var stopButton = actionPanel.querySelector('.myupdate-action-stop');
+		if (stopButton) {
+			var stoppable = s.busy === true || state == 'queued' ||
+				[ 'running', 'downloading', 'verifying' ].indexOf(state) >= 0;
+			stopButton.disabled = !stoppable || state == 'upgrading';
+		}
+	}
 	var downloading = state == 'downloading';
 	progressPanel.style.display = downloading ? '' : 'none';
 	if (downloading) {
@@ -90,9 +103,11 @@ return view.extend({
 			};
 		}
 
-		var noticeNode = E('span', { 'class': 'myupdate-inline-notice', role: 'status', 'aria-live': 'polite', style: 'display:none' });
+		var noticeNode = E('div', { 'class': 'myupdate-inline-notice', role: 'status', 'aria-live': 'polite', style: 'display:none' });
 		var uploadProgressText = document.createTextNode('');
 		var manualUploadPending = false;
+		var actionPending = false;
+		var uploadInProgress = false;
 		var notify = createInlineNotifier(noticeNode);
 
 		addSettingsHeading('_heading_repo', _('仓库设置'), _('填写 GitHub 仓库地址；公开仓库无需 Token，私有仓库才需要访问令牌。'));
@@ -420,30 +435,51 @@ return view.extend({
 			return E('div', { 'class': 'myupdate-field-downgrade' }, [ originalDowngradeRender.apply(this, arguments) ]);
 		};
 
+		function submitTask(request, fallback) {
+			if (actionPending || uploadInProgress || status.busy === true)
+				return Promise.resolve({ ok: false, error: _('已有任务正在执行，请等待完成或先停止任务。') });
+			actionPending = true;
+			showStatus(statusText, status, progressFill, progressLabel, progressPanel, statusPanel, true);
+			return reportTaskStart(request(), fallback, notify).then(function(result) {
+				actionPending = false;
+				return callStatus().then(function(st) {
+					status = st || {};
+					showStatus(statusText, status, progressFill, progressLabel, progressPanel, statusPanel, false);
+					return result;
+				});
+			}).catch(function(error) {
+				actionPending = false;
+				showStatus(statusText, status, progressFill, progressLabel, progressPanel, statusPanel, false);
+				throw error;
+			});
+		}
 		var statusPanel = E('section', { 'class': 'myupdate-status-panel' }, [
 			E('div', { 'class': 'myupdate-status-heading' }, [ statusText ]),
 			E('div', { 'class': 'myupdate-status-overview' }, [
-				E('p', { 'class': 'myupdate-status-note' }, [
-					E('span', { 'class': 'myupdate-status-note-text' }, _('固件下载后验证 Minisign 签名、设备兼容和 SHA256。验证通过可升级，并按配置恢复，仅接受本项目生成的镜像。')),
-					noticeNode,
-					E('span', { 'class': 'myupdate-upload-progress', role: 'status', 'aria-live': 'polite' }, [ uploadProgressText ])
-				])
+				E('div', { 'class': 'myupdate-status-note-text' }, _('固件下载后验证 Minisign 签名、设备兼容和 SHA256。验证通过可升级，并按配置恢复，仅接受本项目生成的镜像。')),
+				noticeNode,
+				E('div', { 'class': 'myupdate-upload-progress', role: 'status', 'aria-live': 'polite' }, [ uploadProgressText ])
 			]),
 			progressPanel,
 			E('div', { 'class': 'myupdate-actions' }, [
 				E('div', { 'class': 'myupdate-actions-primary' }, [
 					E('button', { 'class': 'btn cbi-button cbi-button-action myupdate-action-button myupdate-action-check', click: function() {
-						return reportTaskStart(callCheck(), _('检查任务启动失败'), notify);
+						return submitTask(callCheck, _('检查任务启动失败'));
 					} }, _('检查更新')),
 					E('button', { 'class': 'btn cbi-button cbi-button-positive myupdate-action-button myupdate-action-download', click: function() {
-						return reportTaskStart(callDownload(), _('下载并验证任务启动失败'), notify);
+						return submitTask(callDownload, _('下载并验证任务启动失败'));
 					} }, _('下载验证')),
 					E('button', { 'class': 'btn cbi-button cbi-button-action myupdate-manual-upload-button myupdate-action-button myupdate-action-upload', click: function() {
+						if (actionPending || uploadInProgress || status.busy === true)
+							return;
+					uploadInProgress = true;
+						showStatus(statusText, status, progressFill, progressLabel, progressPanel, statusPanel, true);
 						uploadProgressText.data = _('准备上传固件…');
 						manualUploadPending = false;
 						return callStatus().then(function(st) {
-							if (st && st.busy && (st.action == 'upgrade' || st.state == 'upgrading'))
-								throw new Error(_('升级任务正在执行，不能上传或替换固件。'));
+							status = st || {};
+							if (status.busy === true)
+								throw new Error(_('已有任务正在执行，请等待完成或先停止任务。'));
 							return ui.uploadFile('/tmp/myupdate/manual-firmware.bin', uploadProgressText,
 								_('上传后将从当前 Release 获取签名 Manifest，并校验固件 SHA256；校验通过前不会替换已验证固件。'));
 						}).then(function(reply) {
@@ -455,16 +491,26 @@ return view.extend({
 									manualUploadPending = false;
 									uploadProgressText.data = '';
 								}
+								return callStatus().then(function(st) {
+									status = st || {};
+									uploadInProgress = false;
+									showStatus(statusText, status, progressFill, progressLabel, progressPanel, statusPanel, actionPending);
+								});
 							});
 						}).catch(function(error) {
 							manualUploadPending = false;
+							uploadInProgress = false;
 							uploadProgressText.data = '';
 							notify(error && error.message ? error.message : String(error || _('固件上传失败')), 'error');
+							return callStatus().then(function(st) {
+								status = st || {};
+								showStatus(statusText, status, progressFill, progressLabel, progressPanel, statusPanel, actionPending);
+							});
 						});
 					} }, _('手动上传')),
 					E('button', { 'class': 'btn cbi-button cbi-button-negative myupdate-upgrade-button myupdate-action-button myupdate-action-upgrade', click: function() {
 						if (!confirm(_('确定升级吗？设备将执行保留系统配置的升级并自动重启。建议提前备份重要配置，并确保有本地或带外访问方式。'))) return;
-						return reportTaskStart(callUpgrade(), _('升级任务启动失败，请先下载并验证固件'), notify);
+						return submitTask(callUpgrade, _('升级任务启动失败，请先下载并验证固件'));
 					} }, _('执行升级')),
 					E('button', { 'class': 'btn cbi-button myupdate-stop-button myupdate-action-button myupdate-action-stop', click: function() {
 						return callStop().then(function(result) {
@@ -481,12 +527,13 @@ return view.extend({
 				])
 			])
 		]);
-		showStatus(statusText, status, progressFill, progressLabel, progressPanel);
+		showStatus(statusText, status, progressFill, progressLabel, progressPanel, statusPanel, actionPending || uploadInProgress);
 
 		poll.add(function() {
 			return callStatus().then(function(st) {
 				st = st || {};
-				showStatus(statusText, st, progressFill, progressLabel, progressPanel);
+				status = st;
+				showStatus(statusText, st, progressFill, progressLabel, progressPanel, statusPanel, actionPending || uploadInProgress);
 				if (manualUploadPending && st.action == 'upload' && !st.busy &&
 				    [ 'downloaded', 'error', 'current', 'cancelled' ].indexOf(st.state) >= 0) {
 					manualUploadPending = false;
@@ -599,7 +646,7 @@ return view.extend({
 				.myupdate-status-message.state-downloading,.myupdate-status-message.state-running,.myupdate-status-message.state-verifying{background:rgba(37,99,235,.07);color:var(--info-color,#1d4ed8);border-left-color:#3b82f6}
 				.myupdate-status-message.state-error{background:rgba(220,38,38,.07);color:var(--error-color,#b91c1c);border-left-color:#dc2626}
 				.myupdate-status-message.state-upgrading{background:rgba(234,88,12,.08);color:var(--warning-color,#c2410c);border-left-color:#f97316}
-				.myupdate-status-overview{margin:0!important;padding:0!important;line-height:1.3}.myupdate-status-note{display:flex;flex-wrap:nowrap;align-items:center;gap:8px;width:100%;box-sizing:border-box;white-space:nowrap;overflow:hidden;margin:0!important;padding:4px 8px;border:1px solid var(--border-color-low,#e7ebf0);border-radius:7px;background:var(--background-color,#fafbfc);color:var(--gray-color-medium,#687385);font-size:.88em;line-height:1.45}.myupdate-status-note-text{display:block;flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+				.myupdate-status-overview{display:flex;flex-direction:column;align-items:flex-start;gap:6px;margin:0!important;padding:0!important;line-height:1.3}.myupdate-status-note-text{display:block;width:100%;box-sizing:border-box;overflow-wrap:anywhere;margin:0;padding:5px 8px;border:1px solid var(--border-color-low,#e7ebf0);border-radius:7px;background:var(--background-color,#fafbfc);color:var(--gray-color-medium,#687385);font-size:.88em;line-height:1.45}.myupdate-upload-progress{display:block;max-width:100%;overflow-wrap:anywhere;color:var(--text-color-high,#344054);font-size:.88em;line-height:1.4}
 				.myupdate-inline-notice{display:inline-flex;flex:0 0 auto;align-items:center;margin:0 0 0 auto;padding:2px 8px;border-radius:6px;font-size:.88em;font-weight:650;line-height:1.45;white-space:nowrap;overflow-wrap:normal;word-break:keep-all}
 				.myupdate-inline-notice.notice-info{background:var(--info-bg,#eff6ff);color:var(--info-color,#1d4ed8);border:1px solid rgba(59,130,246,.22)}
 				.myupdate-inline-notice.notice-error{background:var(--error-bg,#fef2f2);color:var(--error-color,#b91c1c);border:1px solid rgba(220,38,38,.22)}
