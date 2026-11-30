@@ -39,7 +39,7 @@ write_status() {
 cancel_if_requested() {
 	[ ! -e "$R/cancel" ] || {
 		rm -f "$R/cancel" "$R/progress.json"
-		write_status cancelled '任务已被新的操作替换' false false false
+		if [ "$ACTION" = upgrade ]; then write_status cancelled '升级任务已取消，尚未开始刷写' false false false; else write_status cancelled '任务已取消' false false false; fi
 		exit 143
 	}
 }
@@ -222,16 +222,22 @@ if ! sysupgrade -T "$R/firmware.bin"; then
 	write_status error 'LEDE sysupgrade 镜像预检查失败，已取消刷写' true true true
 	exit 1
 fi
+cancel_if_requested
 # Partition layout matters for flashing, not for downloading to /tmp.
 # Re-read sysfs immediately before sysupgrade.
 /bin/sh /usr/libexec/myupdate/check-partition-layout.sh "$KERNEL_PARTSIZE" "$ROOTFS_PARTSIZE" || {
 	write_status error '刷写前再次检查发现分区容量不足，已取消升级' true true true
 	exit 1
 }
+cancel_if_requested
 if ! /bin/sh /usr/libexec/myupdate/prepare-sysupgrade-backup.sh; then
 	write_status error '自定义文件保留路径准备失败，已取消刷写' true true true
 	exit 1
 fi
+cancel_if_requested
 write_status upgrading '预检查通过，正在执行保留系统配置及自定义文件的升级；设备将自动重启' true true true
+# Recheck after publishing the no-cancel commit point: a stop request that
+# raced with the final preflight check must still prevent sysupgrade.
+cancel_if_requested
 sync
 exec sysupgrade -v "$R/firmware.bin"
