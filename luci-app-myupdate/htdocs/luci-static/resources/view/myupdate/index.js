@@ -49,7 +49,7 @@ function showStatus(node, s, progressFill, progressLabel, progressPanel, actionP
 	if (downloading) {
 		var percent = Math.max(0, Math.min(99, Number(s.download_percent || 0)));
 		progressFill.style.width = percent + '%';
-		progressLabel.textContent = percent + '%　' + formatBytes(s.downloaded_bytes) + ' / ' + formatBytes(s.total_bytes);
+		progressLabel.textContent = percent + '%　' + (s.download_estimated ? '约 ' : '') + formatBytes(s.downloaded_bytes) + ' / ' + formatBytes(s.total_bytes);
 	}
 }
 
@@ -84,7 +84,13 @@ function reportTaskStart(promise, fallback, notify) {
 
 return view.extend({
 	load: function() {
-		return Promise.all([ callConfig(), callStatus() ]);
+		return Promise.all([
+			callConfig().catch(function(error) { return { config_error: error && error.message ? error.message : String(error || '配置读取失败') }; }),
+			callStatus().catch(function(error) {
+				return { state: 'error', busy: false, message: '首次读取 MyUpdate 后台状态失败：' +
+					(error && error.message ? error.message : String(error || 'rpcd 请求失败')) };
+			})
+		]);
 	},
 	render: function(data) {
 		var cfg = data[0] || {}, status = data[1] && typeof data[1].state == 'string' && data[1].state ? data[1] : { state: 'error', busy: false, message: '首次读取 MyUpdate 后台状态失败；正在等待下一次状态轮询' };
@@ -109,6 +115,7 @@ return view.extend({
 		var manualUploadTaskObserved = false;
 		var manualUploadWaitPolls = 0;
 		var statusRequestSerial = 0;
+		var expectedTaskId = status.task_id || '';
 		var actionPending = false;
 		var uploadInProgress = false;
 		var notify = createInlineNotifier(noticeNode);
@@ -450,6 +457,8 @@ return view.extend({
 			return Promise.resolve().then(request).then(function(promise) {
 				return reportTaskStart(Promise.resolve(promise), fallback, notify);
 			}).then(function(result) {
+				if (result && result.ok && result.queued && result.task_id)
+					expectedTaskId = result.task_id;
 				if (!result || !result.ok) {
 					actionPending = false;
 					return refreshStatus().then(function(st) {
@@ -574,6 +583,8 @@ return view.extend({
 				// state and replace it with the generic "status unavailable" message.
 				if (!st || typeof st != 'object' || typeof st.state != 'string' || !st.state)
 					return status;
+				if (expectedTaskId && st.task_id != expectedTaskId)
+					return status;
 				// Ignore an older in-flight poll if a newer status request has already
 				// completed; otherwise a stale idle response can overwrite upload progress.
 				if (requestId == statusRequestSerial) {
@@ -582,7 +593,7 @@ return view.extend({
 					    ((actionPending || uploadInProgress) && status.busy === true)) && st.state == 'idle')
 						return status;
 					status = st;
-					if (manualUploadPending && st.action == 'upload')
+					if (manualUploadPending && expectedTaskId && st.task_id == expectedTaskId && st.action == 'upload')
 						manualUploadTaskObserved = true;
 					showStatus(statusText, status, progressFill, progressLabel, progressPanel,
 						statusPanel, actionPending || uploadInProgress);
@@ -612,8 +623,8 @@ return view.extend({
 				    st.action != 'upload' && st.state != 'cancelled') {
 					manualUploadWaitPolls++;
 				}
-				if (manualUploadPending && !st.busy &&
-				    (st.action == 'upload' || st.state == 'cancelled') &&
+				if (manualUploadPending && expectedTaskId && st.task_id == expectedTaskId && !st.busy &&
+				    st.action == 'upload' &&
 				    [ 'downloaded', 'error', 'current', 'cancelled' ].indexOf(st.state) >= 0) {
 					manualUploadPending = false;
 					manualUploadTaskObserved = false;
