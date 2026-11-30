@@ -87,7 +87,7 @@ return view.extend({
 		return Promise.all([ callConfig(), callStatus() ]);
 	},
 	render: function(data) {
-		var cfg = data[0] || {}, status = data[1] || {};
+		var cfg = data[0] || {}, status = data[1] && typeof data[1].state == 'string' && data[1].state ? data[1] : { state: 'error', busy: false, message: '首次读取 MyUpdate 后台状态失败；正在等待下一次状态轮询' };
 		var m = new form.Map('myupdate');
 		var s = m.section(form.NamedSection, 'main', 'myupdate');
 		s.addremove = false;
