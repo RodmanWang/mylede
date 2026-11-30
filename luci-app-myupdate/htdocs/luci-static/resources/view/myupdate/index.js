@@ -107,6 +107,7 @@ return view.extend({
 		var uploadProgressText = document.createTextNode('');
 		var manualUploadPending = false;
 		var manualUploadTaskObserved = false;
+		var manualUploadWaitPolls = 0;
 		var statusRequestSerial = 0;
 		var actionPending = false;
 		var uploadInProgress = false;
@@ -486,6 +487,7 @@ return view.extend({
 						}).then(function(reply) {
 							manualUploadPending = true;
 							manualUploadTaskObserved = false;
+							manualUploadWaitPolls = 0;
 							uploadProgressText.data = _('固件已上传，验证任务正在提交…');
 							notify(_('固件上传完成，正在依据签名 Manifest 验证…'), 'info');
 							return reportTaskStart(callUpload(), _('手动固件验证任务启动失败'), notify).then(function(result) {
@@ -493,9 +495,6 @@ return view.extend({
 									manualUploadPending = false;
 									manualUploadTaskObserved = false;
 									uploadProgressText.data = '';
-								}
-								else {
-									manualUploadTaskObserved = true;
 								}
 								return refreshStatus().then(function(st) {
 									uploadInProgress = false;
@@ -540,6 +539,8 @@ return view.extend({
 				// completed; otherwise a stale idle response can overwrite upload progress.
 				if (requestId == statusRequestSerial) {
 					status = st;
+					if (manualUploadPending && st.action == 'upload')
+						manualUploadTaskObserved = true;
 					showStatus(statusText, status, progressFill, progressLabel, progressPanel,
 						statusPanel, actionPending || uploadInProgress);
 				}
@@ -551,23 +552,28 @@ return view.extend({
 
 		poll.add(function() {
 			return refreshStatus().then(function(st) {
-				if (manualUploadPending && manualUploadTaskObserved && !st.busy &&
+				if (manualUploadPending && !manualUploadTaskObserved &&
+				    st.state == 'idle' && !st.busy) {
+					manualUploadWaitPolls++;
+				}
+				if (manualUploadPending && !st.busy &&
+				    (st.action == 'upload' || st.state == 'cancelled') &&
 				    [ 'downloaded', 'error', 'current', 'cancelled' ].indexOf(st.state) >= 0) {
 					manualUploadPending = false;
 					manualUploadTaskObserved = false;
 					uploadProgressText.data = '';
 				}
-				else if (manualUploadPending && manualUploadTaskObserved && !st.busy &&
-					 st.state == 'idle') {
-					// Once upload has been accepted, an idle response means the backend
-					// lost the task result. Surface that instead of leaving a permanent
-					// "verification is being submitted" message on an idle page.
+				else if (manualUploadPending && !st.busy &&
+					 ((manualUploadTaskObserved && st.state == 'idle') || manualUploadWaitPolls >= 5)) {
+					// Do not leave the submission notice indefinitely if the scheduler
+					// never exposes the upload task or its final status disappears.
 					manualUploadPending = false;
 					manualUploadTaskObserved = false;
+					manualUploadWaitPolls = 0;
 					uploadProgressText.data = '';
 					status = Object.assign({}, st, {
 						state: 'error',
-						message: '手动上传验证任务状态丢失；请查看设备日志确认后台任务结果'
+						message: '手动上传验证任务状态丢失或未启动；请查看设备日志确认后台任务结果'
 					});
 					showStatus(statusText, status, progressFill, progressLabel, progressPanel,
 						statusPanel, actionPending || uploadInProgress);
