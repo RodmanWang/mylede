@@ -1441,6 +1441,13 @@ jobs:
           path: release-input
 
 
+      - name: 下载预检阶段锁定的 Minisign 源码归档
+        uses: actions/download-artifact@v7
+        with:
+          name: 源码版本锁定清单
+          path: ${{ runner.temp }}/minisign-source-lock
+
+
       - name: 生成发布清单与 SHA256 校验值
         id: release_meta
         shell: bash
@@ -1589,7 +1596,7 @@ jobs:
           MINISIGN_VERSION="${MINISIGN_LOCK[1]}"
           MINISIGN_SHA256="${MINISIGN_LOCK[2]}"
           ARCHIVE="$RUNNER_TEMP/minisign-${MINISIGN_VERSION}.tar.gz"
-          SOURCE_ARCHIVE="/home/ubuntu/dl/minisign-${MINISIGN_VERSION}.tar.gz"
+          SOURCE_ARCHIVE="$RUNNER_TEMP/minisign-source-lock/minisign-${MINISIGN_VERSION}.tar.gz"
           SOURCE_DIR="$RUNNER_TEMP/minisign-source"
           BUILD_DIR="$RUNNER_TEMP/minisign-build"
           INSTALL_DIR="$RUNNER_TEMP/minisign-install"
