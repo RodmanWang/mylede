@@ -99,6 +99,7 @@ required_package_patterns=(
     'minisign_*.ipk'
     'libstdcpp*.ipk'
     'libopenssl*.ipk'
+    'zlib_*.ipk'
     'libsodium_*.ipk'
     'coreutils_*.ipk'
     'coreutils-sha256sum_*.ipk'
