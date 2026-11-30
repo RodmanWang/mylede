@@ -58,6 +58,23 @@ function read_status() {
 		status.busy = true;
 	}
 	if (fs.access(LOCK) === true) {
+		// The lock and task-action are published before task.sh writes its first
+		// status.json update. If status.json is absent, unreadable, or still has
+		// the previous idle state during that startup window, never report the
+		// active task as "尚未检测更新".
+		let locked_action = trim(fs.readfile(RUNTIME + '/task-action') || '');
+		if (status.state == 'idle' && locked_action != '') {
+			let labels = {
+				check: '正在检查更新',
+				download: '正在下载并验证固件',
+				upload: '正在验证手动上传的固件',
+				upgrade: '正在执行固件升级'
+			};
+			status.state = 'running';
+			status.action = locked_action;
+			status.message = labels[locked_action] || '后台任务正在启动';
+			status.busy = true;
+		}
 		if (!scheduler_alive && action != 'upgrade' && status.state != 'upgrading') {
 			fs.writefile(RUNTIME + '/cancel', 'scheduler stopped\\n');
 			fs.unlink(RUNTIME + '/progress.json');
