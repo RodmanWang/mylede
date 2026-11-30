@@ -90,7 +90,7 @@ class TaskSubmissionContractTests(unittest.TestCase):
     def test_queued_upgrade_can_be_cancelled_until_sysupgrade_commit_point(self):
         rpc = RPC.read_text(encoding="utf-8")
         task = (ROOT / "luci-app-myupdate/root/usr/libexec/myupdate/task.sh").read_text(encoding="utf-8")
-        self.assertIn("if (status.state == 'upgrading')", rpc)
+        self.assertIn("status.state == 'upgrading' || active_action == 'upgrade' && process_is_sysupgrade(active_pid)", rpc)
         stop = rpc[rpc.index("function stop_task()"):rpc.index("function start_task(action)")]
         self.assertNotIn("active_action == 'upgrade'", stop)
         self.assertIn("if [ \"$ACTION\" = upgrade ]; then write_status cancelled '升级任务已取消，尚未开始刷写'", task)
@@ -117,7 +117,7 @@ class TaskSubmissionContractTests(unittest.TestCase):
 
     def test_upload_mutex_is_acquired_before_the_first_async_status_read(self):
         source = VIEW.read_text(encoding="utf-8")
-        start = source.index("myupdate-manual-upload-button', click:")
+        start = source.index("myupdate-manual-upload-button")
         end = source.index("myupdate-upgrade-button', click:", start)
         body = source[start:end]
         self.assertLess(body.index("uploadInProgress = true"), body.index("return refreshStatus()"))
