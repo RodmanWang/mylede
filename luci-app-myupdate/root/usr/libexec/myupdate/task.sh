@@ -3,7 +3,10 @@ set -eu
 umask 077
 ACTION="${1:-}"
 case "$ACTION" in check|download|upload|upgrade) ;; *) exit 2;; esac
-R=/tmp/myupdate
+R="${MYUPDATE_RUNTIME_DIR:-/tmp/myupdate}"
+LIBEXEC="${MYUPDATE_LIBEXEC_DIR:-/usr/libexec/myupdate}"
+ETC_DIR="${MYUPDATE_ETC_DIR:-/etc/myupdate}"
+OPENWRT_RELEASE_FILE="${MYUPDATE_OPENWRT_RELEASE_FILE:-/etc/openwrt_release}"
 mkdir -p "$R"; chmod 700 "$R"
 LOCK="$R/task.lock"
 LOCK_HELD="${MYUPDATE_LOCK_HELD:-0}"
@@ -20,21 +23,35 @@ fi
 IFS=' ' read -r TASK_PID _ < /proc/self/stat
 printf '%s\n' "$TASK_PID" > "$R/task.pid"
 chmod 600 "$R/task.pid"
+TASK_ID="${MYUPDATE_TASK_ID:-$(cat "$R/task-id" 2>/dev/null || true)}"
+[ -n "$TASK_ID" ] || TASK_ID="local-$TASK_PID-$(date +%s)"
+printf '%s\n' "$TASK_ID" > "$R/task-id"
+chmod 600 "$R/task-id"
 rm -f "$R/progress.json"
-trap 'rm -f "$R/task.pid" "$R/task-owner" "$R/task-action"; rmdir "$LOCK" 2>/dev/null || true' EXIT
+CHILD_PIDS=""
+cleanup_task() {
+	for child in $CHILD_PIDS; do kill "$child" 2>/dev/null || true; done
+	for child in $CHILD_PIDS; do wait "$child" 2>/dev/null || true; done
+	rm -f "$R/task.pid" "$R/task-owner" "$R/task-action" "$R/task-id"
+	rmdir "$LOCK" 2>/dev/null || true
+}
+trap cleanup_task EXIT
 trap 'exit 143' HUP INT TERM
 STATUS="$R/status.json"
-. /etc/openwrt_release
+. "$OPENWRT_RELEASE_FILE"
 CFG() { uci -q get "myupdate.main.$1" 2>/dev/null || printf '%s' "$2"; }
-json_escape() { printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'; }
+json_escape() {
+	printf '%s' "$1" | tr '\r\n\t' '   ' | tr -d '\001-\010\013\014\016-\037' | sed 's/\\/\\\\/g; s/"/\\"/g'
+}
 write_status() {
 	STATE="$1"; MSG="$2"; UPDATE="${3:-false}"; READY="${4:-false}"; VERIFIED="${5:-false}"; CURRENT="${6:-${CURRENT_VERSION:-}}"; LATEST="${7:-${LATEST:-}}"
 	TMP="$R/status.tmp"
-	printf '{"state":"%s","action":"%s","message":"%s","current_version":"%s","latest_version":"%s","update_available":%s,"image_ready":%s,"image_verified":%s,"busy":%s,"updated_at":"%s"}\n' \
-		"$(json_escape "$STATE")" "$(json_escape "$ACTION")" "$(json_escape "$MSG")" "$(json_escape "$CURRENT")" "$(json_escape "$LATEST")" \
-		"$UPDATE" "$READY" "$VERIFIED" "$(case "$STATE" in running|downloading|verifying|upgrading) echo true;; *) echo false;; esac)" \
-		"$(date -Iseconds 2>/dev/null || date)" > "$TMP"
-	chmod 600 "$TMP"; mv "$TMP" "$STATUS"
+	printf '{"state":"%s","action":"%s","task_id":"%s","message":"%s","current_version":"%s","latest_version":"%s","update_available":%s,"image_ready":%s,"image_verified":%s,"busy":%s,"updated_at":"%s"}\n' \
+		"$(json_escape "$STATE")" "$(json_escape "$ACTION")" "$(json_escape "$TASK_ID")" "$(json_escape "$MSG")" "$(json_escape "$CURRENT")" "$(json_escape "$LATEST")" \
+		"$UPDATE" "$READY" "$VERIFIED" "$(case "$STATE" in running|downloading|verifying|upgrading|cancelling) echo true;; *) echo false;; esac)" \
+		"$(date -Iseconds 2>/dev/null || date)" > "$TMP" || return 1
+	chmod 600 "$TMP" || return 1
+	mv -f "$TMP" "$STATUS" || { rm -f "$TMP"; return 1; }
 }
 cancel_if_requested() {
 	[ ! -e "$R/cancel" ] || {
@@ -64,18 +81,18 @@ else
 	OWNER="$(CFG repo_owner '')"
 	REPO="$(CFG repo_name '')"
 fi
-CURRENT_VERSION="$(cat /etc/myupdate/build-version 2>/dev/null || true)"
+CURRENT_VERSION="$(cat "$ETC_DIR"/build-version 2>/dev/null || true)"
 [ -n "$CURRENT_VERSION" ] || CURRENT_VERSION="${DISTRIB_RELEASE:-unknown}"
 [ -n "$OWNER" ] && [ -n "$REPO" ] || {
 	write_status error '未配置有效的 GitHub 仓库地址。请填写 https://github.com/OWNER/REPO 后再检查。' false false false
 	exit 1
 }
 if [ "$VIS" = private ]; then
-	[ -s /etc/myupdate/token ] || {
+	[ -s "$ETC_DIR"/token ] || {
 		write_status error '当前选择的是私有仓库，但尚未配置 GitHub Token。请填写 Token 并保存后再检查。' false false false
 		exit 1
 	}
-	TOKEN_VALUE="$(cat /etc/myupdate/token)"
+	TOKEN_VALUE="$(cat "$ETC_DIR"/token)"
 	case "$TOKEN_VALUE" in
 		github_pat_?*|ghp_?*|gho_?*|ghu_?*|ghs_?*|ghr_?*) ;;
 		*) write_status error 'GitHub Token 格式无效。请检查 Token 类型和内容。' false false false; exit 1;;
@@ -96,7 +113,7 @@ printf '%s\n' "$MINISIGN_KEY" | grep -Eq '^RW[A-Za-z0-9+/]{54}$' || {
 }
 cancel_if_requested
 write_status running '正在查询 GitHub Release' false false false
-if ! /usr/libexec/myupdate/github-api.sh "$OWNER" "$REPO" "$VIS" "$CHANNEL"; then
+if ! "$LIBEXEC"/github-api.sh "$OWNER" "$REPO" "$VIS" "$CHANNEL"; then
 	cancel_if_requested
 	API_ERROR="$(cat "$R/api-error" 2>/dev/null || true)"
 	write_status error "${API_ERROR:-查询 GitHub Release 失败}" false false false
@@ -121,9 +138,9 @@ while IFS= read -r name && IFS= read -r id <&3; do
 done < "$NAMES_FILE" 3< "$IDS_FILE"
 [ -n "$MANIFEST_ID" ] && [ -n "$SIGNATURE_ID" ] || { write_status error 'Release 缺少 manifest.json 或 manifest.minisig' "$UPDATE" false false; exit 1; }
 write_status running 'Release 已获取，正在并行下载 Manifest 和签名' false false false
-/usr/libexec/myupdate/github-download-asset.sh "$OWNER" "$REPO" "$VIS" "$MANIFEST_ID" "$R/manifest.json" &
+"$LIBEXEC"/github-download-asset.sh "$OWNER" "$REPO" "$VIS" "$MANIFEST_ID" "$R/manifest.json" &
 MANIFEST_PID=$!
-/usr/libexec/myupdate/github-download-asset.sh "$OWNER" "$REPO" "$VIS" "$SIGNATURE_ID" "$R/manifest.minisig" &
+"$LIBEXEC"/github-download-asset.sh "$OWNER" "$REPO" "$VIS" "$SIGNATURE_ID" "$R/manifest.minisig" &
 SIGNATURE_PID=$!
 MANIFEST_OK=0; SIGNATURE_OK=0
 if wait "$MANIFEST_PID"; then MANIFEST_OK=1; fi
@@ -133,7 +150,7 @@ cancel_if_requested
 [ "$SIGNATURE_OK" -eq 1 ] || { write_status error 'Manifest 签名下载失败' "$UPDATE" false false; exit 1; }
 cancel_if_requested
 write_status running 'Manifest 与签名已下载，正在验证签名和设备兼容性' false false false
-/usr/libexec/myupdate/verify-manifest.sh "$R/manifest.json" "$R/manifest.minisig" "$TAG" "$CHANNEL" || { write_status error 'Manifest 验签或设备兼容性检查失败' "$UPDATE" false false; exit 1; }
+"$LIBEXEC"/verify-manifest.sh "$R/manifest.json" "$R/manifest.minisig" "$TAG" "$CHANNEL" || { write_status error 'Manifest 验签或设备兼容性检查失败' "$UPDATE" false false; exit 1; }
 cancel_if_requested
 VERSION="$(sed -n '1p' "$R/verified-manifest.txt")"
 ASSET="$(sed -n '3p' "$R/verified-manifest.txt")"
@@ -177,7 +194,7 @@ if [ "$ACTION" = upload ]; then
 		exit 1
 	}
 	write_status verifying '手动固件已上传，正在校验 SHA256 和设备镜像格式' true false false
-	/usr/libexec/myupdate/verify-image.sh "$LOCAL_IMAGE" "$HASH" "$SIZE" >/dev/null || {
+	"$LIBEXEC"/verify-image.sh "$LOCAL_IMAGE" "$HASH" "$SIZE" >/dev/null || {
 		rm -f "$LOCAL_IMAGE"
 		write_status error '手动上传固件 SHA256 或文件大小校验失败' true false false
 		exit 1
@@ -198,12 +215,12 @@ if [ "$ACTION" = download ]; then
 	NEED_KB=$(( (SIZE + 1023) / 1024 + 32768 ))
 	[ "$FREE_KB" -ge "$NEED_KB" ] || { write_status error ' /tmp 可用空间不足，无法安全下载和升级' true false false; exit 1; }
 	rm -f "$R/progress.json"
-	/usr/libexec/myupdate/github-download-asset.sh "$OWNER" "$REPO" "$VIS" "$ASSET_ID" "$R/firmware.bin" "$SIZE" || { cancel_if_requested; rm -f "$R/progress.json"; write_status error '固件下载失败' true false false; exit 1; }
+	"$LIBEXEC"/github-download-asset.sh "$OWNER" "$REPO" "$VIS" "$ASSET_ID" "$R/firmware.bin" "$SIZE" || { cancel_if_requested; rm -f "$R/progress.json"; write_status error '固件下载失败' true false false; exit 1; }
 	cancel_if_requested
 	rm -f "$R/progress.json"
 	cancel_if_requested
 	write_status verifying '下载完成，正在校验固件大小和 SHA256' true false false
-	/usr/libexec/myupdate/verify-image.sh "$R/firmware.bin" "$HASH" "$SIZE" >/dev/null || { rm -f "$R/firmware.bin"; write_status error '固件大小或 SHA256 校验失败' true false false; exit 1; }
+	"$LIBEXEC"/verify-image.sh "$R/firmware.bin" "$HASH" "$SIZE" >/dev/null || { rm -f "$R/firmware.bin"; write_status error '固件大小或 SHA256 校验失败' true false false; exit 1; }
 	printf '%s\n' "$ASSET" > "$R/image-name"; printf '%s\n' "$VERSION" > "$R/image-version"
 	chmod 600 "$R/image-name" "$R/image-version"
 fi
@@ -214,7 +231,7 @@ fi
 cancel_if_requested
 # Require the downloaded image to be re-verified immediately before handing it to sysupgrade.
 [ -s "$R/firmware.bin" ] && [ "$(cat "$R/image-version" 2>/dev/null || true)" = "$VERSION" ] || { write_status error '没有当前版本的已验证固件，请重新下载' true false false; exit 1; }
-/usr/libexec/myupdate/verify-image.sh "$R/firmware.bin" "$HASH" "$SIZE" >/dev/null || { write_status error '刷写前固件复验失败' true false false; exit 1; }
+"$LIBEXEC"/verify-image.sh "$R/firmware.bin" "$HASH" "$SIZE" >/dev/null || { write_status error '刷写前固件复验失败' true false false; exit 1; }
 command -v sysupgrade >/dev/null 2>&1 || { write_status error '系统没有 sysupgrade 命令' true true true; exit 1; }
 cancel_if_requested
 write_status running '正在执行 sysupgrade -T 镜像预检查' true true true
@@ -225,12 +242,12 @@ fi
 cancel_if_requested
 # Partition layout matters for flashing, not for downloading to /tmp.
 # Re-read sysfs immediately before sysupgrade.
-/bin/sh /usr/libexec/myupdate/check-partition-layout.sh "$KERNEL_PARTSIZE" "$ROOTFS_PARTSIZE" || {
+/bin/sh "$LIBEXEC"/check-partition-layout.sh "$KERNEL_PARTSIZE" "$ROOTFS_PARTSIZE" || {
 	write_status error '刷写前再次检查发现分区容量不足，已取消升级' true true true
 	exit 1
 }
 cancel_if_requested
-if ! /bin/sh /usr/libexec/myupdate/prepare-sysupgrade-backup.sh; then
+if ! /bin/sh "$LIBEXEC"/prepare-sysupgrade-backup.sh; then
 	write_status error '自定义文件保留路径准备失败，已取消刷写' true true true
 	exit 1
 fi
