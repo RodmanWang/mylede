@@ -24,11 +24,12 @@ function formatBytes(value) {
 }
 
 function showStatus(node, s, progressFill, progressLabel, progressPanel, actionPanel, pending) {
-	var state = s.state || 'idle';
+	var state = s.state || 'unknown';
 	var current = s.current_version ? '当前版本：' + s.current_version : '';
 	var latest = s.latest_version ? '最新版本：' + s.latest_version : '';
 	var details = [ current, latest ].filter(Boolean).join('　');
-	node.textContent = (s.message || '尚未检测更新') + (details ? '　｜　' + details : '');
+	var fallbackMessage = state == 'idle' ? '尚未检查更新' : '状态信息暂不可用，请刷新状态或检查后台服务';
+	node.textContent = (s.message || fallbackMessage) + (details ? '　｜　' + details : '');
 	node.className = 'myupdate-status-message state-' + state;
 	var busy = pending || s.busy === true || state == 'queued' ||
 		[ 'running', 'downloading', 'verifying', 'upgrading' ].indexOf(state) >= 0;
@@ -437,21 +438,36 @@ return view.extend({
 			return E('div', { 'class': 'myupdate-field-downgrade' }, [ originalDowngradeRender.apply(this, arguments) ]);
 		};
 
-		function submitTask(request, fallback) {
+		function submitTask(request, fallback, action) {
 			if (actionPending || uploadInProgress || status.busy === true)
 				return Promise.resolve({ ok: false, error: _('已有任务正在执行，请等待完成或先停止任务。') });
 			actionPending = true;
+			status = Object.assign({}, status, {
+				state: 'queued', action: action, busy: true,
+				message: '已提交' + ({ check: '检查更新', download: '下载验证', upgrade: '执行升级' }[action] || '任务') + '请求，等待后台服务接管'
+			});
 			showStatus(statusText, status, progressFill, progressLabel, progressPanel, statusPanel, true);
-			return reportTaskStart(request(), fallback, notify).then(function(result) {
-				actionPending = false;
+			return Promise.resolve().then(request).then(function(promise) {
+				return reportTaskStart(Promise.resolve(promise), fallback, notify);
+			}).then(function(result) {
 				return refreshStatus().then(function(st) {
-					showStatus(statusText, st, progressFill, progressLabel, progressPanel, statusPanel, false);
+					if (result && result.ok && result.queued &&
+					    (!st || st.state == 'idle' || st.action != action)) {
+						status = Object.assign({}, status, {
+							state: 'queued', action: action, busy: true,
+							message: result.message || '任务请求已排队，等待后台服务接管'
+						});
+					}
+					actionPending = false;
+					showStatus(statusText, status, progressFill, progressLabel, progressPanel, statusPanel, false);
 					return result;
 				});
 			}).catch(function(error) {
 				actionPending = false;
-				showStatus(statusText, status, progressFill, progressLabel, progressPanel, statusPanel, false);
-				throw error;
+				return refreshStatus().then(function(st) {
+					showStatus(statusText, st, progressFill, progressLabel, progressPanel, statusPanel, false);
+					throw error;
+				});
 			});
 		}
 		var statusPanel = E('section', { 'class': 'myupdate-status-panel' }, [
@@ -465,17 +481,21 @@ return view.extend({
 			E('div', { 'class': 'myupdate-actions' }, [
 				E('div', { 'class': 'myupdate-actions-primary' }, [
 					E('button', { 'class': 'btn cbi-button cbi-button-action myupdate-action-button myupdate-action-check', click: function() {
-						return submitTask(callCheck, _('检查任务启动失败'));
+						return submitTask(callCheck, _('检查任务启动失败'), 'check');
 					} }, _('检查更新')),
 					E('button', { 'class': 'btn cbi-button cbi-button-positive myupdate-action-button myupdate-action-download', click: function() {
-						return submitTask(callDownload, _('下载并验证任务启动失败'));
+						return submitTask(callDownload, _('下载并验证任务启动失败'), 'download');
 					} }, _('下载验证')),
 					E('button', { 'class': 'btn cbi-button cbi-button-action myupdate-manual-upload-button myupdate-action-button myupdate-action-upload', click: function() {
 						if (actionPending || uploadInProgress || status.busy === true)
 							return;
 					uploadInProgress = true;
-						showStatus(statusText, status, progressFill, progressLabel, progressPanel, statusPanel, true);
-						uploadProgressText.data = _('准备上传固件…');
+
+					status = Object.assign({}, status, { state: 'running', action: 'upload', busy: true, message: '正在上传固件到设备' });
+
+					showStatus(statusText, status, progressFill, progressLabel, progressPanel, statusPanel, true);
+
+					uploadProgressText.data = _('准备上传固件…');
 						manualUploadPending = false;
 						return refreshStatus().then(function(st) {
 							status = st || {};
@@ -487,8 +507,9 @@ return view.extend({
 							manualUploadPending = true;
 							manualUploadTaskObserved = false;
 							manualUploadWaitPolls = 0;
-							uploadProgressText.data = _('固件已上传，验证任务正在提交…');
-							notify(_('固件上传完成，正在依据签名 Manifest 验证…'), 'info');
+							uploadProgressText.data = '';
+							status = Object.assign({}, status, { state: 'queued', action: 'upload', busy: true, message: '固件上传完成，验证请求已提交，等待后台服务接管' });
+							showStatus(statusText, status, progressFill, progressLabel, progressPanel, statusPanel, true);
 							return reportTaskStart(callUpload(), _('手动固件验证任务启动失败'), notify).then(function(result) {
 								if (!result || !result.ok) {
 									manualUploadPending = false;
@@ -497,6 +518,8 @@ return view.extend({
 								}
 								return refreshStatus().then(function(st) {
 									uploadInProgress = false;
+									if (result && result.ok && result.queued && (!st || st.state == 'idle' || st.action != 'upload'))
+										status = Object.assign({}, status, { state: 'queued', action: 'upload', busy: true, message: result.message || '手动固件验证任务已排队，等待后台服务接管' });
 									showStatus(statusText, status, progressFill, progressLabel, progressPanel, statusPanel, actionPending);
 								});
 							});
@@ -514,7 +537,7 @@ return view.extend({
 					} }, _('手动上传')),
 					E('button', { 'class': 'btn cbi-button cbi-button-negative myupdate-upgrade-button myupdate-action-button myupdate-action-upgrade', click: function() {
 						if (!confirm(_('确定升级吗？设备将执行保留系统配置的升级并自动重启。建议提前备份重要配置，并确保有本地或带外访问方式。'))) return;
-						return submitTask(callUpgrade, _('升级任务启动失败，请先下载并验证固件'));
+						return submitTask(callUpgrade, _('升级任务启动失败，请先下载并验证固件'), 'upgrade');
 					} }, _('执行升级')),
 					E('button', { 'class': 'btn cbi-button myupdate-stop-button myupdate-action-button myupdate-action-stop', click: function() {
 						return callStop().then(function(result) {
@@ -538,6 +561,8 @@ return view.extend({
 				// Ignore an older in-flight poll if a newer status request has already
 				// completed; otherwise a stale idle response can overwrite upload progress.
 				if (requestId == statusRequestSerial) {
+					if ((actionPending || uploadInProgress) && status.busy === true && st.state == 'idle')
+						return status;
 					status = st;
 					if (manualUploadPending && st.action == 'upload')
 						manualUploadTaskObserved = true;
