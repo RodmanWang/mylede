@@ -96,8 +96,8 @@ class DownloadProgressContractTests(unittest.TestCase):
         self.assertIn("--retry 2 --retry-delay 2 --retry-max-time 300", api)
         self.assertIn("--retry 3 --retry-delay 2 --retry-max-time 600", downloader)
         self.assertIn("--connect-timeout 10 --max-time 300", downloader)
-        self.assertIn("--retry 3 --retry-delay 2 --retry-max-time 600", downloader)
-        self.assertIn("--connect-timeout 10 --max-time 600", downloader)
+        self.assertIn("--max-tries=5 --retry-wait=2 --connect-timeout=10 --timeout=30", downloader)
+        self.assertIn("--split=8 --max-connection-per-server=8", downloader)
 
 
     def test_manual_actions_cannot_replace_active_or_queued_tasks(self):
