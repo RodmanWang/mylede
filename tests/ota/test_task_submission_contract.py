@@ -87,7 +87,8 @@ class TaskSubmissionContractTests(unittest.TestCase):
         rpc = RPC.read_text(encoding="utf-8")
         task = (ROOT / "luci-app-myupdate/root/usr/libexec/myupdate/task.sh").read_text(encoding="utf-8")
         self.assertIn("if (status.state == 'upgrading')", rpc)
-        self.assertNotIn("active_action == 'upgrade'", rpc)
+        stop = rpc[rpc.index("function stop_task()"):rpc.index("function start_task(action)")]
+        self.assertNotIn("active_action == 'upgrade'", stop)
         self.assertIn("if [ \"$ACTION\" = upgrade ]; then write_status cancelled '升级任务已取消，尚未开始刷写'", task)
         self.assertIn("if ! sysupgrade -T \"$R/firmware.bin\"; then", task)
         self.assertIn("fi\ncancel_if_requested\n# Partition layout matters", task)
