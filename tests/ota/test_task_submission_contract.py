@@ -40,6 +40,19 @@ class TaskSubmissionContractTests(unittest.TestCase):
         self.assertIn("E('div', { 'class': 'myupdate-upload-progress'", source)
         self.assertNotIn("E('p', { 'class': 'myupdate-status-note' }, [", source)
 
+    def test_upload_status_ignores_older_poll_responses(self):
+        source = VIEW.read_text(encoding="utf-8")
+        self.assertIn("var statusRequestSerial = 0", source)
+        self.assertIn("var requestId = ++statusRequestSerial", source)
+        self.assertIn("if (requestId == statusRequestSerial)", source)
+
+    def test_upload_submission_notice_has_terminal_and_lost_status_cleanup(self):
+        source = VIEW.read_text(encoding="utf-8")
+        self.assertIn("manualUploadTaskObserved", source)
+        self.assertIn("manualUploadWaitPolls >= 5", source)
+        self.assertIn("手动上传验证任务状态丢失或未启动", source)
+        self.assertIn("st.action == 'upload' || st.state == 'cancelled'", source)
+
 
 if __name__ == "__main__":
     unittest.main()
