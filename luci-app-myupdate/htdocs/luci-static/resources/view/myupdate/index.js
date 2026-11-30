@@ -569,7 +569,11 @@ return view.extend({
 		function refreshStatus() {
 			var requestId = ++statusRequestSerial;
 			return callStatus().then(function(st) {
-				st = st || {};
+				// A transient rpcd response may resolve to null, an empty object, or
+				// an object without a state. Never let that erase the last valid task
+				// state and replace it with the generic "status unavailable" message.
+				if (!st || typeof st != 'object' || typeof st.state != 'string' || !st.state)
+					return status;
 				// Ignore an older in-flight poll if a newer status request has already
 				// completed; otherwise a stale idle response can overwrite upload progress.
 				if (requestId == statusRequestSerial) {
@@ -580,6 +584,19 @@ return view.extend({
 					status = st;
 					if (manualUploadPending && st.action == 'upload')
 						manualUploadTaskObserved = true;
+					showStatus(statusText, status, progressFill, progressLabel, progressPanel,
+						statusPanel, actionPending || uploadInProgress);
+				}
+				return status;
+			}).catch(function(error) {
+				// Keep displaying the last known backend state on transient RPC errors.
+				// The next poll can recover without making an active task look idle/unknown.
+				if (requestId == statusRequestSerial && (!status || !status.state)) {
+					status = {
+						state: 'error', busy: false,
+						message: '无法读取 MyUpdate 后台状态：' +
+							(error && error.message ? error.message : String(error || 'rpcd 请求失败'))
+					};
 					showStatus(statusText, status, progressFill, progressLabel, progressPanel,
 						statusPanel, actionPending || uploadInProgress);
 				}
