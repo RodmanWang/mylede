@@ -130,6 +130,28 @@ class MinisignFallbackTests(unittest.TestCase):
         self.assertIn("release-input/manifest.json minisign/Makefile minisign/versions.mk", workflow)
         self.assertIn("git add build-config/last-successful-partition-layout.json .github/workflows/build.yml minisign/Makefile minisign/versions.mk", workflow)
 
+    def test_publish_job_downloads_and_revalidates_locked_minisign_archive(self):
+        workflow = (ROOT / ".github/workflows/build.yml").read_text(encoding="utf-8")
+        publish_job = workflow.split("  publish:", 1)[1]
+        self.assertIn(
+            "name: 下载预检阶段锁定的 Minisign 源码归档",
+            publish_job,
+        )
+        self.assertIn("name: 源码版本锁定清单", publish_job)
+        self.assertIn("path: ${{ runner.temp }}/minisign-source-lock", publish_job)
+        self.assertIn(
+            'SOURCE_ARCHIVE="$RUNNER_TEMP/minisign-source-lock/minisign-${MINISIGN_VERSION}.tar.gz"',
+            publish_job,
+        )
+        self.assertIn(
+            'printf \'%s  %s\\n\' "$MINISIGN_SHA256" "$ARCHIVE" | sha256sum --check -',
+            publish_job,
+        )
+        self.assertNotIn(
+            'SOURCE_ARCHIVE="/home/ubuntu/dl/minisign-',
+            publish_job,
+        )
+
     def test_release_notes_hide_internal_manifest_and_minisign_metadata(self):
         workflow = (ROOT / ".github/workflows/build.yml").read_text(encoding="utf-8")
         release_step = workflow.split("      - name: 发布固件版本", 1)[1].split(
