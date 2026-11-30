@@ -20,6 +20,12 @@ function idle_status(message) {
 function process_alive(pid) {
 	return type(pid) == 'string' && match(pid, /^[0-9]+$/) && fs.access('/proc/' + pid) === true;
 }
+function process_is_sysupgrade(pid) {
+	if (type(pid) != 'string' || !match(pid, /^[0-9]+$/) || fs.access('/proc/' + pid) !== true)
+		return false;
+	let command = fs.readfile('/proc/' + pid + '/cmdline') || '';
+	return index(command, 'sysupgrade') >= 0;
+}
 function clear_stale_runtime() {
 	fs.unlink(RUNTIME + '/task.pid');
 	fs.unlink(RUNTIME + '/task-owner');
@@ -334,7 +340,9 @@ function stop_task() {
 	let status = read_status();
 	// Once sysupgrade is executing, cancellation is unsafe. All earlier
 	// stages, including queued/preflight, remain cooperatively cancellable.
-	if (status.state == 'upgrading')
+	let active_action = trim(fs.readfile(RUNTIME + '/task-action') || status.action || '');
+	let active_pid = trim(fs.readfile(RUNTIME + '/task.pid') || '');
+	if (status.state == 'upgrading' || active_action == 'upgrade' && process_is_sysupgrade(active_pid))
 		return { ok: false, error: '升级已经进入 sysupgrade 刷写阶段，不支持停止；请勿断电或重启设备' };
 
 	let queued_id = trim(fs.readfile(REQUEST + '/id') || fs.readfile(RUNTIME + '/dispatch/id') || '');
