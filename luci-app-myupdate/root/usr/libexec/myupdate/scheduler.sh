@@ -22,6 +22,32 @@ task_is_task_shell() {
 	case "$PROCESS_CMD" in *task.sh*) return 0;; esac
 	return 1
 }
+
+write_task_error() {
+	ERROR_ACTION="$1"
+	ERROR_ID="$2"
+	ERROR_MESSAGE="$3"
+	ERROR_TMP="$R/status.tmp"
+	printf '{"state":"error","action":"%s","task_id":"%s","message":"%s","busy":false,"updated_at":"%s"}\n' \
+		"$ERROR_ACTION" "$ERROR_ID" "$ERROR_MESSAGE" "$(date -Iseconds 2>/dev/null || date)" > "$ERROR_TMP"
+	chmod 600 "$ERROR_TMP"
+	mv -f "$ERROR_TMP" "$R/status.json"
+}
+
+finish_task_if_incomplete() {
+	FINISH_ACTION="$1"
+	FINISH_ID="$2"
+	FINISH_STATE="$(jsonfilter -i "$R/status.json" -e '@.state' 2>/dev/null || true)"
+	case "$FINISH_STATE" in
+		running|queued|downloading|verifying|upgrading|cancelling|'')
+			if [ "$FINISH_STATE" = upgrading ]; then
+				write_task_error "$FINISH_ACTION" "$FINISH_ID" 'sysupgrade 进程已退出，未确认设备重启；请先核对当前固件版本，再决定是否重试'
+			else
+				write_task_error "$FINISH_ACTION" "$FINISH_ID" '后台任务进程已退出，但没有写入完成状态；请检查日志后重新发起任务'
+			fi
+			;;
+		esac
+}
 mkdir -p "$R" "$CONFIG_DIR"
 chmod 700 "$R" "$CONFIG_DIR"
 IFS=' ' read -r SCHEDULER_PID _ < /proc/self/stat
@@ -70,7 +96,7 @@ recover_stale_task() {
 	esac
 	# An upgrade process is never cancelled. Its PID remains the task PID
 	# after task.sh execs sysupgrade.
-	if [ "$ACTION" = upgrade ] && task_is_sysupgrade "$PID"; then
+	if [ "$ACTION" = upgrade ] && { [ "$STATE" = upgrading ] || task_is_sysupgrade "$PID"; }; then
 		return 0
 	fi
 	# The old scheduler disappeared. Ask any orphaned check/download process
@@ -90,10 +116,12 @@ recover_stale_task() {
 	fi
 	rm -rf "$R/task.lock" "$R/dispatch"
 	rm -f "$R/task.pid" "$R/task-owner" "$R/task-action" "$R/task-id" "$R/cancel" "$R/progress.json" "$R/progress.tmp"
-	# Keep status.json when recovering a stale lock. It may contain a successful
-	# terminal result (checked/current/downloaded) written just before the
-	# scheduler or task exited. If it still says busy, myupdate.uc converts that
-	# preserved last stage into an explicit error once the lock is gone.
+	# Preserve terminal states, but convert an interrupted in-flight stage into
+	# an explicit error before dropping the lock and task identity.
+	if [ -n "$ACTION" ]; then
+		STALE_ID="$(cat "$R/task-id" 2>/dev/null || jsonfilter -i "$R/status.json" -e '@.task_id' 2>/dev/null || true)"
+		finish_task_if_incomplete "$ACTION" "$STALE_ID"
+	fi
 	logger -t myupdate "清理已退出任务留下的锁和状态"
 }
 
@@ -146,7 +174,12 @@ process_manual_request() {
 	chmod 600 "$R/task-action" "$R/task-id"
 	rm -rf "$CLAIM_DIR"
 	logger -t myupdate "开始执行 LuCI 请求的任务：$REQUEST_ACTION"
-	MYUPDATE_TASK_ID="$REQUEST_ID" MYUPDATE_LOCK_HELD=1 "$TASK_SCRIPT" "$REQUEST_ACTION" || logger -t myupdate "LuCI 请求的任务执行失败：$REQUEST_ACTION"
+	TASK_RC=0
+	MYUPDATE_TASK_ID="$REQUEST_ID" MYUPDATE_LOCK_HELD=1 "$TASK_SCRIPT" "$REQUEST_ACTION" || TASK_RC="$?"
+	FINAL_ID="$REQUEST_ID"
+	[ -n "$FINAL_ID" ] || FINAL_ID="$(jsonfilter -i "$R/status.json" -e '@.task_id' 2>/dev/null || true)"
+	finish_task_if_incomplete "$REQUEST_ACTION" "$FINAL_ID"
+	[ "$TASK_RC" -eq 0 ] || logger -t myupdate "LuCI 请求的任务执行失败：$REQUEST_ACTION（退出码 $TASK_RC）"
 	rm -f "$R/task.pid" "$R/task-owner" "$R/task-action" "$R/task-id"
 	rmdir "$R/task.lock" 2>/dev/null || true
 }
@@ -161,8 +194,24 @@ wait_interval() {
 	done
 }
 
+run_task() {
+	RUN_ACTION="$1"
+	"$TASK_SCRIPT" "$RUN_ACTION" &
+	RUN_PID="$!"
+	RUN_RC=0
+	wait "$RUN_PID" || RUN_RC="$?"
+	RUN_OWNER="$(cat "$R/task-owner" 2>/dev/null || true)"
+	if [ -d "$R/task.lock" ] && [ "$RUN_OWNER" = "$RUN_PID" ]; then
+		RUN_ID="$(cat "$R/task-id" 2>/dev/null || jsonfilter -i "$R/status.json" -e '@.task_id' 2>/dev/null || true)"
+		finish_task_if_incomplete "$RUN_ACTION" "$RUN_ID"
+		rm -f "$R/task.pid" "$R/task-owner" "$R/task-action" "$R/task-id" "$R/cancel"
+		rmdir "$R/task.lock" 2>/dev/null || true
+	fi
+	return "$RUN_RC"
+}
+
 run_notify_check() {
-	"$TASK_SCRIPT" check >/dev/null 2>&1 || logger -t myupdate "定时更新检查失败"
+	run_task check >/dev/null 2>&1 || logger -t myupdate "定时更新检查失败"
 }
 
 run_auto_upgrade() {
@@ -184,7 +233,7 @@ run_auto_upgrade() {
 	mv "$LAST_RUN.tmp" "$LAST_RUN"
 
 	logger -t myupdate "开始每日自动升级流程（计划时间 $AUTO_TIME）"
-	if ! "$TASK_SCRIPT" check; then
+	if ! run_task check; then
 		logger -t myupdate "自动升级：更新检查失败，今日不再重试"
 		return 0
 	fi
@@ -195,12 +244,12 @@ run_auto_upgrade() {
 		return 0
 	}
 
-	if ! "$TASK_SCRIPT" download; then
+	if ! run_task download; then
 		logger -t myupdate "自动升级：下载或固件验证失败，已取消刷写"
 		return 0
 	fi
 
-	if ! "$TASK_SCRIPT" upgrade; then
+	if ! run_task upgrade; then
 		logger -t myupdate "自动升级：sysupgrade 预检查或刷写启动失败"
 		return 0
 	fi
