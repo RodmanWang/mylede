@@ -31,7 +31,7 @@ class TaskSubmissionContractTests(unittest.TestCase):
         source = VIEW.read_text(encoding="utf-8")
         self.assertIn("actionButtons[i].disabled = !!busy", source)
         self.assertIn("stopButton.disabled = !stoppable || state == 'upgrading'", source)
-        self.assertIn("function submitTask(request, fallback)", source)
+        self.assertIn("function submitTask(request, fallback, action)", source)
         self.assertIn("if (actionPending || uploadInProgress || status.busy === true)", source)
 
     def test_status_messages_are_separate_blocks(self):
@@ -60,6 +60,53 @@ class TaskSubmissionContractTests(unittest.TestCase):
         self.assertIn("manualUploadWaitPolls >= 5", source)
         self.assertIn("手动上传验证任务状态丢失或未启动", source)
         self.assertIn("st.action == 'upload' || st.state == 'cancelled'", source)
+
+
+    def test_status_fallback_never_misreports_a_missing_status_as_not_checked(self):
+        source = VIEW.read_text(encoding="utf-8")
+        self.assertIn("var state = s.state || 'unknown';", source)
+        self.assertIn("var fallbackMessage = state == 'idle' ? '尚未检查更新' : '状态信息暂不可用", source)
+        self.assertNotIn("尚未检测更新", source)
+
+    def test_manual_upload_does_not_leave_a_submission_message_in_the_progress_line(self):
+        source = VIEW.read_text(encoding="utf-8")
+        self.assertNotIn("固件已上传，验证任务正在提交", source)
+        self.assertIn("uploadProgressText.data = '';", source)
+        self.assertIn("state: 'uploading', action: 'upload', busy: false", source)
+        self.assertIn("message: '固件上传完成，正在提交验证请求'", source)
+        self.assertIn("state: 'submitting', action: 'upload', busy: false", source)
+
+    def test_each_task_button_submits_its_explicit_action_and_shows_queued_state(self):
+        source = VIEW.read_text(encoding="utf-8")
+        self.assertIn("submitTask(callCheck, _('检查任务启动失败'), 'check')", source)
+        self.assertIn("submitTask(callDownload, _('下载并验证任务启动失败'), 'download')", source)
+        self.assertIn("submitTask(callUpgrade, _('升级任务启动失败，请先下载并验证固件'), 'upgrade')", source)
+        self.assertIn("state: 'submitting', action: action, busy: false", source)
+        self.assertIn("state: 'queued', action: action, busy: true", source)
+        self.assertIn("result.queued && (!st || st.state == 'idle' || st.state == 'submitting' || st.action != action)", source)
+
+    def test_queued_upgrade_can_be_cancelled_until_sysupgrade_commit_point(self):
+        rpc = RPC.read_text(encoding="utf-8")
+        task = (ROOT / "luci-app-myupdate/root/usr/libexec/myupdate/task.sh").read_text(encoding="utf-8")
+        self.assertIn("if (status.state == 'upgrading')", rpc)
+        stop = rpc[rpc.index("function stop_task()"):rpc.index("function start_task(action)")]
+        self.assertNotIn("active_action == 'upgrade'", stop)
+        self.assertIn("if [ \"$ACTION\" = upgrade ]; then write_status cancelled '升级任务已取消，尚未开始刷写'", task)
+        self.assertIn("if ! sysupgrade -T \"$R/firmware.bin\"; then", task)
+        self.assertIn("fi\ncancel_if_requested\n# Partition layout matters", task)
+        self.assertIn("cancel_if_requested\nif ! /bin/sh /usr/libexec/myupdate/prepare-sysupgrade-backup.sh", task)
+        self.assertIn("fi\ncancel_if_requested\nwrite_status upgrading", task)
+        self.assertIn("write_status upgrading", task)
+        self.assertIn("cancel_if_requested\nsync\nexec sysupgrade -v", task)
+
+    def test_upgrade_action_remains_confirmed_and_backend_revalidates_before_flash(self):
+        view = VIEW.read_text(encoding="utf-8")
+        task = (ROOT / "luci-app-myupdate/root/usr/libexec/myupdate/task.sh").read_text(encoding="utf-8")
+        self.assertIn("if (!confirm(_('确定升级吗？", view)
+        self.assertIn("submitTask(callUpgrade", view)
+        self.assertIn('verify-image.sh \"$R/firmware.bin\" \"$HASH\" \"$SIZE\"', task)
+        self.assertIn('sysupgrade -T \"$R/firmware.bin\"', task)
+        self.assertIn('exec sysupgrade -v \"$R/firmware.bin\"', task)
 
 
 if __name__ == "__main__":

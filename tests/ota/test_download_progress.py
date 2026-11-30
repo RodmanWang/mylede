@@ -121,7 +121,7 @@ class DownloadProgressContractTests(unittest.TestCase):
         self.assertIn("st.action == 'upload' || st.state == 'cancelled'", view)
         self.assertIn("manualUploadWaitPolls >= 5", view)
         self.assertIn("printf '%s\\n' \"$ASSET\" > \"$R/image-name\"", task)
-        self.assertLess(view.index("手动上传"), view.index("执行升级"))
+        self.assertLess(view.index("myupdate-manual-upload-button"), view.index("myupdate-upgrade-button"))
         acl_data = json.loads(acl)
         self.assertEqual(acl_data["luci-app-myupdate"]["write"]["cgi-io"], ["upload"])
         self.assertEqual(acl_data["luci-app-myupdate"]["write"]["file"]["/tmp/myupdate/manual-firmware.bin"], ["write"])
@@ -177,9 +177,9 @@ class DownloadProgressContractTests(unittest.TestCase):
         source = VIEW.read_text(encoding="utf-8")
         self.assertIn("myupdate-inline-notice", source)
         self.assertIn("}, 3000);", source)
-        self.assertIn("submitTask(callCheck, _('检查任务启动失败'))", source)
-        self.assertIn("submitTask(callDownload, _('下载并验证任务启动失败'))", source)
-        self.assertIn("submitTask(callUpgrade, _('升级任务启动失败，请先下载并验证固件'))", source)
+        self.assertIn("submitTask(callCheck, _('检查任务启动失败'), 'check')", source)
+        self.assertIn("submitTask(callDownload, _('下载并验证任务启动失败'), 'download')", source)
+        self.assertIn("submitTask(callUpgrade, _('升级任务启动失败，请先下载并验证固件'), 'upgrade')", source)
         self.assertNotIn("ui.addNotification", source)
 
     def test_filesystem_browser_is_server_side_and_filters_symlinks_and_virtual_paths(self):
@@ -503,7 +503,9 @@ class TestStopTaskContract(unittest.TestCase):
     def test_stop_task_refuses_upgrade_and_sets_cooperative_cancel(self):
         rpc = RPC.read_text(encoding="utf-8")
         self.assertIn("function stop_task()", rpc)
-        self.assertIn("active_action == 'upgrade' || status.state == 'upgrading'", rpc)
+        stop = rpc[rpc.index("function stop_task()"):rpc.index("function start_task(action)")]
+        self.assertIn("if (status.state == 'upgrading')", stop)
+        self.assertNotIn("active_action == 'upgrade'", stop)
         self.assertIn("RUNTIME + '/cancel'", rpc)
         self.assertIn("stop_task: { call: function() { return stop_task(); } }", rpc)
 
