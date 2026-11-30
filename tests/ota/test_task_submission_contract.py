@@ -40,6 +40,14 @@ class TaskSubmissionContractTests(unittest.TestCase):
         self.assertIn("E('div', { 'class': 'myupdate-upload-progress'", source)
         self.assertNotIn("E('p', { 'class': 'myupdate-status-note' }, [", source)
 
+    def test_rpc_does_not_report_idle_while_locked_task_is_starting(self):
+        source = RPC.read_text(encoding="utf-8")
+        self.assertIn("let locked_action = trim(fs.readfile(RUNTIME + '/task-action') || '')", source)
+        self.assertIn("if (status.state == 'idle' && locked_action != '')", source)
+        self.assertIn("status.busy = true", source)
+        self.assertIn("正在下载并验证固件", source)
+        self.assertIn("正在验证手动上传的固件", source)
+
     def test_upload_status_ignores_older_poll_responses(self):
         source = VIEW.read_text(encoding="utf-8")
         self.assertIn("var statusRequestSerial = 0", source)
