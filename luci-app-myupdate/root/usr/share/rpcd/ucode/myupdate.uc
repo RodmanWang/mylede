@@ -318,9 +318,6 @@ function remove_queued_request() {
 }
 function stop_task() {
 	let status = read_status();
-	let active_action = trim(fs.readfile(RUNTIME + '/task-action') ||
-		fs.readfile(RUNTIME + '/dispatch/action') ||
-		fs.readfile(REQUEST + '/action') || status.action || '');
 	// An upgrade request is cancellable while queued or in preflight. Refuse
 	// cancellation only after task.sh has published the sysupgrade commit point.
 	if (status.state == 'upgrading')
