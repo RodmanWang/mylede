@@ -73,13 +73,15 @@ class TaskSubmissionContractTests(unittest.TestCase):
         self.assertNotIn("固件已上传，验证任务正在提交", source)
         self.assertIn("uploadProgressText.data = '';", source)
         self.assertIn("state: 'uploading', action: 'upload', busy: false", source)
-        self.assertIn("message: '固件上传完成，验证请求已提交，等待后台服务接管'", source)
+        self.assertIn("message: '固件上传完成，正在提交验证请求'", source)
+        self.assertIn("state: 'submitting', action: 'upload', busy: false", source)
 
     def test_each_task_button_submits_its_explicit_action_and_shows_queued_state(self):
         source = VIEW.read_text(encoding="utf-8")
         self.assertIn("submitTask(callCheck, _('检查任务启动失败'), 'check')", source)
         self.assertIn("submitTask(callDownload, _('下载并验证任务启动失败'), 'download')", source)
         self.assertIn("submitTask(callUpgrade, _('升级任务启动失败，请先下载并验证固件'), 'upgrade')", source)
+        self.assertIn("state: 'submitting', action: action, busy: false", source)
         self.assertIn("state: 'queued', action: action, busy: true", source)
         self.assertIn("result.queued && (!st || st.state == 'idle' || st.action != action)", source)
 
