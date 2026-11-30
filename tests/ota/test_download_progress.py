@@ -35,24 +35,34 @@ class DownloadProgressContractTests(unittest.TestCase):
         self.assertIn("最后阶段：", stale)
         self.assertNotIn("return idle_status(", stale)
 
-    def test_download_uses_system_curl_without_external_downloader_dependency(self):
+    def test_download_uses_aria2_with_eight_parallel_connections(self):
         source = DOWNLOADER.read_text(encoding="utf-8")
-        self.assertIn("curl --fail -sS --location", source)
-        self.assertIn("--retry 3 --retry-delay 2 --retry-max-time 600", source)
-        self.assertIn("--proto-redir '=https'", source)
+        self.assertIn("aria2c", source)
+        self.assertIn("--split=8", source)
+        self.assertIn("--max-connection-per-server=8", source)
+        self.assertIn("--min-split-size=1M", source)
+        self.assertIn("--max-tries=5 --retry-wait=2", source)
+        self.assertIn("--check-certificate=true", source)
         self.assertIn("ACTUAL_SIZE", source)
         self.assertIn("/tmp/myupdate/cancel", source)
-        self.assertNotIn("aria2", source)
-        self.assertNotIn("--split=", source)
-        self.assertNotIn("--range", source)
+        self.assertNotIn("curl --fail -sS --location", source)
+        # printf must emit a real newline, not the two literal characters \\ and n.
+        self.assertIn('printf \'{"percent":%s,"downloaded_bytes":%s,"total_bytes":%s,"phase":"%s"}\\n\'', source)
+        self.assertIn('printf \'{"percent":100,"downloaded_bytes":%s,"total_bytes":%s}\\n\'', source)
 
-    def test_package_uses_curl_without_aria2_runtime_dependency(self):
+    def test_package_declares_aria2_runtime_dependency(self):
         makefile = (ROOT / "luci-app-myupdate/Makefile").read_text(encoding="utf-8")
         self.assertIn("+curl", makefile)
-        self.assertNotIn("+aria2", makefile)
+        self.assertIn("+aria2", makefile)
         build = (ROOT / "scripts/build-myupdate-package.sh").read_text(encoding="utf-8")
-        self.assertNotIn("'aria2_*.ipk'", build)
-        self.assertNotIn("'aria2-openssl_*.ipk'", build)
+        self.assertIn("'aria2_*.ipk'", build)
+        self.assertIn("'aria2-openssl_*.ipk'", build)
+
+    def test_status_poll_does_not_overwrite_last_good_state_with_empty_rpc_result(self):
+        source = VIEW.read_text(encoding="utf-8")
+        self.assertIn("typeof st.state != 'string' || !st.state", source)
+        self.assertIn("return status;", source)
+        self.assertIn("Keep displaying the last known backend state", source)
 
     def test_rpc_exposes_progress_and_luci_renders_it(self):
         rpc = RPC.read_text(encoding="utf-8")
