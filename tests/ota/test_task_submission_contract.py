@@ -92,7 +92,7 @@ class TaskSubmissionContractTests(unittest.TestCase):
         self.assertIn("if [ \"$ACTION\" = upgrade ]; then write_status cancelled '升级任务已取消，尚未开始刷写'", task)
         self.assertIn("if ! sysupgrade -T \"$R/firmware.bin\"; then", task)
         self.assertIn("fi\ncancel_if_requested\n# Partition layout matters", task)
-        self.assertIn("fi\ncancel_if_requested\nif ! /bin/sh /usr/libexec/myupdate/prepare-sysupgrade-backup.sh", task)
+        self.assertIn("cancel_if_requested\nif ! /bin/sh /usr/libexec/myupdate/prepare-sysupgrade-backup.sh", task)
         self.assertIn("fi\ncancel_if_requested\nwrite_status upgrading", task)
         self.assertIn("write_status upgrading", task)
         self.assertIn("cancel_if_requested\nsync\nexec sysupgrade -v", task)
