@@ -503,12 +503,13 @@ return view.extend({
 							});
 						}).catch(function(error) {
 							manualUploadPending = false;
+							manualUploadTaskObserved = false;
+							manualUploadWaitPolls = 0;
 							uploadInProgress = false;
 							uploadProgressText.data = '';
 							notify(error && error.message ? error.message : String(error || _('固件上传失败')), 'error');
-							return callStatus().then(function(st) {
-								status = st || {};
-								showStatus(statusText, status, progressFill, progressLabel, progressPanel, statusPanel, actionPending);
+							return refreshStatus().then(function(st) {
+								showStatus(statusText, st, progressFill, progressLabel, progressPanel, statusPanel, actionPending);
 							});
 						});
 					} }, _('手动上传')),
@@ -561,6 +562,7 @@ return view.extend({
 				    [ 'downloaded', 'error', 'current', 'cancelled' ].indexOf(st.state) >= 0) {
 					manualUploadPending = false;
 					manualUploadTaskObserved = false;
+					manualUploadWaitPolls = 0;
 					uploadProgressText.data = '';
 				}
 				else if (manualUploadPending && !st.busy &&
