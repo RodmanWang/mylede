@@ -583,7 +583,7 @@ class TestStopTaskContract(unittest.TestCase):
         upgrade_button = view.index("myupdate-action-upgrade', click:")
         stop_button = view.index("myupdate-action-stop', click:")
         self.assertLess(upgrade_button, stop_button)
-        self.assertIn("method: 'stop_task'", view)
+        self.assertIn("callControl('stop_task')", view)
         self.assertIn(".myupdate-stop-button{background:", view)
 
 if __name__ == "__main__":
