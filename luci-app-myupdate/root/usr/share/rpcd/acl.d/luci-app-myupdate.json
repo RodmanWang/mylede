@@ -21,7 +21,25 @@
         "/tmp/myupdate/manual-upload-*.bin": [
           "write"
         ],
-        "/usr/libexec/myupdate/control.sh *": [
+        "/usr/libexec/myupdate/control.sh start_check": [
+          "exec"
+        ],
+        "/usr/libexec/myupdate/control.sh start_download": [
+          "exec"
+        ],
+        "/usr/libexec/myupdate/control.sh start_upload u*": [
+          "exec"
+        ],
+        "/usr/libexec/myupdate/control.sh start_upgrade": [
+          "exec"
+        ],
+        "/usr/libexec/myupdate/control.sh stop_task": [
+          "exec"
+        ],
+        "/usr/libexec/myupdate/control.sh discard_upload u*": [
+          "exec"
+        ],
+        "/usr/libexec/myupdate/control.sh set_token *": [
           "exec"
         ]
       },
