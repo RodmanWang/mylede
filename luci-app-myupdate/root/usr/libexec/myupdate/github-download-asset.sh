@@ -90,7 +90,11 @@ case "$CODE" in
 				DOWNLOADED=0
 				i=0
 				while [ "$i" -lt "$WORKERS" ]; do
-					PART_SIZE="$(wc -c < "$T/part-$i" 2>/dev/null | tr -d ' ' || echo 0)"
+					if [ -f "$T/part-$i" ]; then
+						PART_SIZE="$(wc -c < "$T/part-$i" | tr -d ' ')"
+					else
+						PART_SIZE=0
+					fi
 					case "$PART_SIZE" in ''|*[!0-9]*) PART_SIZE=0;; esac
 					DOWNLOADED=$((DOWNLOADED + PART_SIZE))
 					i=$((i + 1))
