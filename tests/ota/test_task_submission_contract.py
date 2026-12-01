@@ -101,9 +101,10 @@ class TaskSubmissionContractTests(unittest.TestCase):
         self.assertIn("if ! run_child sysupgrade -T \"$R/firmware.bin\"; then", task)
         self.assertIn("fi\ncancel_if_requested\n# Partition layout matters", task)
         self.assertIn("cancel_if_requested\nif ! run_child /bin/sh", task)
-        self.assertIn("fi\ncancel_if_requested\nwrite_status upgrading", task)
+        self.assertIn("cancel_if_requested\nwrite_status upgrading", task)
         self.assertIn("write_status upgrading", task)
-        self.assertIn("cancel_if_requested\nsync\nexec sysupgrade -v", task)
+        self.assertIn('while ! mkdir "$R/upgrade-gate"', task)
+        self.assertIn('exec sysupgrade -v "$R/firmware.bin"', task)
 
     def test_every_task_is_correlated_by_id_across_rpc_scheduler_and_status(self):
         rpc = RPC.read_text(encoding="utf-8")
