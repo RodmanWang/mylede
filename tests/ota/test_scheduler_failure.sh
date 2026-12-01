@@ -41,7 +41,7 @@ esac
 EOF
 cat > "$TMP/failing-task.sh" <<'EOF'
 #!/bin/sh
-printf '{"state":"running","action":"%s","task_id":"scheduled-test-001","message":"simulated task stage","busy":true}\n' "$1" > "$MYUPDATE_RUNTIME_DIR/status.json"
+printf '{"state":"running","action":"%s","task_id":"%s","message":"simulated task stage","busy":true}\n' "$1" "${MYUPDATE_TASK_ID:-scheduled-test-001}" > "$MYUPDATE_RUNTIME_DIR/status.json"
 exit 17
 EOF
 chmod 0755 "$TMP/bin/"* "$TMP/failing-task.sh"
@@ -67,7 +67,7 @@ done
 	echo "unexpected scheduled task exit left a non-terminal status: $STATE" >&2
 	exit 1
 }
-grep -q 'scheduled-test-001' "$MYUPDATE_RUNTIME_DIR/status.json"
+grep -q '"task_id":"scheduled-' "$MYUPDATE_RUNTIME_DIR/status.json"
 grep -q '后台任务进程已退出' "$MYUPDATE_RUNTIME_DIR/status.json"
 
 echo "MyUpdate scheduled task failure is finalized as an explicit error."
