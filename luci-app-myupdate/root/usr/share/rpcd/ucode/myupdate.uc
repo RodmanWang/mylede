@@ -115,6 +115,7 @@ function read_status() {
 			fs.readfile(RUNTIME + '/dispatch/action') || fs.readfile(REQUEST + '/action') || '');
 		let locked_id = trim(fs.readfile(RUNTIME + '/task-id') ||
 			fs.readfile(RUNTIME + '/dispatch/id') || fs.readfile(REQUEST + '/id') || '');
+		action = locked_action || status.action || '';
 		let labels = {
 			check: '正在检查更新',
 			download: '正在下载并验证固件',
