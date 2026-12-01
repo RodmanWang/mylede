@@ -151,6 +151,7 @@ class TaskSubmissionContractTests(unittest.TestCase):
         self.assertIn("index(child_command, child_expected) >= 0", status)
         self.assertIn("if (child_alive)", status)
         self.assertIn("正在清理遗留辅助进程", status)
+        self.assertIn("[ 'checked', 'current', 'downloaded', 'error', 'cancelled' ]", status)
         stale_result = rpc.split("function stale_status_result(status)", 1)[1].split("\n}", 1)[0]
         self.assertIn("[ 'checked', 'current', 'downloaded', 'error', 'cancelled' ]", stale_result)
         self.assertIn("status.busy = false", stale_result)
@@ -187,6 +188,7 @@ class TaskSubmissionContractTests(unittest.TestCase):
         self.assertIn("fs.mkdir(upgrade_gate, 0o700)", stop)
         self.assertIn("process_alive(gate_pid)", stop)
         self.assertIn("fs.writefile(RUNTIME + '/cancel'", stop)
+        self.assertIn("当前任务已经结束，无需停止", stop)
         self.assertIn("queued_upload_id", stop)
         self.assertIn("queued_upload_id + '.bin'", stop)
         self.assertLess(gate, cancel)
