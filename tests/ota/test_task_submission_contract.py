@@ -333,6 +333,13 @@ class TaskSubmissionContractTests(unittest.TestCase):
         self.assertIn('ln "$R/firmware.bin" "$SYSUPGRADE_IMAGE"', task)
         self.assertIn("native_upgrade_alive", RPC.read_text(encoding="utf-8"))
 
+    def test_scheduler_keeps_upgrade_state_only_while_native_sysupgrade_is_alive(self):
+        scheduler = (ROOT / "luci-app-myupdate/root/usr/libexec/myupdate/scheduler.sh").read_text(encoding="utf-8")
+        finish = scheduler.split("finish_task_if_incomplete() {", 1)[1].split("\n}", 1)[0]
+        self.assertIn('cat "$R/sysupgrade.pid"', finish)
+        self.assertIn('task_is_sysupgrade "$SYSUPGRADE_PID"', finish)
+        self.assertIn('upgrade-started', finish)
+
     def test_upgrade_action_remains_confirmed_and_backend_revalidates_before_flash(self):
         view = VIEW.read_text(encoding="utf-8")
         task = (ROOT / "luci-app-myupdate/root/usr/libexec/myupdate/task.sh").read_text(encoding="utf-8")
