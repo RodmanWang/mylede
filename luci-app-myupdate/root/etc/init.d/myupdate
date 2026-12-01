@@ -42,14 +42,28 @@ stop_service() {
 			i=0
 			while kill -0 "$PID" 2>/dev/null && [ "$i" -lt 12 ]; do
 				sleep 1
+				CURRENT_CMD="$(tr '\000' ' ' < "/proc/$PID/cmdline" 2>/dev/null || true)"
+				CURRENT_STATE="$(jsonfilter -i "$R/status.json" -e '@.state' 2>/dev/null || true)"
+				case "$CURRENT_CMD" in
+					*sysupgrade*) logger -t myupdate "任务已进入 sysupgrade，等待刷写完成"; while kill -0 "$PID" 2>/dev/null; do sleep 2; done; return 0;;
+				esac
+				if [ "$CURRENT_STATE" = upgrading ]; then
+					logger -t myupdate "任务已进入刷写提交阶段，等待任务进程结束"
+					while kill -0 "$PID" 2>/dev/null; do sleep 2; done
+					return 0
+				fi
 				i=$((i + 1))
 			done
 			if kill -0 "$PID" 2>/dev/null; then
-				kill -TERM "$PID" 2>/dev/null || true
+				CURRENT_CMD="$(tr '\000' ' ' < "/proc/$PID/cmdline" 2>/dev/null || true)"
+				CURRENT_STATE="$(jsonfilter -i "$R/status.json" -e '@.state' 2>/dev/null || true)"
+				case "$CURRENT_CMD" in
+					*sysupgrade*) logger -t myupdate "检测到 sysupgrade，禁止发送终止信号"; while kill -0 "$PID" 2>/dev/null; do sleep 2; done; return 0;;
+				esac
+				[ "$CURRENT_STATE" != upgrading ] || { logger -t myupdate "升级已进入刷写提交阶段，禁止发送终止信号"; while kill -0 "$PID" 2>/dev/null; do sleep 2; done; return 0; }
+				case "$CURRENT_CMD" in *task.sh*) kill -TERM "$PID" 2>/dev/null || true;; esac
 			fi
-			;;
-	esac
-	i=0
+			;;	i=0
 	while [ -d "$R/task.lock" ] && [ "$i" -lt 5 ]; do
 		sleep 1
 		i=$((i + 1))
