@@ -101,7 +101,7 @@ cancel_if_requested() {
 }
 
 # Track the currently awaited helper so a task-shell signal cannot leave
-# curl/aria2 running after the task lock has been released.
+# curl workers running after the task lock has been released.
 run_child() {
 	"$@" &
 	CHILD_PIDS="$!"
