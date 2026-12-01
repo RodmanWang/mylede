@@ -33,7 +33,7 @@ CFG="$T/curl.conf"
 printf 'header = "Accept: application/octet-stream"\nheader = "X-GitHub-Api-Version: 2022-11-28"\n' > "$CFG"
 if [ "$VISIBILITY" = private ]; then
 	[ -s $CONFIG_DIR/token ] || fail '私有仓库未配置 Token'
-	TOKEN="$(cat /etc/myupdate/token)"
+	TOKEN="$(cat $CONFIG_DIR/token)"
 	case "$TOKEN" in ''|*[!A-Za-z0-9_]* ) fail 'Token 格式无效';; esac
 	printf 'header = "Authorization: Bearer %s"\n' "$TOKEN" >> "$CFG"
 	unset TOKEN

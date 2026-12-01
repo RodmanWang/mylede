@@ -127,7 +127,7 @@ done < "$NAMES_FILE" 3< "$IDS_FILE"
 write_status running 'Release 已获取，正在并行下载 Manifest 和签名' false false false
 "$LIBEXEC_DIR/github-download-asset.sh" "$OWNER" "$REPO" "$VIS" "$MANIFEST_ID" "$R/manifest.json" &
 MANIFEST_PID=$!
-/usr/libexec/myupdate/github-download-asset.sh "$OWNER" "$REPO" "$VIS" "$SIGNATURE_ID" "$R/manifest.minisig" &
+$LIBEXEC_DIR/github-download-asset.sh "$OWNER" "$REPO" "$VIS" "$SIGNATURE_ID" "$R/manifest.minisig" &
 SIGNATURE_PID=$!
 MANIFEST_OK=0; SIGNATURE_OK=0
 if wait "$MANIFEST_PID"; then MANIFEST_OK=1; fi
@@ -202,12 +202,12 @@ if [ "$ACTION" = download ]; then
 	NEED_KB=$(( (SIZE + 1023) / 1024 + 32768 ))
 	[ "$FREE_KB" -ge "$NEED_KB" ] || { write_status error ' /tmp 可用空间不足，无法安全下载和升级' true false false; exit 1; }
 	rm -f "$R/progress.json"
-	/usr/libexec/myupdate/github-download-asset.sh "$OWNER" "$REPO" "$VIS" "$ASSET_ID" "$R/firmware.bin" "$SIZE" || { cancel_if_requested; rm -f "$R/progress.json"; write_status error '固件下载失败' true false false; exit 1; }
+	$LIBEXEC_DIR/github-download-asset.sh "$OWNER" "$REPO" "$VIS" "$ASSET_ID" "$R/firmware.bin" "$SIZE" || { cancel_if_requested; rm -f "$R/progress.json"; write_status error '固件下载失败' true false false; exit 1; }
 	cancel_if_requested
 	rm -f "$R/progress.json"
 	cancel_if_requested
 	write_status verifying '下载完成，正在校验固件大小和 SHA256' true false false
-	/usr/libexec/myupdate/verify-image.sh "$R/firmware.bin" "$HASH" "$SIZE" >/dev/null || { rm -f "$R/firmware.bin"; write_status error '固件大小或 SHA256 校验失败' true false false; exit 1; }
+	$LIBEXEC_DIR/verify-image.sh "$R/firmware.bin" "$HASH" "$SIZE" >/dev/null || { rm -f "$R/firmware.bin"; write_status error '固件大小或 SHA256 校验失败' true false false; exit 1; }
 	printf '%s\n' "$ASSET" > "$R/image-name"; printf '%s\n' "$VERSION" > "$R/image-version"
 	chmod 600 "$R/image-name" "$R/image-version"
 fi
@@ -218,7 +218,7 @@ fi
 cancel_if_requested
 # Require the downloaded image to be re-verified immediately before handing it to sysupgrade.
 [ -s "$R/firmware.bin" ] && [ "$(cat "$R/image-version" 2>/dev/null || true)" = "$VERSION" ] || { write_status error '没有当前版本的已验证固件，请重新下载' true false false; exit 1; }
-/usr/libexec/myupdate/verify-image.sh "$R/firmware.bin" "$HASH" "$SIZE" >/dev/null || { write_status error '刷写前固件复验失败' true false false; exit 1; }
+$LIBEXEC_DIR/verify-image.sh "$R/firmware.bin" "$HASH" "$SIZE" >/dev/null || { write_status error '刷写前固件复验失败' true false false; exit 1; }
 command -v sysupgrade >/dev/null 2>&1 || { write_status error '系统没有 sysupgrade 命令' true true true; exit 1; }
 cancel_if_requested
 write_status running '正在执行 sysupgrade -T 镜像预检查' true true true
