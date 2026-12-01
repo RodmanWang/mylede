@@ -169,6 +169,7 @@ fi
 grep -q '"state":"cancelled"' "$MYUPDATE_RUNTIME_DIR/status.json"
 grep -q '"task_id":"cancel-task-001"' "$MYUPDATE_RUNTIME_DIR/status.json"
 [ ! -e "$MYUPDATE_RUNTIME_DIR/cancel" ]
+[ ! -e "$MYUPDATE_RUNTIME_DIR/task-child.pid" ]
 [ ! -d "$MYUPDATE_RUNTIME_DIR/task.lock" ]
 
 echo "MyUpdate task pipeline check/download/upload/upgrade-preflight/cancel lifecycle passed."
