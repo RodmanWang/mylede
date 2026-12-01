@@ -117,10 +117,12 @@ run_task() {
 run_task check check-task-001
 grep -q '"state":"checked"' "$MYUPDATE_RUNTIME_DIR/status.json"
 grep -q '"task_id":"check-task-001"' "$MYUPDATE_RUNTIME_DIR/status.json"
+[ ! -e "$MYUPDATE_RUNTIME_DIR/task-child.pid" ]
 
 # Download: asset retrieval, exact-size/hash validation and metadata publication.
 run_task download download-task-001
 grep -q '"state":"downloaded"' "$MYUPDATE_RUNTIME_DIR/status.json"
+[ ! -e "$MYUPDATE_RUNTIME_DIR/task-child.pid" ]
 [ "$(cat "$MYUPDATE_RUNTIME_DIR/image-version")" = 2.0.0 ]
 [ "$(sha256sum "$MYUPDATE_RUNTIME_DIR/firmware.bin" | awk '{print $1}')" = "$HASH" ]
 
@@ -130,6 +132,7 @@ cp "$IMAGE" "$MYUPDATE_RUNTIME_DIR/manual-upload-$UPLOAD_ID.bin"
 MYUPDATE_TASK_ID=upload-task-001 MYUPDATE_UPLOAD_ID="$UPLOAD_ID" sh "$TASK" upload
 grep -q '"state":"downloaded"' "$MYUPDATE_RUNTIME_DIR/status.json"
 grep -q '"task_id":"upload-task-001"' "$MYUPDATE_RUNTIME_DIR/status.json"
+[ ! -e "$MYUPDATE_RUNTIME_DIR/task-child.pid" ]
 [ ! -e "$MYUPDATE_RUNTIME_DIR/manual-upload-$UPLOAD_ID.bin" ]
 [ "$(cat "$MYUPDATE_RUNTIME_DIR/image-version")" = 2.0.0 ]
 
@@ -137,6 +140,7 @@ grep -q '"task_id":"upload-task-001"' "$MYUPDATE_RUNTIME_DIR/status.json"
 run_task upgrade upgrade-task-001
 grep -q '"state":"upgrading"' "$MYUPDATE_RUNTIME_DIR/status.json"
 [ ! -d "$MYUPDATE_RUNTIME_DIR/upgrade-gate" ]
+[ ! -e "$MYUPDATE_RUNTIME_DIR/task-child.pid" ]
 grep -q '^-T ' "$MYUPDATE_TEST_SYSUPGRADE_LOG"
 grep -q '^-v ' "$MYUPDATE_TEST_SYSUPGRADE_LOG"
 # The fixture sysupgrade returns instead of rebooting, so emulate scheduler cleanup.
