@@ -526,7 +526,7 @@ class TestStopTaskContract(unittest.TestCase):
     def test_stop_task_refuses_upgrade_and_sets_cooperative_cancel(self):
         rpc = RPC.read_text(encoding="utf-8")
         self.assertIn("function stop_task()", rpc)
-        stop = rpc[rpc.index("function stop_task()"):rpc.index("function start_task(action)")]
+        stop = rpc[rpc.index("function stop_task()"):rpc.index("function start_task(action, upload_id)")]
         self.assertIn("status.state == 'upgrading' || active_action == 'upgrade' && process_is_sysupgrade(active_pid)", stop)
         self.assertNotIn("if (active_action == 'upgrade')", stop)
         self.assertIn("RUNTIME + '/cancel'", rpc)
