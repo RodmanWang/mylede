@@ -36,10 +36,12 @@ chmod 600 "$R/task-id"
 if [ -n "$UPLOAD_ID" ]; then printf '%s\n' "$UPLOAD_ID" > "$R/task-upload-id"; chmod 600 "$R/task-upload-id"; fi
 rm -f "$R/progress.json"
 CHILD_PIDS=""
+CHILD_PID_FILE="$R/task-child.pid"
 UPGRADE_GATE_HELD=0
 cleanup_task() {
 	for child in $CHILD_PIDS; do kill "$child" 2>/dev/null || true; done
 	for child in $CHILD_PIDS; do wait "$child" 2>/dev/null || true; done
+	rm -f "$CHILD_PID_FILE"
 	if [ "$UPGRADE_GATE_HELD" = 1 ]; then
 		rm -f "$R/upgrade-gate/pid"
 		rmdir "$R/upgrade-gate" 2>/dev/null || true
@@ -101,12 +103,16 @@ cancel_if_requested() {
 run_child() {
 	"$@" &
 	CHILD_PIDS="$!"
+	printf '%s\n' "$CHILD_PIDS" > "$CHILD_PID_FILE"
+	chmod 600 "$CHILD_PID_FILE"
 	if wait "$CHILD_PIDS"; then
 		CHILD_PIDS=""
+		rm -f "$CHILD_PID_FILE"
 		return 0
 	else
 		CHILD_STATUS="$?"
 		CHILD_PIDS=""
+		rm -f "$CHILD_PID_FILE"
 		return "$CHILD_STATUS"
 	fi
 }
