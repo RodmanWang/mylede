@@ -26,7 +26,6 @@ printf '%s\n' "$TASK_PID" > "$R/task.pid"
 chmod 600 "$R/task.pid"
 rm -f "$R/progress.json"
 trap 'rm -f "$R/task.pid" "$R/task-owner" "$R/task-action"; rmdir "$R/upgrade-commit.lock" 2>/dev/null || true; rmdir "$LOCK" 2>/dev/null || true' EXIT
-trap 'exit 143' HUP INT TERM
 STATUS="$R/status.json"
 CFG() { uci -q get "myupdate.main.$1" 2>/dev/null || printf '%s' "$2"; }
 json_escape() { printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'; }
@@ -52,6 +51,12 @@ cancel_if_requested() {
 		exit 143
 	}
 }
+handle_signal() {
+	cancel_if_requested
+	exit 143
+}
+trap 'handle_signal' HUP INT TERM
+write_status running '任务正在初始化，读取设备版本信息' false false false
 VIS="$(CFG repo_visibility public)"; CHANNEL=stable
 REPO_URL="$(CFG repo_url '')"
 if [ -n "$REPO_URL" ]; then

@@ -59,6 +59,19 @@ class TaskSubmissionContractTests(unittest.TestCase):
         self.assertNotIn("busy\\\\n", RPC)
         self.assertNotIn("user requested stop\\\\n", RPC)
 
+    def test_orphaned_upgrade_process_blocks_new_tasks_and_preserves_upgrade_status(self):
+        self.assertIn("function process_is_upgrade_process(pid)", RPC)
+        self.assertIn("fs.readfile('/proc/' + pid + '/comm')", RPC)
+        self.assertIn("process_is_upgrade_process(pid)", RPC)
+        self.assertIn("process_is_upgrade_process(current_pid)", RPC)
+        self.assertIn("升级任务仍在执行 sysupgrade", RPC)
+
+    def test_signal_after_stop_request_writes_cancelled_terminal_status(self):
+        self.assertIn("handle_signal()", TASK)
+        self.assertIn("trap 'handle_signal' HUP INT TERM", TASK)
+        self.assertIn("cancel_if_requested", TASK)
+        self.assertIn("write_status cancelled '任务已停止'", TASK)
+
     def test_shell_backend_does_not_reference_removed_json_prefix(self):
         self.assertFalse((PLUGIN / "root/usr/libexec/myupdate/control.sh").exists())
         self.assertNotIn("JSON_PREFIX", RPC + TASK)

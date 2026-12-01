@@ -20,6 +20,13 @@ function idle_status(message) {
 function process_alive(pid) {
 	return type(pid) == 'string' && match(pid, /^[0-9]+$/) && fs.access('/proc/' + pid) === true;
 }
+function process_is_upgrade_process(pid) {
+	if (!process_alive(pid))
+		return false;
+	let comm = trim(fs.readfile('/proc/' + pid + '/comm') || '');
+	let cmdline = fs.readfile('/proc/' + pid + '/cmdline') || '';
+	return comm == 'sysupgrade' || match(cmdline, /task\\.sh/);
+}
 function clear_stale_runtime() {
 	fs.unlink(RUNTIME + '/task.pid');
 	fs.unlink(RUNTIME + '/task-owner');
@@ -93,6 +100,12 @@ function read_status() {
 			fs.writefile(RUNTIME + '/cancel', 'orphaned task\n');
 			return status;
 		}
+	}
+	else if (status.state == 'upgrading' && process_is_upgrade_process(pid)) {
+		// The scheduler may exit after task.sh execs sysupgrade. Preserve the
+		// upgrading state while the task/sysupgrade process is still alive.
+		status.busy = true;
+		return status;
 	}
 	else if (pending_action == '' && (status.busy === true || [ 'running', 'downloading', 'verifying', 'upgrading' ].indexOf(status.state) >= 0)) {
 		// Preserve the last task stage when the task process ended without a final status.
@@ -347,9 +360,13 @@ function start_task(action) {
 		    fs.access(RUNTIME) !== true)
 			return { ok: false, error: '无法创建 MyUpdate 运行目录：' + (fs.error() || '未知文件系统错误') };
 
+		let status = read_status();
+		let current_pid = trim(fs.readfile(RUNTIME + '/task.pid') || '');
+		if (status.state == 'upgrading' && process_is_upgrade_process(current_pid))
+			return { ok: false, error: '升级任务仍在执行 sysupgrade，不能启动新的任务' };
+
 		let active = fs.access(LOCK) === true;
 		if (active) {
-			let status = read_status();
 			let active_action = trim(fs.readfile(RUNTIME + '/task-action') || status.action || '');
 			if (active_action == 'upgrade' || status.action == 'upgrade' || status.state == 'upgrading')
 				return { ok: false, error: '升级任务正在执行，不能中断或替换升级任务' };
