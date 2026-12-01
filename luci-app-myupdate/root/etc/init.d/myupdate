@@ -14,12 +14,19 @@ stop_service() {
 		*) TASK_CMD="$(tr '\000' ' ' < "/proc/$PID/cmdline" 2>/dev/null || true)" ;;
 	esac
 	case "$TASK_CMD" in
-		*sysupgrade*) logger -t myupdate "sysupgrade 刷写已经开始，停止服务请求不会中断刷写"; return 0;;
+		*sysupgrade*)
+			logger -t myupdate "sysupgrade 正在刷写，等待刷写进程结束后再停止服务"
+			while kill -0 "$PID" 2>/dev/null; do sleep 2; done
+			return 0
+			;;
+		*task.sh*)
+			if [ "$STATE" = upgrading ]; then
+				logger -t myupdate "升级已到刷写提交点，等待任务进程结束后再停止服务"
+				while kill -0 "$PID" 2>/dev/null; do sleep 2; done
+				return 0
+			fi
+			;;
 	esac
-	[ "$STATE" != upgrading ] || {
-		logger -t myupdate "升级已经进入刷写提交阶段，停止服务请求不会中断刷写"
-		return 0
-	}
 	# Preflight and download stages remain cancellable; wait for the task and
 	# its aria2/curl workers to clean up before procd stops the scheduler.
 	touch "$R/cancel"
