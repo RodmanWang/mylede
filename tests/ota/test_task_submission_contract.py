@@ -60,7 +60,8 @@ class TaskSubmissionContractTests(unittest.TestCase):
         allowed = acl_data["write"]["ubus"]["myupdate"]
         for method in ("start_check", "start_download", "start_upload", "start_upgrade", "stop_task", "discard_upload", "set_token"):
             self.assertIn(method, allowed)
-        self.assertNotIn("file", acl_data["write"])
+        self.assertEqual(acl_data["write"]["file"]["/tmp/myupdate/manual-upload-*.bin"], ["write"])
+        self.assertNotIn("exec", acl_data["write"].get("file", {}).get("/tmp/myupdate/manual-upload-*.bin", []))
         self.assertFalse((ROOT / "luci-app-myupdate/root/usr/libexec/myupdate/control.sh").exists())
 
     def test_public_upstream_ignores_stale_private_visibility_without_a_token(self):
