@@ -94,7 +94,9 @@ class TaskSubmissionContractTests(unittest.TestCase):
         task = (ROOT / "luci-app-myupdate/root/usr/libexec/myupdate/task.sh").read_text(encoding="utf-8")
         self.assertIn("status.state == 'upgrading' || active_action == 'upgrade' && process_is_sysupgrade(active_pid)", rpc)
         stop = rpc[rpc.index("function stop_task()"):rpc.index("function start_task(action, upload_id)")]
-        self.assertNotIn("if (active_action == 'upgrade')", stop)
+        self.assertIn("if (active_action == 'upgrade')", stop)
+        self.assertIn("fs.mkdir(upgrade_gate, 0o700)", stop)
+        self.assertIn("process_is_rpcd(gate_pid)", stop)
         self.assertIn("if [ \"$ACTION\" = upgrade ]; then write_status cancelled '升级任务已取消，尚未开始刷写'", task)
         self.assertIn("if ! run_child sysupgrade -T \"$R/firmware.bin\"; then", task)
         self.assertIn("fi\ncancel_if_requested\n# Partition layout matters", task)
