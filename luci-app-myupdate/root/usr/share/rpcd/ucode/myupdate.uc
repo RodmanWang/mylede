@@ -396,6 +396,19 @@ function stop_task() {
 	if (fs.writefile(RUNTIME + '/cancel', 'user requested stop\n') == null)
 		return { ok: false, error: '无法发送停止请求：' + (fs.error() || '未知文件系统错误') };
 	fs.chmod(RUNTIME + '/cancel', 0o600);
+
+	// Upgrade has a commit point. Re-read after publishing cancel so a racing
+	// task cannot pass its final cancel check while this RPC reports success.
+	if (active_action == 'upgrade') {
+		let latest = read_status();
+		let latest_pid = trim(fs.readfile(RUNTIME + '/task.pid') || '');
+		if (latest.state == 'upgrading' || process_is_sysupgrade(latest_pid)) {
+			fs.unlink(RUNTIME + '/cancel');
+			return { ok: false, error: '升级已经进入 sysupgrade 刷写提交阶段，不支持停止；请勿断电或重启设备' };
+		}
+		if (latest.state == 'cancelled' && latest.task_id == status.task_id)
+			return { ok: true, stopped: true, task_id: status.task_id || '', message: '升级预检查阶段已取消，尚未开始刷写' };
+	}
 	return { ok: true, stopping: true, task_id: status.task_id || '', message: '已发送停止请求；任务退出并完成清理后才会显示已停止' };
 }
 function start_task(action, upload_id) {
