@@ -132,6 +132,23 @@ class TaskSubmissionContractTests(unittest.TestCase):
         self.assertIn("任务退出并完成清理后才会显示已停止", rpc)
         self.assertIn("'cancelling'", view)
 
+    def test_upgrade_commit_and_stop_request_share_an_atomic_gate(self):
+        rpc = RPC.read_text(encoding="utf-8")
+        task = TASK.read_text(encoding="utf-8")
+        stop = rpc.split("function stop_task() {", 1)[1].split("function start_task(action, upload_id)", 1)[0]
+        gate = task.index('while ! mkdir "$R/upgrade-gate"')
+        cancel = task.index("cancel_if_requested", gate)
+        commit = task.index("write_status upgrading", cancel)
+        release = task.index('rmdir "$R/upgrade-gate"', commit)
+        flash = task.index('exec sysupgrade -v "$R/firmware.bin"', release)
+        self.assertIn("fs.mkdir(upgrade_gate, 0o700)", stop)
+        self.assertIn("process_is_rpcd(gate_pid)", stop)
+        self.assertIn("fs.writefile(RUNTIME + '/cancel'", stop)
+        self.assertLess(gate, cancel)
+        self.assertLess(cancel, commit)
+        self.assertLess(commit, release)
+        self.assertLess(release, flash)
+
     def test_signal_cleanup_converts_a_pending_cancel_to_cancelled_terminal_state(self):
         task = TASK.read_text(encoding="utf-8")
         cleanup = task.split("cleanup_task() {", 1)[1].split("\n}", 1)[0]
