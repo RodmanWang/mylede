@@ -222,7 +222,7 @@ if [ "$ACTION" = upload ]; then
 	cancel_if_requested
 	mv "$LOCAL_IMAGE" "$R/firmware.bin"
 	printf '%s\n' "$ASSET" > "$R/image-name"
-	printf '%s\\n' "$VERSION" > "$R/image-version"
+	printf '%s\n' "$VERSION" > "$R/image-version"
 	chmod 600 "$R/firmware.bin" "$R/image-name" "$R/image-version"
 	write_status downloaded "手动固件版本 $VERSION 已通过 SHA256 和签名清单校验；尚未刷写" true true true
 	exit 0
