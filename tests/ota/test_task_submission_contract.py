@@ -132,6 +132,16 @@ class TaskSubmissionContractTests(unittest.TestCase):
         self.assertIn("任务退出并完成清理后才会显示已停止", rpc)
         self.assertIn("'cancelling'", view)
 
+    def test_runtime_lock_ownership_uses_process_identity_not_pid_existence(self):
+        rpc = RPC.read_text(encoding="utf-8")
+        self.assertIn("function process_command(pid)", rpc)
+        self.assertIn("function process_is_scheduler(pid)", rpc)
+        self.assertIn("function process_is_task_process(pid)", rpc)
+        self.assertIn("let scheduler_alive = process_is_scheduler(scheduler_pid)", rpc)
+        self.assertIn("let owner_alive = process_is_scheduler(owner) || process_is_task_shell(owner)", rpc)
+        self.assertIn("let task_alive = process_is_task_process(pid)", rpc)
+        self.assertIn("if (!process_is_scheduler(scheduler_pid))", rpc)
+
     def test_manual_upload_version_metadata_is_readable_by_upgrade_stage(self):
         task = TASK.read_text(encoding="utf-8")
         self.assertIn('printf \'%s\\n\' "$VERSION" > "$R/image-version"', task)
