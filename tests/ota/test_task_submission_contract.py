@@ -163,7 +163,7 @@ class TaskSubmissionContractTests(unittest.TestCase):
     def test_task_publishes_correlated_start_state_before_loading_device_release(self):
         task = TASK.read_text(encoding="utf-8")
         initial = task.index("write_status running '后台任务已启动，正在读取设备信息'")
-        release = task.index('if ! . "$OPENWRT_RELEASE_FILE"; then')
+        release = task.index('if [ ! -r "$OPENWRT_RELEASE_FILE" ]; then')
         self.assertLess(initial, release)
         self.assertIn("write_status error '无法读取系统版本信息文件，任务未能启动'", task)
 
