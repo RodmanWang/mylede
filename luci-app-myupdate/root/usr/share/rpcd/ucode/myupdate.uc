@@ -396,7 +396,7 @@ function set_token(args) {
 	return { ok: true };
 }
 function create_task_request_dir() {
-	// Avoid fs.mkdtemp(): older Ucode builds shipped with LEDE may not expose
+	// Avoid relying on a newer temporary-directory helper that older LEDE Ucode builds may not expose
 	// that newer fs API. Linux procfs provides a kernel-generated UUID, while
 	// mkdir remains the atomic operation that arbitrates concurrent requests.
 	let uuid = trim(fs.readfile('/proc/sys/kernel/random/uuid') || '');
