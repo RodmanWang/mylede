@@ -170,6 +170,8 @@ class TaskSubmissionContractTests(unittest.TestCase):
         self.assertIn("fs.mkdir(upgrade_gate, 0o700)", stop)
         self.assertIn("process_alive(gate_pid)", stop)
         self.assertIn("fs.writefile(RUNTIME + '/cancel'", stop)
+        self.assertIn("queued_upload_id", stop)
+        self.assertIn("'manual-upload-' + queued_upload_id + '.bin'", stop)
         self.assertLess(gate, cancel)
         self.assertLess(cancel, commit)
         self.assertLess(commit, release)
