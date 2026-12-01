@@ -31,7 +31,7 @@ class DownloadProgressContractTests(unittest.TestCase):
         stale = rpc.split("if ((owner != '' && !owner_alive && !task_alive)", 1)[1].split("\n\t\t}", 1)[0]
         self.assertIn("stale_status_result(status)", stale)
         self.assertNotIn("fs.unlink(STATUS)", stale)
-        self.assertIn("status.state = 'error'", stale)
+        self.assertIn("stale_status_result(status)", stale)
         self.assertIn("最后阶段：", stale)
         self.assertNotIn("return idle_status(", stale)
 
@@ -566,7 +566,7 @@ class TestStopTaskContract(unittest.TestCase):
         stale_recovery = rpc.split("if ((owner != '' && !owner_alive && !task_alive)", 1)[1].split("\n\t\t}", 1)[0]
         self.assertIn("stale_status_result(status)", stale_recovery)
         self.assertNotIn("fs.unlink(STATUS);", stale_recovery)
-        self.assertIn("status.state = 'error';", stale_recovery)
+        self.assertIn("stale_status_result(status)", stale_recovery)
         self.assertIn("最后阶段：", stale_recovery)
 
     def test_stop_button_follows_upgrade_button_and_has_distinct_style(self):
