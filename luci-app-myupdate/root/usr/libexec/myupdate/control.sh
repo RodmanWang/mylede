@@ -98,6 +98,11 @@ stop_task() {
 	if [ "$STATE" = upgrading ] || process_is_sysupgrade "$TASK_PID"; then
 		reply_error '升级已经进入 sysupgrade 刷写阶段，不支持停止；请勿断电或重启设备'
 	fi
+	case "$STATE" in
+		checked|current|downloaded|error|cancelled)
+			[ -d "$LOCK" ] || [ -d "$REQUEST" ] || [ -d "$DISPATCH" ] || reply_error '当前任务已经结束，无需停止'
+			;;
+	esac
 	if [ ! -d "$LOCK" ]; then
 		if [ -d "$REQUEST" ] || [ -d "$DISPATCH" ]; then
 			UPLOAD_ID="$(cat "$REQUEST/upload-id" 2>/dev/null || cat "$DISPATCH/upload-id" 2>/dev/null || true)"
@@ -167,8 +172,9 @@ case "${1:-}" in
 		TOKEN="${2:-}"
 		[ -n "$TOKEN" ] || reply_error 'Token 内容为空'
 		[ "${#TOKEN}" -le 512 ] || reply_error 'Token 长度超出限制'
-		case "$TOKEN" in *'
-'*|*'\r'*) reply_error 'Token 不能包含换行字符' ;; esac
+		if printf '%s' "$TOKEN" | grep -q '[[:cntrl:]]'; then
+			reply_error 'Token 不能包含控制字符或换行字符'
+		fi
 		mkdir -p "$CONFIG_DIR" || reply_error '无法创建 Token 配置目录'
 		printf '%s\n' "$TOKEN" > "$TOKEN_FILE" || reply_error '无法保存 GitHub Token'
 		chmod 600 "$TOKEN_FILE" || reply_error '无法设置 GitHub Token 权限'
