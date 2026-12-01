@@ -48,6 +48,7 @@ class TaskSubmissionContractTests(unittest.TestCase):
         self.assertIn("fs.readfile(REQUEST + '/id')", source)
         self.assertIn("let locked_id = trim(fs.readfile(RUNTIME + '/task-id') ||", source)
         self.assertIn("status.action = locked_action || 'starting'", source)
+        self.assertIn("action = locked_action || status.action || ''", source)
         self.assertIn("status.task_id != locked_id", source)
         self.assertIn("status.busy = true", source)
         self.assertIn("正在下载并验证固件", source)
