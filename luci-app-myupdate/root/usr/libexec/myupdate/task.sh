@@ -48,7 +48,7 @@ fi
 cancel_if_requested() {
 	[ ! -e "$R/cancel" ] || {
 		rm -f "$R/cancel" "$R/progress.json"
-		write_status cancelled '任务已被新的操作替换' false false false
+		write_status cancelled '任务已停止' false false false
 		exit 143
 	}
 }
