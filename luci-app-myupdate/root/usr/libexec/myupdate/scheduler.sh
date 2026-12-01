@@ -24,6 +24,24 @@ task_is_task_shell() {
 	return 1
 }
 
+process_is_rpcd() {
+	PID_TO_CHECK="$1"
+	case "$PID_TO_CHECK" in ''|*[!0-9]*) return 1;; esac
+	[ -r "/proc/$PID_TO_CHECK/cmdline" ] || return 1
+	PROCESS_CMD="$(tr '\000' ' ' < "/proc/$PID_TO_CHECK/cmdline" 2>/dev/null || true)"
+	case "$PROCESS_CMD" in *rpcd*) return 0;; esac
+	return 1
+}
+
+cleanup_stale_upgrade_gate() {
+	[ -d "$R/upgrade-gate" ] || return 0
+	GATE_PID="$(cat "$R/upgrade-gate/pid" 2>/dev/null || true)"
+	if ! kill -0 "$GATE_PID" 2>/dev/null ||
+	   { ! task_is_task_shell "$GATE_PID" && ! process_is_rpcd "$GATE_PID"; }; then
+		rm -rf "$R/upgrade-gate"
+	fi
+}
+
 write_task_error() {
 	ERROR_ACTION="$1"
 	ERROR_ID="$2"
@@ -63,6 +81,7 @@ trap 'rm -f "$R/scheduler.pid"' EXIT
 trap 'exit 143' HUP INT TERM
 
 recover_stale_task() {
+	cleanup_stale_upgrade_gate
 	[ -d "$R/task.lock" ] || return 0
 	ACTION="$(cat "$R/task-action" 2>/dev/null || cat "$R/dispatch/action" 2>/dev/null || true)"
 	OWNER="$(cat "$R/task-owner" 2>/dev/null || true)"
