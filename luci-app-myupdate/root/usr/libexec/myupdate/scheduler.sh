@@ -114,14 +114,14 @@ recover_stale_task() {
 		fi
 		kill -0 "$PID" 2>/dev/null && return 0
 	fi
-	rm -rf "$R/task.lock" "$R/dispatch"
-	rm -f "$R/task.pid" "$R/task-owner" "$R/task-action" "$R/task-id" "$R/cancel" "$R/progress.json" "$R/progress.tmp"
-	# Preserve terminal states, but convert an interrupted in-flight stage into
-	# an explicit error before dropping the lock and task identity.
+# Capture the task identity before removing lock metadata; otherwise an
+	# interrupted task loses the ID needed to publish its terminal error.
+	STALE_ID="$(cat "$R/task-id" 2>/dev/null || jsonfilter -i "$R/status.json" -e '@.task_id' 2>/dev/null || true)"
 	if [ -n "$ACTION" ]; then
-		STALE_ID="$(cat "$R/task-id" 2>/dev/null || jsonfilter -i "$R/status.json" -e '@.task_id' 2>/dev/null || true)"
 		finish_task_if_incomplete "$ACTION" "$STALE_ID"
 	fi
+	rm -rf "$R/task.lock" "$R/dispatch"
+	rm -f "$R/task.pid" "$R/task-owner" "$R/task-action" "$R/task-id" "$R/cancel" "$R/progress.json" "$R/progress.tmp"
 	logger -t myupdate "清理已退出任务留下的锁和状态"
 }
 
