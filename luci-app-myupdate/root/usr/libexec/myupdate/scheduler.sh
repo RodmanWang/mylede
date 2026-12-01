@@ -53,10 +53,14 @@ write_task_error() {
 }
 
 stop_orphaned_task_child() {
-	CHILD_PID="$(cat "$R/task-child.pid" 2>/dev/null || true)"
+	CHILD_PID="$(sed -n '1p' "$R/task-child.pid" 2>/dev/null || true)"
+	CHILD_EXPECTED="$(sed -n '2p' "$R/task-child.pid" 2>/dev/null || true)"
 	case "$CHILD_PID" in
 		''|*[!0-9]*) rm -f "$R/task-child.pid"; return 0;;
 	esac
+	case "$CHILD_EXPECTED" in ''|*[!A-Za-z0-9_.+-]*) rm -f "$R/task-child.pid"; return 0;; esac
+	CHILD_CMD="$(tr '\000' ' ' < "/proc/$CHILD_PID/cmdline" 2>/dev/null || true)"
+	case "$CHILD_CMD" in *"$CHILD_EXPECTED"*) ;; *) rm -f "$R/task-child.pid"; return 0;; esac
 	if kill -0 "$CHILD_PID" 2>/dev/null; then
 		kill -TERM "$CHILD_PID" 2>/dev/null || true
 		i=0
