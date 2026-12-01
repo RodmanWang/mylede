@@ -135,6 +135,18 @@ class TaskSubmissionContractTests(unittest.TestCase):
         self.assertIn("任务退出并完成清理后才会显示已停止", rpc)
         self.assertIn("'cancelling'", view)
 
+    def test_helper_process_identity_is_persisted_and_reaped_after_task_crash(self):
+        task = TASK.read_text(encoding="utf-8")
+        scheduler = SCHEDULER.read_text(encoding="utf-8")
+        run_child = task.split("run_child() {", 1)[1].split("\n}", 1)[0]
+        reaper = scheduler.split("stop_orphaned_task_child() {", 1)[1].split("\n}", 1)[0]
+        self.assertIn('printf \'%s\\n%s\\n\' "$CHILD_PIDS" "$CHILD_EXPECTED" > "$CHILD_PID_FILE"', run_child)
+        self.assertIn('rm -f "$CHILD_PID_FILE"', run_child)
+        self.assertIn('CHILD_CMD="$(tr', reaper)
+        self.assertIn('case "$CHILD_CMD" in *"$CHILD_EXPECTED"*)', reaper)
+        self.assertIn('kill -TERM "$CHILD_PID"', reaper)
+        self.assertIn('kill -KILL "$CHILD_PID"', reaper)
+
     def test_upgrade_commit_and_stop_request_share_an_atomic_gate(self):
         rpc = RPC.read_text(encoding="utf-8")
         task = TASK.read_text(encoding="utf-8")
