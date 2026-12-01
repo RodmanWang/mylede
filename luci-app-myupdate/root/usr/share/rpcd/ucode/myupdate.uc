@@ -119,7 +119,7 @@ function read_status() {
 		let owner_alive = process_is_scheduler(owner) || process_is_task_shell(owner);
 		let task_alive = process_is_task_process(pid);
 		let child_pid = trim(fs.readfile(RUNTIME + '/task-child.pid') || '');
-		let child_expected = trim(fs.readfile(RUNTIME + '/task-child.pid') || '').split('\n')[1] || '';
+		let child_expected = split(trim(fs.readfile(RUNTIME + '/task-child.pid') || ''), '\n')[1] || '';
 		let child_command = process_command(child_pid);
 		let child_alive = match(child_pid, /^[0-9]+$/) &&
 			match(child_expected, /^[A-Za-z0-9_.+-]+$/) &&
