@@ -248,7 +248,7 @@ function get_config() {
 	// This repository is the public upstream used by the default build.
 	// A stale "private" UCI value from the former UI must not force users
 	// to enter a token for a repository which is publicly readable.
-	let normalized_repo = replace(replace(trim(out.repo_url || ''), /\\.git$/, ''), /\\/$/, '');
+	let normalized_repo = replace(replace(trim(out.repo_url || ''), /\.git$/, ''), /\/$/, '');
 	if (normalized_repo == 'https://github.com/RodmanWang/mylede')
 		out.repo_visibility = 'public';
 	else
