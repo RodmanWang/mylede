@@ -177,7 +177,8 @@ class TaskSubmissionContractTests(unittest.TestCase):
         self.assertIn('kill -KILL "$CHILD_PID"', reaper)
         self.assertIn("write_task_cancelled()", scheduler)
         self.assertIn('write_task_cancelled "$FINISH_ACTION" "$FINISH_ID"', scheduler)
-        self.assertIn('[ "$FINISH_STATE" != upgrading ]', scheduler)
+        self.assertIn('case "$FINISH_STATE" in', scheduler)
+        self.assertIn('running|queued|downloading|verifying|cancelling', scheduler)
 
     def test_upgrade_commit_and_stop_request_share_an_atomic_gate(self):
         rpc = RPC.read_text(encoding="utf-8")
