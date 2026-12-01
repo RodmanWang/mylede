@@ -39,7 +39,7 @@ process_is_scheduler() {
 }
 queue_task() {
 	ACTION="$1"
-	UPLOAD_ID="\${2:-}"
+	UPLOAD_ID="${2:-}"
 	[ -d "$R" ] || mkdir -p "$R" || reply_error '无法创建 MyUpdate 运行目录'
 	chmod 700 "$R" 2>/dev/null || true
 	STATE="$(status_value '@.state')"
@@ -60,7 +60,7 @@ queue_task() {
 	fi
 	if [ -d "$REQUEST" ]; then
 		QUEUED_ACTION="$(cat "$REQUEST/action" 2>/dev/null || true)"
-		reply_error "已有任务（\${QUEUED_ACTION:-未知}）正在排队，请等待后台服务接管或先停止任务"
+		reply_error "已有任务（${QUEUED_ACTION:-未知}）正在排队，请等待后台服务接管或先停止任务"
 	fi
 	if [ "$ACTION" = upload ]; then
 		valid_upload_id "$UPLOAD_ID" || reply_error '手动上传任务编号无效，请重新上传固件'
@@ -74,7 +74,7 @@ queue_task() {
 		if mkdir "$CANDIDATE" 2>/dev/null; then TMP_DIR="$CANDIDATE"; break; fi
 	done
 	[ -n "$TMP_DIR" ] || reply_error '无法创建任务请求目录'
-	REQUEST_ID="\${TMP_DIR##*/}"
+	REQUEST_ID="${TMP_DIR##*/}"
 	printf '%s\n' "$ACTION" > "$TMP_DIR/action" || { rm -rf "$TMP_DIR"; reply_error '无法写入任务类型'; }
 	printf '%s\n' "$REQUEST_ID" > "$TMP_DIR/id" || { rm -rf "$TMP_DIR"; reply_error '无法写入任务编号'; }
 	if [ "$ACTION" = upload ]; then
@@ -149,14 +149,14 @@ stop_task() {
 	json_add_string message '已发送停止请求；后台任务退出并完成清理后才会显示已停止'
 	json_dump
 }
-case "\${1:-}" in
+case "${1:-}" in
 	start_check) queue_task check ;;
 	start_download) queue_task download ;;
-	start_upload) queue_task upload "\${2:-}" ;;
+	start_upload) queue_task upload "${2:-}" ;;
 	start_upgrade) queue_task upgrade ;;
 	stop_task) stop_task ;;
 	discard_upload)
-		UPLOAD_ID="\${2:-}"
+		UPLOAD_ID="${2:-}"
 		valid_upload_id "$UPLOAD_ID" || reply_error '上传文件编号无效'
 		ACTIVE_UPLOAD_ID="$(cat "$REQUEST/upload-id" 2>/dev/null || cat "$DISPATCH/upload-id" 2>/dev/null || cat "$R/task-upload-id" 2>/dev/null || true)"
 		[ "$ACTIVE_UPLOAD_ID" != "$UPLOAD_ID" ] || reply_error '上传文件已被后台任务接管，不能删除'
@@ -164,9 +164,9 @@ case "\${1:-}" in
 		reply_ok '上传文件已删除'
 		;;
 	set_token)
-		TOKEN="\${2:-}"
+		TOKEN="${2:-}"
 		[ -n "$TOKEN" ] || reply_error 'Token 内容为空'
-		[ "\${#TOKEN}" -le 512 ] || reply_error 'Token 长度超出限制'
+		[ "${#TOKEN}" -le 512 ] || reply_error 'Token 长度超出限制'
 		case "$TOKEN" in *'
 '*|*'\r'*) reply_error 'Token 不能包含换行字符' ;; esac
 		mkdir -p "$CONFIG_DIR" || reply_error '无法创建 Token 配置目录'
