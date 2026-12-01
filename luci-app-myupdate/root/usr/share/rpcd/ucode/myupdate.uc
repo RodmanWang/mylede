@@ -145,6 +145,11 @@ function read_status() {
 			return status;
 
 		if (fs.access(RUNTIME + '/cancel') === true && status.state != 'upgrading') {
+			if ([ 'checked', 'current', 'downloaded', 'error', 'cancelled' ].indexOf(status.state) >= 0) {
+				fs.unlink(RUNTIME + '/cancel');
+				status.busy = false;
+				return status;
+			}
 			if (owner_alive || task_alive || child_alive) {
 				status.state = 'cancelling';
 				status.message = '已收到停止请求，正在结束任务和清理临时文件';
@@ -413,6 +418,8 @@ function discard_upload(args) {
 }
 function stop_task() {
 	let status = read_status();
+	if (!status.busy && [ 'checked', 'current', 'downloaded', 'error', 'cancelled' ].indexOf(status.state) >= 0)
+		return { ok: false, error: '当前任务已经结束，无需停止' };
 	// sysupgrade itself is never interruptible. The transition gate below
 	// serializes preflight cancellation against the final flash commit.
 	let active_action = trim(fs.readfile(RUNTIME + '/task-action') || status.action || '');
