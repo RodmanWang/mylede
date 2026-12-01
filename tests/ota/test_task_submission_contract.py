@@ -13,7 +13,7 @@ VIEW = ROOT / "luci-app-myupdate/htdocs/luci-static/resources/view/myupdate/inde
 class TaskSubmissionContractTests(unittest.TestCase):
     def test_rpc_rejects_new_actions_while_a_task_is_active(self):
         source = RPC.read_text(encoding="utf-8")
-        start = source.index("function start_task(action)")
+        start = source.index("function start_task(action, upload_id)")
         end = source.index("\nreturn { myupdate:", start)
         body = source[start:end]
         self.assertIn("if (active)", body)
@@ -23,7 +23,7 @@ class TaskSubmissionContractTests(unittest.TestCase):
 
     def test_rpc_preserves_an_already_queued_request(self):
         source = RPC.read_text(encoding="utf-8")
-        start = source.index("function start_task(action)")
+        start = source.index("function start_task(action, upload_id)")
         end = source.index("\nreturn { myupdate:", start)
         body = source[start:end]
         self.assertIn("已有任务（' + queued_action + '）正在排队", body)
@@ -93,7 +93,7 @@ class TaskSubmissionContractTests(unittest.TestCase):
         rpc = RPC.read_text(encoding="utf-8")
         task = (ROOT / "luci-app-myupdate/root/usr/libexec/myupdate/task.sh").read_text(encoding="utf-8")
         self.assertIn("status.state == 'upgrading' || active_action == 'upgrade' && process_is_sysupgrade(active_pid)", rpc)
-        stop = rpc[rpc.index("function stop_task()"):rpc.index("function start_task(action)")]
+        stop = rpc[rpc.index("function stop_task()"):rpc.index("function start_task(action, upload_id)")]
         self.assertNotIn("if (active_action == 'upgrade')", stop)
         self.assertIn("if [ \"$ACTION\" = upgrade ]; then write_status cancelled '升级任务已取消，尚未开始刷写'", task)
         self.assertIn("if ! run_child sysupgrade -T \"$R/firmware.bin\"; then", task)
