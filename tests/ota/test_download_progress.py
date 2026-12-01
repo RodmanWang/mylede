@@ -491,7 +491,9 @@ class TestSchedulerRecoveryContract(unittest.TestCase):
 		scheduler = (ROOT / "luci-app-myupdate/root/usr/libexec/myupdate/scheduler.sh").read_text(encoding="utf-8")
 		rpc = RPC.read_text(encoding="utf-8")
 		recovery = scheduler.split("recover_stale_task()", 1)[1].split("process_manual_request()", 1)[0]
-		self.assertIn("Keep status.json when recovering a stale lock", recovery)
+		self.assertIn("STALE_ID=", recovery)
+		self.assertLess(recovery.index("STALE_ID="), recovery.index('rm -f "$R/task.pid"'))
+		self.assertIn("finish_task_if_incomplete", recovery)
 		self.assertNotIn('rm -f "$R/status.json"', recovery)
 		self.assertIn("任务进程已结束，但未收到完成状态", rpc)
 		self.assertIn("status.state = 'error'", rpc)
