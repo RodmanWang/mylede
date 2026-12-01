@@ -131,6 +131,7 @@ recover_stale_task() {
 		else
 			stop_orphaned_task_child
 		fi
+		rm -f "$R/task.pid" "$R/task-owner" "$R/task-action" "$R/task-id" "$R/task-upload-id" "$R/task-child.pid" "$R/cancel" "$R/progress.json" "$R/progress.tmp"
 		return 0
 	fi
 	ACTION="$(cat "$R/task-action" 2>/dev/null || cat "$R/dispatch/action" 2>/dev/null || true)"
