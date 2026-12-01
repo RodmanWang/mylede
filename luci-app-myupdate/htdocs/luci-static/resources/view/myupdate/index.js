@@ -656,6 +656,8 @@ return view.extend({
 					manualUploadPending = false;
 					manualUploadTaskObserved = false;
 					manualUploadWaitPolls = 0;
+					expectedTaskId = '';
+					expectedTaskAction = '';
 					uploadProgressText.data = '';
 					status = Object.assign({}, st, {
 						state: 'error',
