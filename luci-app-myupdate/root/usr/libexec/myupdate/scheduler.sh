@@ -32,6 +32,17 @@ cleanup_stale_upgrade_gate() {
 	fi
 }
 
+write_task_cancelled() {
+	CANCEL_ACTION="$1"
+	CANCEL_ID="$2"
+	CANCEL_MESSAGE="$3"
+	CANCEL_TMP="$R/status.tmp"
+	printf '{"state":"cancelled","action":"%s","task_id":"%s","message":"%s","busy":false,"updated_at":"%s"}\n' \
+		"$CANCEL_ACTION" "$CANCEL_ID" "$CANCEL_MESSAGE" "$(date -Iseconds 2>/dev/null || date)" > "$CANCEL_TMP"
+	chmod 600 "$CANCEL_TMP"
+	mv -f "$CANCEL_TMP" "$R/status.json"
+}
+
 write_task_error() {
 	ERROR_ACTION="$1"
 	ERROR_ID="$2"
@@ -69,6 +80,11 @@ finish_task_if_incomplete() {
 	FINISH_ID="$2"
 	FINISH_STATE="$(jsonfilter -i "$R/status.json" -e '@.state' 2>/dev/null || true)"
 	FINISH_STATUS_ID="$(jsonfilter -i "$R/status.json" -e '@.task_id' 2>/dev/null || true)"
+	if [ -e "$R/cancel" ] && { [ "$FINISH_STATUS_ID" != "$FINISH_ID" ] || [ "$FINISH_STATE" != upgrading ]; }; then
+		write_task_cancelled "$FINISH_ACTION" "$FINISH_ID" '停止请求已完成，后台任务及辅助进程已退出'
+		rm -f "$R/cancel" "$R/progress.json" "$R/progress.tmp"
+		return 0
+	fi
 	if [ -n "$FINISH_ID" ] && [ "$FINISH_STATUS_ID" != "$FINISH_ID" ]; then
 		write_task_error "$FINISH_ACTION" "$FINISH_ID" '后台任务在写入本次任务状态前异常退出；请检查设备日志后重试'
 		return 0
