@@ -377,8 +377,12 @@ function stop_task() {
 
 	let queued_id = trim(fs.readfile(REQUEST + '/id') || fs.readfile(RUNTIME + '/dispatch/id') || '');
 	let queued_action = trim(fs.readfile(REQUEST + '/action') || fs.readfile(RUNTIME + '/dispatch/action') || '');
+	let queued_upload_id = trim(fs.readfile(REQUEST + '/upload-id') || fs.readfile(RUNTIME + '/dispatch/upload-id') || '');
 	remove_queued_request();
 	if (fs.access(LOCK) !== true) {
+		if (queued_action == 'upload' && match(queued_upload_id, /^u[0-9a-z]+-[0-9a-z]+$/))
+			fs.unlink(RUNTIME + '/manual-upload-' + queued_upload_id + '.bin');
+		fs.unlink(RUNTIME + '/dispatch/upload-id');
 		fs.unlink(RUNTIME + '/dispatch/action');
 		fs.unlink(RUNTIME + '/dispatch/id');
 		fs.rmdir(RUNTIME + '/dispatch');
