@@ -64,7 +64,7 @@ trap 'exit 143' HUP INT TERM
 
 recover_stale_task() {
 	[ -d "$R/task.lock" ] || return 0
-	ACTION="$(cat "$R/task-action" 2>/dev/null || true)"
+	ACTION="$(cat "$R/task-action" 2>/dev/null || cat "$R/dispatch/action" 2>/dev/null || true)"
 	OWNER="$(cat "$R/task-owner" 2>/dev/null || true)"
 	PID="$(cat "$R/task.pid" 2>/dev/null || true)"
 	STATE="$(jsonfilter -i "$R/status.json" -e '@.state' 2>/dev/null || true)"
@@ -122,8 +122,8 @@ recover_stale_task() {
 	fi
 # Capture the task identity before removing lock metadata; otherwise an
 	# interrupted task loses the ID needed to publish its terminal error.
-	STALE_ID="$(cat "$R/task-id" 2>/dev/null || jsonfilter -i "$R/status.json" -e '@.task_id' 2>/dev/null || true)"
-	STALE_UPLOAD_ID="$(cat "$R/task-upload-id" 2>/dev/null || true)"
+	STALE_ID="$(cat "$R/task-id" 2>/dev/null || cat "$R/dispatch/id" 2>/dev/null || jsonfilter -i "$R/status.json" -e '@.task_id' 2>/dev/null || true)"
+	STALE_UPLOAD_ID="$(cat "$R/task-upload-id" 2>/dev/null || cat "$R/dispatch/upload-id" 2>/dev/null || true)"
 	if [ "$ACTION" = upload ] && printf '%s' "$STALE_UPLOAD_ID" | grep -Eq '^u[0-9a-z]+-[0-9a-z]+$'; then
 		rm -f "$R/manual-upload-$STALE_UPLOAD_ID.bin"
 	fi
