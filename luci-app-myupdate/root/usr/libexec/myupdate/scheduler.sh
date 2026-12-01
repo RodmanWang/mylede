@@ -151,9 +151,8 @@ recover_stale_task() {
 				done
 				if [ -n "$LEGACY_PID" ]; then
 					touch "$R/cancel"
-					kill -TERM "$LEGACY_PID" 2>/dev/null || true
 					i=0
-					while kill -0 "$LEGACY_PID" 2>/dev/null && [ "$i" -lt 5 ]; do sleep 1; i=$((i + 1)); done
+					while kill -0 "$LEGACY_PID" 2>/dev/null && [ "$i" -lt 8 ]; do sleep 1; i=$((i + 1)); done
 					kill -0 "$LEGACY_PID" 2>/dev/null && return 0
 				fi
 				;;
@@ -187,11 +186,16 @@ recover_stale_task() {
 			sleep 1
 			i=$((i + 1))
 		done
-		if kill -0 "$PID" 2>/dev/null; then
-			kill -TERM "$PID" 2>/dev/null || true
-			sleep 2
+		STATE="$(jsonfilter -i "$R/status.json" -e '@.state' 2>/dev/null || true)"
+		if task_is_sysupgrade "$PID" || { [ "$ACTION" = upgrade ] && [ "$STATE" = upgrading ]; }; then
+			return 0
 		fi
-		kill -0 "$PID" 2>/dev/null && return 0
+		if kill -0 "$PID" 2>/dev/null; then
+			# Never signal the task PID: task.sh may exec sysupgrade between
+			# any PID check and kill(). Reap only its recorded helper process.
+			stop_orphaned_task_child
+			return 0
+		fi
 	fi
 	stop_orphaned_task_child
 	# Capture the task identity before removing lock metadata; otherwise an
