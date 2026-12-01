@@ -115,7 +115,6 @@ function read_status() {
 			fs.readfile(RUNTIME + '/dispatch/action') || fs.readfile(REQUEST + '/action') || '');
 		let locked_id = trim(fs.readfile(RUNTIME + '/task-id') ||
 			fs.readfile(RUNTIME + '/dispatch/id') || fs.readfile(REQUEST + '/id') || '');
-		action = locked_action || status.action || '';
 		let labels = {
 			check: '正在检查更新',
 			download: '正在下载并验证固件',
@@ -131,6 +130,7 @@ function read_status() {
 			status.message = labels[locked_action] || '后台任务正在启动，正在写入本次任务编号';
 			status.busy = true;
 		}
+		action = locked_action || status.action || '';
 		let owner_alive = process_is_scheduler(owner) || process_is_task_shell(owner);
 		let task_alive = process_is_task_process(pid);
 		let child_pid = trim(fs.readfile(RUNTIME + '/task-child.pid') || '');
