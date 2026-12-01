@@ -28,7 +28,6 @@ rm -f "$R/progress.json"
 trap 'rm -f "$R/task.pid" "$R/task-owner" "$R/task-action"; rmdir "$R/upgrade-commit.lock" 2>/dev/null || true; rmdir "$LOCK" 2>/dev/null || true' EXIT
 trap 'exit 143' HUP INT TERM
 STATUS="$R/status.json"
-. "$OPENWRT_RELEASE_FILE"
 CFG() { uci -q get "myupdate.main.$1" 2>/dev/null || printf '%s' "$2"; }
 json_escape() { printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'; }
 write_status() {
@@ -40,6 +39,12 @@ write_status() {
 		"$(date -Iseconds 2>/dev/null || date)" > "$TMP"
 	chmod 600 "$TMP"; mv "$TMP" "$STATUS"
 }
+if [ -r "$OPENWRT_RELEASE_FILE" ]; then
+	. "$OPENWRT_RELEASE_FILE"
+else
+	write_status error '无法读取设备版本信息文件 /etc/openwrt_release，已取消任务' false false false
+	exit 1
+fi
 cancel_if_requested() {
 	[ ! -e "$R/cancel" ] || {
 		rm -f "$R/cancel" "$R/progress.json"

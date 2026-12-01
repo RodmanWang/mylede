@@ -40,7 +40,7 @@ chmod 600 "$CFG"
 curl --silent --show-error --connect-timeout 10 --max-time 120 --retry 2 --retry-delay 2 --retry-max-time 300 --proto '=https' --tlsv1.2 --config "$CFG" -o "$TMP/release.json" -w '%{http_code}' "$URL" > "$TMP/http-code" &
 CURL_PID="$!"
 while kill -0 "$CURL_PID" 2>/dev/null; do
-	[ ! -e $R/cancel ] || { kill "$CURL_PID" 2>/dev/null || true; wait "$CURL_PID" 2>/dev/null || true; CURL_PID=""; fail 'GitHub API 请求已取消'; exit 1; }
+	[ ! -e "$R/cancel" ] || { kill "$CURL_PID" 2>/dev/null || true; wait "$CURL_PID" 2>/dev/null || true; CURL_PID=""; fail 'GitHub API 请求已取消'; exit 1; }
 	sleep 1
 done
 wait "$CURL_PID" || { CURL_PID=""; fail 'GitHub API 请求失败，请检查网络连接或 DNS'; exit 1; }
