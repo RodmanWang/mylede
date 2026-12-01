@@ -139,6 +139,9 @@ grep -q '"state":"upgrading"' "$MYUPDATE_RUNTIME_DIR/status.json"
 [ ! -d "$MYUPDATE_RUNTIME_DIR/upgrade-gate" ]
 grep -q '^-T ' "$MYUPDATE_TEST_SYSUPGRADE_LOG"
 grep -q '^-v ' "$MYUPDATE_TEST_SYSUPGRADE_LOG"
+# The fixture sysupgrade returns instead of rebooting, so emulate scheduler cleanup.
+rm -rf "$MYUPDATE_RUNTIME_DIR/task.lock"
+rm -f "$MYUPDATE_RUNTIME_DIR/task.pid" "$MYUPDATE_RUNTIME_DIR/task-owner" "$MYUPDATE_RUNTIME_DIR/task-action" "$MYUPDATE_RUNTIME_DIR/task-id"
 
 # Early source failure must still publish an explicit error for this task.
 MISSING_RELEASE="$TMP/no-openwrt-release"
