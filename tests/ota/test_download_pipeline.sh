@@ -63,7 +63,7 @@ export MYUPDATE_CONFIG_DIR="$TMP/config"
 export MYUPDATE_TEST_REQUESTS="$TMP/requests.log"
 export MYUPDATE_TEST_PAYLOAD="$TMP/payload"
 
-sh "$DOWNLOADER" owner repo public 123 "$MYUPDATE_RUNTIME_DIR/firmware.bin" 8
+sh -x "$DOWNLOADER" owner repo public 123 "$MYUPDATE_RUNTIME_DIR/firmware.bin" 8
 
 [ "$(grep -c '^range=[0-9][0-9]*-[0-9][0-9]*$' "$MYUPDATE_TEST_REQUESTS")" -eq 9 ]
 for range in 0-0 0-0 1-1 2-2 3-3 4-4 5-5 6-6 7-7; do
