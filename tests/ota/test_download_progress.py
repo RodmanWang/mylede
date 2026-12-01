@@ -68,6 +68,14 @@ class DownloadProgressContractTests(unittest.TestCase):
         self.assertIn("return status;", source)
         self.assertIn("Keep displaying the last known backend state", source)
 
+    def test_manual_upload_handoff_timeout_counts_missing_task_identity(self):
+        view = VIEW.read_text(encoding="utf-8")
+        poll = view.split("poll.add(function() {", 1)[1].split("}, 3);", 1)[0]
+        self.assertIn("manualUploadPending && !manualUploadTaskObserved && !st.busy", poll)
+        self.assertIn("(!expectedTaskId || st.task_id != expectedTaskId)", poll)
+        self.assertIn("manualUploadWaitPolls >= 5", poll)
+        self.assertNotIn("st.action != 'upload' && st.state != 'cancelled'", poll)
+
     def test_rpc_ignores_progress_without_an_exact_current_task_id(self):
         rpc = RPC.read_text(encoding="utf-8")
         guard = "if (progress.task_id != null && status.task_id != null && progress.task_id == status.task_id)"
