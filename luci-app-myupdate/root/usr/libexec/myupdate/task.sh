@@ -76,7 +76,8 @@ write_status() {
 		"$(date -Iseconds 2>/dev/null || date)" > "$TMP" || return 1
 	chmod 600 "$TMP" || return 1
 	mv -f "$TMP" "$STATUS" || { rm -f "$TMP"; return 1; }
-}trap cleanup_task EXIT
+}
+trap cleanup_task EXIT
 trap 'exit 143' HUP INT TERM
 
 # Publish a task-specific state before reading any device/config files. This
