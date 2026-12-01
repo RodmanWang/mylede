@@ -37,6 +37,8 @@ if [ -n "$UPLOAD_ID" ]; then printf '%s\n' "$UPLOAD_ID" > "$R/task-upload-id"; c
 rm -f "$R/progress.json"
 CHILD_PIDS=""
 cleanup_task() {
+	for child in $CHILD_PIDS; do kill "$child" 2>/dev/null || true; done
+	for child in $CHILD_PIDS; do wait "$child" 2>/dev/null || true; done
 	if [ -e "$R/cancel" ]; then
 		CLEANUP_STATE="$(jsonfilter -i "$R/status.json" -e '@.state' 2>/dev/null || true)"
 		case "$CLEANUP_STATE" in
@@ -50,8 +52,6 @@ cleanup_task() {
 			esac
 		rm -f "$R/cancel" "$R/progress.json"
 	fi
-	for child in $CHILD_PIDS; do kill "$child" 2>/dev/null || true; done
-	for child in $CHILD_PIDS; do wait "$child" 2>/dev/null || true; done
 	[ -z "$LOCAL_UPLOAD_IMAGE" ] || rm -f "$LOCAL_UPLOAD_IMAGE"
 	rm -f "$R/task.pid" "$R/task-owner" "$R/task-action" "$R/task-id" "$R/task-upload-id"
 	rmdir "$LOCK" 2>/dev/null || true
