@@ -47,31 +47,45 @@ class TaskSubmissionContractTests(unittest.TestCase):
         self.assertIn("function submitTask(request, fallback, action)", source)
         self.assertIn("if (actionPending || uploadInProgress || status.busy === true)", source)
 
-    def test_action_buttons_use_the_fixed_shell_control_api(self):
-        control = (ROOT / "luci-app-myupdate/root/usr/libexec/myupdate/control.sh").read_text(encoding="utf-8")
+    def test_action_buttons_use_native_rpcd_ucode_methods(self):
         acl = (ROOT / "luci-app-myupdate/root/usr/share/rpcd/acl.d/luci-app-myupdate.json").read_text(encoding="utf-8")
         view = VIEW.read_text(encoding="utf-8")
-        self.assertIn("'require fs';", view)
-        self.assertIn("fs.exec('/usr/libexec/myupdate/control.sh'", view)
+        rpc = RPC.read_text(encoding="utf-8")
+        self.assertNotIn("'require fs';", view)
+        self.assertNotIn("control.sh", view)
         for method in ("start_check", "start_download", "start_upload", "start_upgrade", "stop_task", "discard_upload", "set_token"):
-            self.assertIn(method, control)
+            self.assertIn("method: '" + method + "'", view)
+            self.assertIn(method + ":", rpc)
         acl_data = json.loads(acl)["luci-app-myupdate"]
-        control_rules = acl_data["write"]["file"]
-        for rule in (
-            "/usr/libexec/myupdate/control.sh start_check",
-            "/usr/libexec/myupdate/control.sh start_download",
-            "/usr/libexec/myupdate/control.sh start_upload u*",
-            "/usr/libexec/myupdate/control.sh start_upgrade",
-            "/usr/libexec/myupdate/control.sh stop_task",
-            "/usr/libexec/myupdate/control.sh discard_upload u*",
-            "/usr/libexec/myupdate/control.sh set_token *",
-        ):
-            self.assertIn(rule, control_rules)
-        self.assertIn("exec", acl_data["write"]["ubus"]["file"])
-        self.assertIn("mv -T", control)
-        self.assertIn("upgrade-gate", control)
-        self.assertNotIn("method: 'start_check'", view)
-        self.assertNotIn("method: 'stop_task'", view)
+        allowed = acl_data["write"]["ubus"]["myupdate"]
+        for method in ("start_check", "start_download", "start_upload", "start_upgrade", "stop_task", "discard_upload", "set_token"):
+            self.assertIn(method, allowed)
+        self.assertEqual(acl_data["write"]["file"]["/tmp/myupdate/manual-upload-*.bin"], ["write"])
+        self.assertNotIn("exec", acl_data["write"].get("file", {}).get("/tmp/myupdate/manual-upload-*.bin", []))
+        self.assertFalse((ROOT / "luci-app-myupdate/root/usr/libexec/myupdate/control.sh").exists())
+
+    def test_public_upstream_ignores_stale_private_visibility_without_a_token(self):
+        source = RPC.read_text(encoding="utf-8")
+        self.assertIn("https://github.com/RodmanWang/mylede", source)
+        self.assertIn("out.repo_visibility = 'public'", source)
+        self.assertIn("visibility.cfgvalue = function() { return cfg.repo_visibility || 'public'; };", VIEW.read_text(encoding="utf-8"))
+
+    def test_repository_visibility_is_detected_before_release_api_access(self):
+        api = (ROOT / "luci-app-myupdate/root/usr/libexec/myupdate/github-api.sh").read_text(encoding="utf-8")
+        task = TASK.read_text(encoding="utf-8")
+        self.assertIn("Probe anonymously first", api)
+        self.assertIn('200)', api)
+        self.assertIn('404)', api)
+        self.assertIn('Authorization: Bearer %s', api)
+        self.assertIn('repo-visibility', api)
+        self.assertIn('VIS="$(cat "$R/repo-visibility"', task)
+        self.assertLess(api.index('request_repo "$BASE_CFG"'), api.index('Authorization: Bearer %s'))
+
+    def test_public_mode_hides_token_and_private_mode_reveals_it(self):
+        view = VIEW.read_text(encoding="utf-8")
+        self.assertIn("var isPrivate = visibilitySelect.value == 'private';", view)
+        self.assertIn("tokenRow.classList.toggle('myupdate-token-hidden', !isPrivate);", view)
+        self.assertIn("visibilitySelect.addEventListener('change', syncTokenVisibility);", view)
 
     def test_status_messages_are_separate_blocks(self):
         source = VIEW.read_text(encoding="utf-8")
@@ -139,7 +153,9 @@ class TaskSubmissionContractTests(unittest.TestCase):
         self.assertIn("fs.mkdir(upgrade_gate, 0o700)", stop)
         self.assertIn("process_alive(gate_pid)", stop)
         self.assertIn("if [ \"$ACTION\" = upgrade ]; then write_status cancelled '升级任务已取消，尚未开始刷写'", task)
-        self.assertIn("if ! run_child sysupgrade -T \"$R/firmware.bin\"; then", task)
+        self.assertIn('ubus call system validate_firmware_image', task)
+        self.assertIn('run_child "$SYSUPGRADE_BIN" --test "$SYSUPGRADE_IMAGE"', task)
+        self.assertIn('run_child ubus call rpc-sys upgrade_start', task)
         self.assertIn("fi\ncancel_if_requested\n# Partition layout matters", task)
         self.assertIn("cancel_if_requested\nif ! run_child /bin/sh", task)
         self.assertIn("cancel_if_requested\nwrite_status upgrading", task)
@@ -148,7 +164,9 @@ class TaskSubmissionContractTests(unittest.TestCase):
         gate_wait = task.split('while ! mkdir "$R/upgrade-gate"', 1)[1].split("UPGRADE_GATE_HELD=1", 1)[0]
         self.assertIn('kill -0 "$GATE_PID"', gate_wait)
         self.assertNotIn("GATE_CMD=", gate_wait)
-        self.assertIn('exec sysupgrade -v "$R/firmware.bin"', task)
+        self.assertIn('run_child ubus call rpc-sys upgrade_start', task)
+        self.assertIn('find_sysupgrade_process()', task)
+        self.assertIn('upgrade-started', task)
 
     def test_every_task_is_correlated_by_id_across_rpc_scheduler_and_status(self):
         rpc = RPC.read_text(encoding="utf-8")
@@ -255,7 +273,7 @@ class TaskSubmissionContractTests(unittest.TestCase):
         cancel = task.index("cancel_if_requested", gate)
         commit = task.index("write_status upgrading", cancel)
         release = task.index('rmdir "$R/upgrade-gate"', commit)
-        flash = task.index('exec sysupgrade -v "$R/firmware.bin"', release)
+        flash = task.index('run_child ubus call rpc-sys upgrade_start', release)
         self.assertIn("fs.mkdir(upgrade_gate, 0o700)", stop)
         self.assertIn("process_alive(gate_pid)", stop)
         self.assertIn("fs.writefile(RUNTIME + '/cancel'", stop)
@@ -306,14 +324,32 @@ class TaskSubmissionContractTests(unittest.TestCase):
         self.assertIn('finish_task_if_incomplete "$RUN_ACTION" "$RUN_ID"', run_task)
         self.assertLess(run_task.index("finish_task_if_incomplete"), run_task.index('if [ -d "$R/task.lock" ]'))
 
+    def test_upgrade_uses_native_lede_25_12_rpc_validation_and_start(self):
+        acl = json.loads((ROOT / "luci-app-myupdate/root/usr/share/rpcd/acl.d/luci-app-myupdate.json").read_text(encoding="utf-8"))
+        task = TASK.read_text(encoding="utf-8")
+        rpc_acl = acl["luci-app-myupdate"]
+        self.assertIn("upgrade_start", rpc_acl["read"]["ubus"]["rpc-sys"])
+        self.assertIn("validate_firmware_image", rpc_acl["write"]["ubus"]["system"])
+        self.assertIn('ln "$R/firmware.bin" "$SYSUPGRADE_IMAGE"', task)
+        self.assertIn("native_upgrade_alive", RPC.read_text(encoding="utf-8"))
+
+    def test_scheduler_keeps_upgrade_state_only_while_native_sysupgrade_is_alive(self):
+        scheduler = (ROOT / "luci-app-myupdate/root/usr/libexec/myupdate/scheduler.sh").read_text(encoding="utf-8")
+        finish = scheduler.split("finish_task_if_incomplete() {", 1)[1].split("\n}", 1)[0]
+        self.assertIn('cat "$R/sysupgrade.pid"', finish)
+        self.assertIn('task_is_sysupgrade "$SYSUPGRADE_PID"', finish)
+        self.assertIn('upgrade-started', finish)
+
     def test_upgrade_action_remains_confirmed_and_backend_revalidates_before_flash(self):
         view = VIEW.read_text(encoding="utf-8")
         task = (ROOT / "luci-app-myupdate/root/usr/libexec/myupdate/task.sh").read_text(encoding="utf-8")
         self.assertIn("if (!confirm(_('确定升级吗？", view)
         self.assertIn("submitTask(callUpgrade", view)
         self.assertIn('verify-image.sh \"$R/firmware.bin\" \"$HASH\" \"$SIZE\"', task)
-        self.assertIn('sysupgrade -T \"$R/firmware.bin\"', task)
-        self.assertIn('exec sysupgrade -v \"$R/firmware.bin\"', task)
+        self.assertIn('system validate_firmware_image', task)
+        self.assertIn('run_child "$SYSUPGRADE_BIN" --test \"$SYSUPGRADE_IMAGE\"', task)
+        self.assertIn('rpc-sys upgrade_start', task)
+        self.assertIn('"keep":true', task)
 
 
 if __name__ == "__main__":

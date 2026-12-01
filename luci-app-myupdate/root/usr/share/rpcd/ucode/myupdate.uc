@@ -90,6 +90,8 @@ function read_status() {
 	let owner = trim(fs.readfile(RUNTIME + '/task-owner') || '');
 	let pid = trim(fs.readfile(RUNTIME + '/task.pid') || '');
 	let scheduler_pid = trim(fs.readfile(RUNTIME + '/scheduler.pid') || '');
+	let sysupgrade_pid = trim(fs.readfile(RUNTIME + '/sysupgrade.pid') || '');
+	let native_upgrade_alive = process_is_sysupgrade(sysupgrade_pid);
 	let scheduler_alive = process_is_scheduler(scheduler_pid);
 
 	// Correlate every visible state with the unique request ID. An old
@@ -143,7 +145,7 @@ function read_status() {
 		// A live sysupgrade or the task shell at the upgrading commit point is
 		// never cancelled. If that process has exited, stale recovery may proceed.
 		if (status.state == 'upgrading' &&
-		    (process_is_sysupgrade(pid) || process_is_task_shell(pid)))
+		    (native_upgrade_alive || process_is_sysupgrade(pid) || process_is_task_shell(pid)))
 			return status;
 		if ((action == 'upgrade' || locked_action == 'upgrade') && process_is_sysupgrade(pid))
 			return status;
@@ -192,7 +194,7 @@ function read_status() {
 			return status;
 		}
 	}
-	else if (status.state == 'upgrading' && (process_is_sysupgrade(pid) || process_is_task_shell(pid))) {
+	else if (status.state == 'upgrading' && (native_upgrade_alive || process_is_sysupgrade(pid) || process_is_task_shell(pid))) {
 		status.busy = true;
 		return status;
 	}
@@ -245,6 +247,14 @@ function get_config() {
 	if (!out.repo_url && out.repo_owner && out.repo_name)
 		out.repo_url = 'https://github.com/' + out.repo_owner + '/' + out.repo_name;
 	out.token_configured = !!trim(fs.readfile(TOKEN) || '');
+	// This repository is the public upstream used by the default build.
+	// A stale "private" UCI value from the former UI must not force users
+	// to enter a token for a repository which is publicly readable.
+	let normalized_repo = replace(replace(trim(out.repo_url || ''), /\.git$/, ''), /\/$/, '');
+	if (normalized_repo == 'https://github.com/RodmanWang/mylede')
+		out.repo_visibility = 'public';
+	else
+		out.repo_visibility = out.repo_visibility == 'private' ? 'private' : 'public';
 	return out;
 }
 function valid_string(v, max) {

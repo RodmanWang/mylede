@@ -43,6 +43,7 @@ case "$EXPR" in
 	*@.assets*name*) printf '%s\n' manifest.json manifest.minisig firmware.bin ;;
 	*@.assets*id*) printf '%s\n' 101 102 103 ;;
 	*@.state*) sed -n 's/.*"state":"\([^"]*\)".*/\1/p' "$FILE" ;;
+	*@.valid*) printf '%s\n' true ;;
 	*@.task_id*) sed -n 's/.*"task_id":"\([^"]*\)".*/\1/p' "$FILE" ;;
 esac
 EOF
@@ -94,7 +95,23 @@ EOF
 cat > "$TMP/bin/sysupgrade" <<'EOF'
 #!/bin/sh
 printf '%s\n' "$*" >> "$MYUPDATE_TEST_SYSUPGRADE_LOG"
-exit 0
+case "$1" in
+	--test) exit 0 ;;
+	-v) sleep 30 ;;
+esac
+EOF
+cat > "$TMP/bin/ubus" <<'EOF'
+#!/bin/sh
+case "$2:$3" in
+	system:validate_firmware_image)
+		printf '%s\n' '{"valid":true,"forcable":true}'
+		;;
+	rpc-sys:upgrade_start)
+		"$MYUPDATE_TEST_SYSUPGRADE_BIN" -v "$MYUPDATE_SYSUPGRADE_IMAGE" &
+		printf '%s\n' "$!" > "$MYUPDATE_TEST_SYSUPGRADE_PID"
+		;;
+	*) exit 2 ;;
+esac
 EOF
 
 chmod 0755 "$TMP/bin/"* "$TMP/libexec/"*
@@ -108,6 +125,10 @@ export MYUPDATE_TEST_SIZE="$SIZE"
 export MYUPDATE_TEST_HASH="$HASH"
 export MYUPDATE_TEST_KEY="$KEY"
 export MYUPDATE_TEST_SYSUPGRADE_LOG="$TMP/sysupgrade.log"
+export MYUPDATE_SYSUPGRADE_IMAGE="$TMP/firmware.bin"
+export MYUPDATE_SYSUPGRADE_BIN="$TMP/bin/sysupgrade"
+export MYUPDATE_TEST_SYSUPGRADE_BIN="$TMP/bin/sysupgrade"
+export MYUPDATE_TEST_SYSUPGRADE_PID="$TMP/sysupgrade.pid"
 
 run_task() {
 	MYUPDATE_TASK_ID="$2" sh "$TASK" "$1"
@@ -141,8 +162,11 @@ run_task upgrade upgrade-task-001
 grep -q '"state":"upgrading"' "$MYUPDATE_RUNTIME_DIR/status.json"
 [ ! -d "$MYUPDATE_RUNTIME_DIR/upgrade-gate" ]
 [ ! -e "$MYUPDATE_RUNTIME_DIR/task-child.pid" ]
-grep -q '^-T ' "$MYUPDATE_TEST_SYSUPGRADE_LOG"
+grep -q '^--test ' "$MYUPDATE_TEST_SYSUPGRADE_LOG"
 grep -q '^-v ' "$MYUPDATE_TEST_SYSUPGRADE_LOG"
+[ -s "$MYUPDATE_TEST_SYSUPGRADE_PID" ]
+kill "$(cat "$MYUPDATE_TEST_SYSUPGRADE_PID")" 2>/dev/null || true
+rm -f "$MYUPDATE_TEST_SYSUPGRADE_PID" "$MYUPDATE_SYSUPGRADE_IMAGE"
 # The fixture sysupgrade returns instead of rebooting, so emulate scheduler cleanup.
 rm -rf "$MYUPDATE_RUNTIME_DIR/task.lock"
 rm -f "$MYUPDATE_RUNTIME_DIR/task.pid" "$MYUPDATE_RUNTIME_DIR/task-owner" "$MYUPDATE_RUNTIME_DIR/task-action" "$MYUPDATE_RUNTIME_DIR/task-id"

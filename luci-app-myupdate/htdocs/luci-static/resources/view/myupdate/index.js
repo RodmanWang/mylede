@@ -2,32 +2,19 @@
 'require view';
 'require form';
 'require rpc';
-'require fs';
 'require ui';
 'require poll';
 
 var callStatus = rpc.declare({ object: 'myupdate', method: 'get_status' });
 var callConfig = rpc.declare({ object: 'myupdate', method: 'get_config' });
 var callListKeepPaths = rpc.declare({ object: 'myupdate', method: 'list_keep_paths', params: [ 'path' ] });
-function callControl(method, params) {
-	return fs.exec('/usr/libexec/myupdate/control.sh', [ method ].concat(params || [])).then(function(result) {
-		if (!result || result.code !== 0)
-			throw new Error(result && result.stderr ? result.stderr.trim() : _('MyUpdate 后台命令执行失败'));
-		var reply;
-		try { reply = JSON.parse(result.stdout || '{}'); }
-		catch (error) { throw new Error(_('MyUpdate 后台返回了无效数据')); }
-		if (!reply || typeof reply != 'object')
-			throw new Error(_('MyUpdate 后台返回了无效数据'));
-		return reply;
-	});
-}
-var callToken = function(token) { return callControl('set_token', [ token ]); };
-var callCheck = function() { return callControl('start_check'); };
-var callDownload = function() { return callControl('start_download'); };
-var callUpload = function(uploadId) { return callControl('start_upload', [ uploadId ]); };
-var callDiscardUpload = function(uploadId) { return callControl('discard_upload', [ uploadId ]); };
-var callUpgrade = function() { return callControl('start_upgrade'); };
-var callStop = function() { return callControl('stop_task'); };
+var callToken = rpc.declare({ object: 'myupdate', method: 'set_token', params: [ 'token' ] });
+var callCheck = rpc.declare({ object: 'myupdate', method: 'start_check' });
+var callDownload = rpc.declare({ object: 'myupdate', method: 'start_download' });
+var callUpload = rpc.declare({ object: 'myupdate', method: 'start_upload', params: [ 'upload_id' ] });
+var callDiscardUpload = rpc.declare({ object: 'myupdate', method: 'discard_upload', params: [ 'upload_id' ] });
+var callUpgrade = rpc.declare({ object: 'myupdate', method: 'start_upgrade' });
+var callStop = rpc.declare({ object: 'myupdate', method: 'stop_task' });
 
 function formatBytes(value) {
 	var n = Number(value || 0);
@@ -154,6 +141,7 @@ return view.extend({
 		visibility.value('public', _('公开'));
 		visibility.value('private', _('私有'));
 		visibility.default = 'public';
+		visibility.cfgvalue = function() { return cfg.repo_visibility || 'public'; };
 		var originalVisibilityRender = visibility.renderWidget;
 		visibility.renderWidget = function() { return E('div', { 'class': 'myupdate-field-visibility' }, [ originalVisibilityRender.apply(this, arguments) ]); };
 
@@ -769,6 +757,8 @@ return view.extend({
 					tokenRow.classList.toggle('myupdate-token-visible', isPrivate);
 					tokenRow.classList.toggle('myupdate-token-hidden', !isPrivate);
 					tokenRow.setAttribute('aria-hidden', isPrivate ? 'false' : 'true');
+					if (repoGrid)
+						repoGrid.classList.toggle('myupdate-public-repo', !isPrivate);
 					if (tokenDescription)
 						tokenDescription.style.display = isPrivate ? '' : 'none';
 				};
@@ -830,6 +820,8 @@ return view.extend({
 				.myupdate-settings-heading h3{margin:0;color:var(--text-color-high,#253246);font-size:1.02rem;font-weight:750}
 				.myupdate-settings-heading p{margin:4px 0 0;color:var(--gray-color-medium,#748094);font-size:.86em;line-height:1.4}
 				.myupdate-repo-grid{display:grid;grid-template-columns:515px 110px 471px;gap:14px;width:1124px;min-width:1124px;max-width:none;justify-content:start;align-items:start}
+				.myupdate-repo-grid.myupdate-public-repo{grid-template-columns:minmax(0,515px) 110px;width:min(100%,639px);min-width:0;max-width:100%}
+				.myupdate-repo-grid.myupdate-public-repo>.myupdate-token-hidden{display:none!important}
 				.myupdate-repo-grid>.cbi-value{display:block;width:auto;min-width:0;margin:0;padding:0 0 8px;border-bottom:1px solid var(--border-color-low,#edf0f4)}
 				.myupdate-repo-grid>.cbi-value:has(.myupdate-field-visibility){display:block!important;border-bottom:0!important;box-shadow:none!important}
 				.myupdate-repo-grid>.cbi-value:has(.myupdate-field-visibility) .cbi-value-title{display:block!important;float:none!important;width:auto!important}
