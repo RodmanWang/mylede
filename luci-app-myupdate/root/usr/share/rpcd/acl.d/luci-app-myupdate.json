@@ -1,6 +1,6 @@
 {
   "luci-app-myupdate": {
-    "description": "MyUpdate firmware update manager",
+    "description": "MyUpdate firmware update manager for LEDE 25.12",
     "read": {
       "uci": [
         "myupdate"
@@ -17,38 +17,18 @@
       "cgi-io": [
         "upload"
       ],
-      "file": {
-        "/tmp/myupdate/manual-upload-*.bin": [
-          "write"
-        ],
-        "/usr/libexec/myupdate/control.sh start_check": [
-          "exec"
-        ],
-        "/usr/libexec/myupdate/control.sh start_download": [
-          "exec"
-        ],
-        "/usr/libexec/myupdate/control.sh start_upload u*": [
-          "exec"
-        ],
-        "/usr/libexec/myupdate/control.sh start_upgrade": [
-          "exec"
-        ],
-        "/usr/libexec/myupdate/control.sh stop_task": [
-          "exec"
-        ],
-        "/usr/libexec/myupdate/control.sh discard_upload u*": [
-          "exec"
-        ],
-        "/usr/libexec/myupdate/control.sh set_token *": [
-          "exec"
-        ]
-      },
       "uci": [
         "myupdate"
       ],
       "ubus": {
-        "file": [
-          "exec"
+        "myupdate": [
+          "set_token",
+          "start_check",
+          "start_download",
+          "start_upload",
+          "discard_upload",
+          "start_upgrade",
+          "stop_task"
         ]
       }
     }

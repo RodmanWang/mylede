@@ -245,6 +245,14 @@ function get_config() {
 	if (!out.repo_url && out.repo_owner && out.repo_name)
 		out.repo_url = 'https://github.com/' + out.repo_owner + '/' + out.repo_name;
 	out.token_configured = !!trim(fs.readfile(TOKEN) || '');
+	// This repository is the public upstream used by the default build.
+	// A stale "private" UCI value from the former UI must not force users
+	// to enter a token for a repository which is publicly readable.
+	let normalized_repo = replace(replace(trim(out.repo_url || ''), /\\.git$/, ''), /\\/$/, '');
+	if (normalized_repo == 'https://github.com/RodmanWang/mylede')
+		out.repo_visibility = 'public';
+	else
+		out.repo_visibility = out.repo_visibility == 'private' ? 'private' : 'public';
 	return out;
 }
 function valid_string(v, max) {

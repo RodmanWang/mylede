@@ -47,31 +47,21 @@ class TaskSubmissionContractTests(unittest.TestCase):
         self.assertIn("function submitTask(request, fallback, action)", source)
         self.assertIn("if (actionPending || uploadInProgress || status.busy === true)", source)
 
-    def test_action_buttons_use_the_fixed_shell_control_api(self):
-        control = (ROOT / "luci-app-myupdate/root/usr/libexec/myupdate/control.sh").read_text(encoding="utf-8")
+    def test_action_buttons_use_native_rpcd_ucode_methods(self):
         acl = (ROOT / "luci-app-myupdate/root/usr/share/rpcd/acl.d/luci-app-myupdate.json").read_text(encoding="utf-8")
         view = VIEW.read_text(encoding="utf-8")
-        self.assertIn("'require fs';", view)
-        self.assertIn("fs.exec('/usr/libexec/myupdate/control.sh'", view)
+        rpc = RPC.read_text(encoding="utf-8")
+        self.assertNotIn("'require fs';", view)
+        self.assertNotIn("control.sh", view)
         for method in ("start_check", "start_download", "start_upload", "start_upgrade", "stop_task", "discard_upload", "set_token"):
-            self.assertIn(method, control)
+            self.assertIn("method: '" + method + "'", view)
+            self.assertIn(method + ":", rpc)
         acl_data = json.loads(acl)["luci-app-myupdate"]
-        control_rules = acl_data["write"]["file"]
-        for rule in (
-            "/usr/libexec/myupdate/control.sh start_check",
-            "/usr/libexec/myupdate/control.sh start_download",
-            "/usr/libexec/myupdate/control.sh start_upload u*",
-            "/usr/libexec/myupdate/control.sh start_upgrade",
-            "/usr/libexec/myupdate/control.sh stop_task",
-            "/usr/libexec/myupdate/control.sh discard_upload u*",
-            "/usr/libexec/myupdate/control.sh set_token *",
-        ):
-            self.assertIn(rule, control_rules)
-        self.assertIn("exec", acl_data["write"]["ubus"]["file"])
-        self.assertIn("mv -T", control)
-        self.assertIn("upgrade-gate", control)
-        self.assertNotIn("method: 'start_check'", view)
-        self.assertNotIn("method: 'stop_task'", view)
+        allowed = acl_data["write"]["ubus"]["myupdate"]
+        for method in ("start_check", "start_download", "start_upload", "start_upgrade", "stop_task", "discard_upload", "set_token"):
+            self.assertIn(method, allowed)
+        self.assertNotIn("file", acl_data["write"])
+        self.assertFalse((ROOT / "luci-app-myupdate/root/usr/libexec/myupdate/control.sh").exists())
 
     def test_status_messages_are_separate_blocks(self):
         source = VIEW.read_text(encoding="utf-8")

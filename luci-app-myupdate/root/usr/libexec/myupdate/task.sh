@@ -180,6 +180,11 @@ if ! run_child "$LIBEXEC"/github-api.sh "$OWNER" "$REPO" "$VIS" "$CHANNEL"; then
 	write_status error "${API_ERROR:-查询 GitHub Release 失败}" false false false
 	exit 1
 fi
+# github-api.sh determines repository visibility from GitHub itself. Public
+# repositories never receive an Authorization header, even if stale UCI
+# settings still say "private".
+VIS="$(cat "$R/repo-visibility" 2>/dev/null || printf '%s' "$VIS")"
+case "$VIS" in public|private) ;; *) write_status error '无法确定 GitHub 仓库可见性' false false false; exit 1;; esac
 cancel_if_requested
 REL="$R/release.json"
 TAG="$(jsonfilter -i "$REL" -e '@.tag_name' 2>/dev/null || true)"
