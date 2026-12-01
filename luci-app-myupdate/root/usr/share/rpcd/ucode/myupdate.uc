@@ -385,9 +385,18 @@ function start_task(action) {
 
 		// Publish a complete request by atomically renaming a private temporary
 		// directory. The rpcd handler never forks or waits for a child process.
-		temp_dir = fs.mkdtemp(RUNTIME + '/request.XXXXXX');
+		// The LEDE 25.12 ucode fs module does not provide mkdtemp().
+		// Allocate a private directory using the supported mkdir() API and
+		// retry name collisions without invoking an unavailable function.
+		for (let i = 0; i < 16; i++) {
+			let candidate = RUNTIME + '/request.' + time() + '.' + i;
+			if (fs.mkdir(candidate, 0o700) === true) {
+				temp_dir = candidate;
+				break;
+			}
+		}
 		if (temp_dir == null)
-			return { ok: false, error: '无法创建任务请求：' + (fs.error() || '未知文件系统错误') };
+			return { ok: false, error: '无法创建任务请求目录：' + (fs.error() || '目录名冲突或文件系统错误') };
 
 		action_file = temp_dir + '/action';
 		if (fs.writefile(action_file, action + '\n') == null)

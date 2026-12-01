@@ -17,7 +17,9 @@ class TaskSubmissionContractTests(unittest.TestCase):
             self.assertIn("%s: {" % method, RPC)
 
     def test_task_submission_is_published_as_an_atomic_request(self):
-        self.assertIn("fs.mkdtemp(RUNTIME + '/request.XXXXXX')", RPC)
+        self.assertIn("fs.mkdir(candidate, 0o700)", RPC)
+        self.assertIn("time() + '.' + i", RPC)
+        self.assertNotIn("fs.mkdtemp(", RPC)
         self.assertIn("fs.rename(temp_dir, REQUEST)", RPC)
         self.assertIn("request", SCHEDULER)
         self.assertIn("mv", SCHEDULER)
