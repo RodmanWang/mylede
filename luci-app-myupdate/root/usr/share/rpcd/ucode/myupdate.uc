@@ -581,12 +581,15 @@ function start_task(action, upload_id) {
 			error = '无法记录手动上传文件编号：' + (fs.error() || '未知文件系统错误');
 		else if (action == 'upload' && fs.chmod(temp_dir + '/upload-id', 0o600) !== true)
 			error = '无法设置手动上传编号权限：' + (fs.error() || '未知文件系统错误');
-		else if (fs.rename(temp_dir, REQUEST) !== true)
-			error = '任务队列已被占用或无法发布请求：' + (fs.error() || '未知文件系统错误');
 		else {
-			temp_dir = null;
-			action_file = null;
-			return { ok: true, queued: true, task_id: request_id, message: '任务请求已排队，后台服务将在数秒内执行' };
+			stage = '发布任务请求队列';
+			if (fs.rename(temp_dir, REQUEST) !== true)
+				error = '任务队列已被占用或无法发布请求：' + (fs.error() || '未知文件系统错误');
+			else {
+				temp_dir = null;
+				action_file = null;
+				return { ok: true, queued: true, task_id: request_id, message: '任务请求已排队，后台服务将在数秒内执行' };
+			}
 		}
 	}
 	catch (e) {
