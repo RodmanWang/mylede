@@ -22,7 +22,7 @@ stop_workers() {
 	PIDS=""
 }
 cancelled() {
-	if [ -e $R/cancel ]; then
+	if [ -e "$R/cancel" ]; then
 		stop_workers
 		fail '下载任务已被新的操作取消'
 	fi

@@ -15,7 +15,7 @@ class DownloadProgressContractTests(unittest.TestCase):
         self.assertIn('"percent":%s', DOWNLOAD)
         self.assertIn('"downloaded_bytes":%s', DOWNLOAD)
         self.assertIn('"total_bytes":%s', DOWNLOAD)
-        self.assertIn('mv "$PROGRESS_TMP" /tmp/myupdate/progress.json', DOWNLOAD)
+        self.assertIn('mv "$PROGRESS_TMP" "$R/progress.json"', DOWNLOAD)
 
     def test_download_progress_is_exposed_to_luci(self):
         self.assertIn("progress_raw = fs.readfile(RUNTIME + '/progress.json')", RPC)
@@ -28,7 +28,7 @@ class DownloadProgressContractTests(unittest.TestCase):
 
     def test_download_workers_poll_cooperative_cancel_and_are_reaped(self):
         self.assertIn("cancelled()", DOWNLOAD)
-        self.assertIn("[ -e /tmp/myupdate/cancel ]", DOWNLOAD)
+        self.assertIn('if [ -e "$R/cancel" ]; then', DOWNLOAD)
         self.assertIn("stop_workers", DOWNLOAD)
         self.assertIn("for pid in $PIDS; do wait", DOWNLOAD)
 
@@ -62,7 +62,7 @@ class DownloadProgressContractTests(unittest.TestCase):
         self.assertIn("verify-manifest.sh", TASK)
         self.assertIn("verify-image.sh", TASK)
         self.assertLess(TASK.index("verify-manifest.sh"),
-                        TASK.index('github-download-asset.sh "$OWNER" "$REPO" "$VIS" "$ASSET_ID"'))
+                        TASK.index('"$LIBEXEC_DIR/github-download-asset.sh" "$OWNER" "$REPO" "$VIS" "$ASSET_ID"'))
         self.assertIn("image_verified", TASK)
 
 
