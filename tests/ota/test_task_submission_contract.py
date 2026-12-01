@@ -149,6 +149,14 @@ class TaskSubmissionContractTests(unittest.TestCase):
         self.assertLess(clear, lock)
         self.assertNotIn('rm -f "$R/cancel"', task[lock:task.index("fi", lock)])
 
+    def test_rpc_refuses_new_actions_while_sysupgrade_pid_survives_missing_lock(self):
+        rpc = RPC.read_text(encoding="utf-8")
+        start = rpc.split("function start_task(action, upload_id)", 1)[1].split("\nreturn { myupdate:", 1)[0]
+        status = rpc.split("function read_status()", 1)[1].split("\nfunction get_config()", 1)[0]
+        self.assertIn("process_is_sysupgrade(current_task_pid)", start)
+        self.assertIn("status.state == 'upgrading' || process_is_task_shell(pid)", status)
+        self.assertIn("process_is_sysupgrade(pid)", status)
+
     def test_stop_waits_until_startup_identity_exists(self):
         rpc = RPC.read_text(encoding="utf-8")
         stop = rpc.split("function stop_task() {", 1)[1].split("function start_task(", 1)[0]
