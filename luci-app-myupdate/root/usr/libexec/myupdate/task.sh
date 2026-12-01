@@ -37,6 +37,19 @@ if [ -n "$UPLOAD_ID" ]; then printf '%s\n' "$UPLOAD_ID" > "$R/task-upload-id"; c
 rm -f "$R/progress.json"
 CHILD_PIDS=""
 cleanup_task() {
+	if [ -e "$R/cancel" ]; then
+		CLEANUP_STATE="$(jsonfilter -i "$R/status.json" -e '@.state' 2>/dev/null || true)"
+		case "$CLEANUP_STATE" in
+			running|queued|downloading|verifying|cancelling)
+				if [ "$ACTION" = upgrade ]; then
+					write_status cancelled '升级任务已取消，尚未开始刷写' false false false
+				else
+					write_status cancelled '任务已取消并完成清理' false false false
+				fi
+				;;
+			esac
+		rm -f "$R/cancel" "$R/progress.json"
+	fi
 	for child in $CHILD_PIDS; do kill "$child" 2>/dev/null || true; done
 	for child in $CHILD_PIDS; do wait "$child" 2>/dev/null || true; done
 	[ -z "$LOCAL_UPLOAD_IMAGE" ] || rm -f "$LOCAL_UPLOAD_IMAGE"
