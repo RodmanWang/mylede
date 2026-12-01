@@ -104,6 +104,9 @@ class TaskSubmissionContractTests(unittest.TestCase):
         self.assertIn("cancel_if_requested\nwrite_status upgrading", task)
         self.assertIn("write_status upgrading", task)
         self.assertIn('while ! mkdir "$R/upgrade-gate"', task)
+        gate_wait = task.split('while ! mkdir "$R/upgrade-gate"', 1)[1].split("UPGRADE_GATE_HELD=1", 1)[0]
+        self.assertIn('kill -0 "$GATE_PID"', gate_wait)
+        self.assertNotIn("GATE_CMD=", gate_wait)
         self.assertIn('exec sysupgrade -v "$R/firmware.bin"', task)
 
     def test_every_task_is_correlated_by_id_across_rpc_scheduler_and_status(self):
