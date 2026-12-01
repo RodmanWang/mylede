@@ -117,7 +117,22 @@ trap 'exit 143' HUP INT TERM
 
 recover_stale_task() {
 	cleanup_stale_upgrade_gate
-	[ -d "$R/task.lock" ] || return 0
+	if [ ! -d "$R/task.lock" ]; then
+		if [ -d "$R/dispatch" ]; then
+			DISPATCH_ACTION="$(cat "$R/dispatch/action" 2>/dev/null || true)"
+			DISPATCH_ID="$(cat "$R/dispatch/id" 2>/dev/null || true)"
+			DISPATCH_UPLOAD_ID="$(cat "$R/dispatch/upload-id" 2>/dev/null || true)"
+			stop_orphaned_task_child
+			[ -n "$DISPATCH_ID" ] && finish_task_if_incomplete "$DISPATCH_ACTION" "$DISPATCH_ID"
+			if [ "$DISPATCH_ACTION" = upload ] && printf '%s' "$DISPATCH_UPLOAD_ID" | grep -Eq '^u[0-9a-z]+-[0-9a-z]+$'; then
+				rm -f "$R/manual-upload-$DISPATCH_UPLOAD_ID.bin"
+			fi
+			rm -rf "$R/dispatch"
+		else
+			stop_orphaned_task_child
+		fi
+		return 0
+	fi
 	ACTION="$(cat "$R/task-action" 2>/dev/null || cat "$R/dispatch/action" 2>/dev/null || true)"
 	OWNER="$(cat "$R/task-owner" 2>/dev/null || true)"
 	PID="$(cat "$R/task.pid" 2>/dev/null || true)"
