@@ -146,6 +146,7 @@ class TaskSubmissionContractTests(unittest.TestCase):
         self.assertIn("task-upload-id", clear)
         self.assertIn("dispatch/upload-id", clear)
         self.assertIn("let child_alive =", status)
+        self.assertIn("split(trim(fs.readfile(RUNTIME + '/task-child.pid') || ''), '\\n')[1]", status)
         self.assertIn("index(child_command, child_expected) >= 0", status)
         self.assertIn("if (child_alive)", status)
         self.assertIn("正在清理遗留辅助进程", status)
