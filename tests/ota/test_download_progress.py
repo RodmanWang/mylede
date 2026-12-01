@@ -503,6 +503,8 @@ class TestSchedulerRecoveryContract(unittest.TestCase):
 		self.assertIn('cat "$R/dispatch/action"', recovery)
 		self.assertIn('cat "$R/dispatch/id"', recovery)
 		self.assertIn('cat "$R/dispatch/upload-id"', recovery)
+		self.assertIn('if [ ! -d "$R/task.lock" ]; then', recovery)
+		self.assertIn('finish_task_if_incomplete "$DISPATCH_ACTION" "$DISPATCH_ID"', recovery)
 		self.assertIn('rm -f "$R/manual-upload-$STALE_UPLOAD_ID.bin"', recovery)
 		self.assertIn('&& task_is_sysupgrade "$PID"', recovery)
 		self.assertIn('[ "$ACTION" = upgrade ] && [ "$STATE" = upgrading ] && task_is_task_shell "$PID"', recovery)
