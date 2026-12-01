@@ -157,7 +157,7 @@ class DownloadProgressContractTests(unittest.TestCase):
         self.assertIn('if [ "$STATE" = upgrading ]; then', init)
         self.assertIn('*sysupgrade*', init)
         self.assertIn('while kill -0 "$PID" 2>/dev/null; do sleep 2; done', init)
-        self.assertIn('CURRENT_CMD="$(tr', init)
+        self.assertIn('TASK_CMD="$(tr', init)
         self.assertIn('if [ "$STATE" = upgrading ]; then', init)
         self.assertNotIn('[ "$ACTION" != upgrade ]', init)
         self.assertIn('recover_stale_task()', scheduler)
