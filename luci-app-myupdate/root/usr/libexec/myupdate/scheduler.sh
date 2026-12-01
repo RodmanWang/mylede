@@ -172,7 +172,13 @@ process_manual_request() {
 	# owns the execution lock and task.sh reuses it for this dispatch.
 	printf '%s\n' "$REQUEST_ACTION" > "$R/task-action"
 	printf '%s\n' "$REQUEST_ID" > "$R/task-id"
+	if [ "$REQUEST_ACTION" = upload ]; then
+		printf '%s\n' "$REQUEST_UPLOAD_ID" > "$R/task-upload-id"
+	else
+		rm -f "$R/task-upload-id"
+	fi
 	chmod 600 "$R/task-action" "$R/task-id"
+	[ ! -e "$R/task-upload-id" ] || chmod 600 "$R/task-upload-id"
 	rm -rf "$CLAIM_DIR"
 	logger -t myupdate "开始执行 LuCI 请求的任务：$REQUEST_ACTION"
 	TASK_RC=0
@@ -181,7 +187,7 @@ process_manual_request() {
 	[ -n "$FINAL_ID" ] || FINAL_ID="$(jsonfilter -i "$R/status.json" -e '@.task_id' 2>/dev/null || true)"
 	finish_task_if_incomplete "$REQUEST_ACTION" "$FINAL_ID"
 	[ "$TASK_RC" -eq 0 ] || logger -t myupdate "LuCI 请求的任务执行失败：$REQUEST_ACTION（退出码 $TASK_RC）"
-	rm -f "$R/task.pid" "$R/task-owner" "$R/task-action" "$R/task-id"
+	rm -f "$R/task.pid" "$R/task-owner" "$R/task-action" "$R/task-id" "$R/task-upload-id"
 	rmdir "$R/task.lock" 2>/dev/null || true
 }
 
