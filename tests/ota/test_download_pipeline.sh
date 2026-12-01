@@ -38,8 +38,8 @@ case "$RANGE" in
 		printf '206'
 		;;
 	[0-9]*-[0-9]*)
-		START="\${RANGE%-*}"
-		END="\${RANGE#*-}"
+		START="${RANGE%-*}"
+		END="${RANGE#*-}"
 		COUNT=$((END - START + 1))
 		printf 'HTTP/2 206\r\nContent-Range: bytes %s-%s/8388608\r\n\r\n' "$START" "$END" > "$HEADER_FILE"
 		dd if="$MYUPDATE_TEST_PAYLOAD" of="$BODY_FILE" bs=1 skip="$START" count="$COUNT" 2>/dev/null
