@@ -117,6 +117,7 @@ return view.extend({
 		var manualUploadWaitPolls = 0;
 		var statusRequestSerial = 0;
 		var expectedTaskId = status.task_id || '';
+		var expectedTaskAction = status.action || '';
 		var actionPending = false;
 		var uploadInProgress = false;
 		var notify = createInlineNotifier(noticeNode);
@@ -451,6 +452,7 @@ return view.extend({
 				return Promise.resolve({ ok: false, error: _('已有任务正在执行，请等待完成或先停止任务。') });
 			actionPending = true;
 			expectedTaskId = '';
+			expectedTaskAction = action;
 			status = Object.assign({}, status, {
 				state: 'submitting', action: action, busy: false,
 				message: '正在提交' + ({ check: '检查更新', download: '下载验证', upgrade: '执行升级' }[action] || '任务') + '请求'
@@ -459,8 +461,10 @@ return view.extend({
 			return Promise.resolve().then(request).then(function(promise) {
 				return reportTaskStart(Promise.resolve(promise), fallback, notify);
 			}).then(function(result) {
-				if (result && result.ok && result.queued && result.task_id)
+				if (result && result.ok && result.queued && result.task_id) {
 					expectedTaskId = result.task_id;
+					expectedTaskAction = action;
+				}
 				if (!result || !result.ok) {
 					actionPending = false;
 					return refreshStatus().then(function(st) {
@@ -511,6 +515,7 @@ return view.extend({
 					// rapid second click can start another upload to the same temp file.
 					uploadInProgress = true;
 					expectedTaskId = '';
+					expectedTaskAction = 'upload';
 					status = Object.assign({}, status, { state: 'uploading', action: 'upload', busy: false, message: '正在检查后台任务并准备上传' });
 					showStatus(statusText, status, progressFill, progressLabel, progressPanel, statusPanel, true);
 					return refreshStatus().then(function(st) {
@@ -533,8 +538,10 @@ return view.extend({
 							status = Object.assign({}, status, { state: 'submitting', action: 'upload', busy: false, message: '固件上传完成，正在提交验证请求' });
 							showStatus(statusText, status, progressFill, progressLabel, progressPanel, statusPanel, true);
 							return reportTaskStart(callUpload(manualUploadId), _('手动固件验证任务启动失败'), notify).then(function(result) {
-								if (result && result.ok && result.queued && result.task_id)
+								if (result && result.ok && result.queued && result.task_id) {
 									expectedTaskId = result.task_id;
+									expectedTaskAction = 'upload';
+								}
 								if (!result || !result.ok) {
 									manualUploadPending = false;
 									manualUploadTaskObserved = false;
@@ -656,6 +663,12 @@ return view.extend({
 					});
 					showStatus(statusText, status, progressFill, progressLabel, progressPanel,
 						statusPanel, actionPending || uploadInProgress);
+				}
+				if (expectedTaskId && st.task_id == expectedTaskId &&
+				    st.action == expectedTaskAction && !st.busy &&
+				    [ 'checked', 'current', 'downloaded', 'error', 'cancelled' ].indexOf(st.state) >= 0) {
+					expectedTaskId = '';
+					expectedTaskAction = '';
 				}
 			});
 		}, 3);
