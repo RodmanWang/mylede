@@ -27,7 +27,7 @@ jobs:
       - name: Install Minisign for device verifier integration test
         run: |
           sudo apt-get update
-          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y minisign aria2
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y minisign
 
       - name: Exercise signed OTA manifest verifier
         run: bash tests/ota/test_verify_manifest.sh
@@ -48,7 +48,7 @@ jobs:
       - name: Test MyUpdate scheduled task crash finalization
         run: sh tests/ota/test_scheduler_failure.sh
 
-      - name: Test MyUpdate eight-connection download and progress lifecycle
+      - name: Test MyUpdate built-in curl range download and progress lifecycle
         run: sh tests/ota/test_download_pipeline.sh
 
       - name: Verify real aria2 eight-way HTTP Range concurrency
