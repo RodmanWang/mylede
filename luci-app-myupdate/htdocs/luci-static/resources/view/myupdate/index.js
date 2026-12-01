@@ -40,7 +40,7 @@ function showStatus(node, s, progressFill, progressLabel, progressPanel, actionP
 			actionButtons[i].disabled = !!busy;
 		var stopButton = actionPanel.querySelector('.myupdate-action-stop');
 		if (stopButton) {
-			var stoppable = s.busy === true || state == 'queued' ||
+			var stoppable = (pending && state == 'submitting') || s.busy === true || state == 'queued' ||
 				[ 'running', 'downloading', 'verifying' ].indexOf(state) >= 0;
 			stopButton.disabled = !stoppable || state == 'upgrading' || state == 'cancelling';
 		}
