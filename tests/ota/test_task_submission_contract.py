@@ -198,6 +198,9 @@ class TaskSubmissionContractTests(unittest.TestCase):
         self.assertIn('rm -f "$CHILD_PID_FILE"', run_child)
         self.assertIn('CHILD_CMD="$(tr', reaper)
         self.assertIn('case "$CHILD_CMD" in *"$CHILD_EXPECTED"*)', reaper)
+        recovery = scheduler.split("recover_stale_task() {", 1)[1].split("\nprocess_manual_request() {", 1)[0]
+        self.assertNotIn('kill -TERM "$PID"', recovery)
+        self.assertNotIn('kill -TERM "$LEGACY_PID"', recovery)
         self.assertIn('kill -TERM "$CHILD_PID"', reaper)
         self.assertIn('kill -KILL "$CHILD_PID"', reaper)
         self.assertIn("write_task_cancelled()", scheduler)
