@@ -36,10 +36,12 @@ TASK_ID="${MYUPDATE_TASK_ID:-$(cat "$R/task-id" 2>/dev/null || true)}"
 printf '%s\n' "$TASK_ID" > "$R/task-id"
 chmod 600 "$R/task-id"
 if [ -n "$UPLOAD_ID" ]; then printf '%s\n' "$UPLOAD_ID" > "$R/task-upload-id"; chmod 600 "$R/task-upload-id"; fi
-rm -f "$R/progress.json"
+rm -f "$R/progress.json" "$R/upgrade-started"
 CHILD_PIDS=""
 CHILD_PID_FILE="$R/task-child.pid"
 UPGRADE_GATE_HELD=0
+SYSUPGRADE_IMAGE="${MYUPDATE_SYSUPGRADE_IMAGE:-/tmp/firmware.bin}"
+SYSUPGRADE_IMAGE_LINKED=0
 cleanup_task() {
 	for child in $CHILD_PIDS; do kill "$child" 2>/dev/null || true; done
 	for child in $CHILD_PIDS; do wait "$child" 2>/dev/null || true; done
@@ -48,6 +50,9 @@ cleanup_task() {
 		rm -f "$R/upgrade-gate/pid"
 		rmdir "$R/upgrade-gate" 2>/dev/null || true
 		UPGRADE_GATE_HELD=0
+	fi
+	if [ "$SYSUPGRADE_IMAGE_LINKED" = 1 ] && [ ! -e "$R/upgrade-started" ]; then
+		rm -f "$SYSUPGRADE_IMAGE"
 	fi
 	if [ -e "$R/cancel" ]; then
 		CLEANUP_STATE="$(jsonfilter -i "$R/status.json" -e '@.state' 2>/dev/null || true)"
@@ -303,11 +308,14 @@ cancel_if_requested
 # Require the downloaded image to be re-verified immediately before handing it to sysupgrade.
 [ -s "$R/firmware.bin" ] && [ "$(cat "$R/image-version" 2>/dev/null || true)" = "$VERSION" ] || { write_status error '没有当前版本的已验证固件，请重新下载' true false false; exit 1; }
 run_child "$LIBEXEC"/verify-image.sh "$R/firmware.bin" "$HASH" "$SIZE" >/dev/null || { write_status error '刷写前固件复验失败' true false false; exit 1; }
-command -v sysupgrade >/dev/null 2>&1 || { write_status error '系统没有 sysupgrade 命令' true true true; exit 1; }
+command -v ubus >/dev/null 2>&1 || { write_status error '系统没有 ubus 命令，无法调用 LEDE 原生升级接口' true true true; exit 1; }
+[ ! -e "$SYSUPGRADE_IMAGE" ] || { write_status error '原生升级接口的固定镜像路径 /tmp/firmware.bin 已被占用，拒绝覆盖' true true true; exit 1; }
+ln "$R/firmware.bin" "$SYSUPGRADE_IMAGE" || { write_status error '无法将已验证固件映射到 LEDE 原生升级接口路径' true true true; exit 1; }
+SYSUPGRADE_IMAGE_LINKED=1
 cancel_if_requested
-write_status running '正在执行 sysupgrade -T 镜像预检查' true true true
-if ! run_child sysupgrade -T "$R/firmware.bin"; then
-	write_status error 'LEDE sysupgrade 镜像预检查失败，已取消刷写' true true true
+write_status running '正在调用 LEDE 原生 rpc-sys 镜像预检查' true true true
+if ! run_child ubus call rpc-sys upgrade_test '{}'; then
+	write_status error 'LEDE rpc-sys.upgrade_test 镜像预检查失败，已取消刷写' true true true
 	exit 1
 fi
 cancel_if_requested
@@ -351,9 +359,36 @@ printf '%s\n' "$TASK_PID" > "$R/upgrade-gate/pid" || {
 }
 chmod 600 "$R/upgrade-gate/pid"
 cancel_if_requested
-write_status upgrading '预检查通过，正在执行保留系统配置及自定义文件的升级；设备将自动重启' true true true
+write_status upgrading '预检查通过，正在调用 LEDE 原生 rpc-sys.upgrade_start；系统配置及自定义保留路径将按 sysupgrade 规则恢复' true true true
 sync
 rm -f "$R/upgrade-gate/pid"
 rmdir "$R/upgrade-gate"
 UPGRADE_GATE_HELD=0
-exec sysupgrade -v "$R/firmware.bin"
+if ! run_child ubus call rpc-sys upgrade_start '{"keep":true}'; then
+	write_status error 'LEDE rpc-sys.upgrade_start 调用失败，未确认启动刷写' true true true
+	exit 1
+fi
+# rpc-sys forks sysupgrade after replying to Ubus. Confirm that the native
+# sysupgrade process actually appeared before allowing the scheduler to
+# finalize this task as a committed upgrade.
+find_sysupgrade_process() {
+	for proc in /proc/[0-9]*; do
+		pid="${proc#/proc/}"
+		[ "$pid" = "$TASK_PID" ] && continue
+		cmd="$(tr '\\000' ' ' < "$proc/cmdline" 2>/dev/null || true)"
+		case "$cmd" in *sysupgrade*"$SYSUPGRADE_IMAGE"*) printf '%s' "$pid"; return 0;; esac
+	done
+	return 1
+}
+i=0
+while [ "$i" -lt 15 ]; do
+	if find_sysupgrade_process >/dev/null; then
+		: > "$R/upgrade-started"
+		chmod 600 "$R/upgrade-started"
+		exit 0
+	fi
+	sleep 1
+	i=$((i + 1))
+done
+write_status error 'rpc-sys.upgrade_start 已返回，但未检测到 sysupgrade 进程；刷写未确认启动' true true true
+exit 1
