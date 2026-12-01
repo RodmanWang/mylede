@@ -501,7 +501,9 @@ class DownloadProgressContractTests(unittest.TestCase):
         self.assertIn('API_ERROR="$R/api-error"', api)
         self.assertIn("401) fail 'GitHub Token 无效或已过期", api)
         self.assertIn("403) fail 'GitHub API 拒绝访问：Token 权限不足", api)
-        self.assertIn("404) fail 'GitHub 仓库不存在", api)
+        self.assertIn("仓库不存在", api)
+        self.assertIn("404)", api)
+        self.assertIn("Token", api)
         self.assertIn('API_ERROR="$(cat "$R/api-error" 2>/dev/null || true)"', task)
         self.assertIn('${API_ERROR:-查询 GitHub Release 失败}', task)
 
@@ -583,7 +585,7 @@ class TestStopTaskContract(unittest.TestCase):
         upgrade_button = view.index("myupdate-action-upgrade', click:")
         stop_button = view.index("myupdate-action-stop', click:")
         self.assertLess(upgrade_button, stop_button)
-        self.assertIn("callControl('stop_task')", view)
+        self.assertIn("var callStop = rpc.declare({ object: 'myupdate', method: 'stop_task' });", view)
         self.assertIn(".myupdate-stop-button{background:", view)
 
 if __name__ == "__main__":

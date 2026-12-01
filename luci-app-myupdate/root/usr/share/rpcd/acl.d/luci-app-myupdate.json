@@ -30,6 +30,11 @@
           "start_upgrade",
           "stop_task"
         ]
+      },
+      "file": {
+        "/tmp/myupdate/manual-upload-*.bin": [
+          "write"
+        ]
       }
     }
   }
