@@ -1,11 +1,11 @@
 #!/bin/sh
 set -eu
 umask 077
-ACTION="\${1:-}"
+ACTION="${1:-}"
 case "$ACTION" in check|download|upload|upgrade) ;; *) exit 2;; esac
-UPLOAD_ID="\${MYUPDATE_UPLOAD_ID:-}"
+UPLOAD_ID="${MYUPDATE_UPLOAD_ID:-}"
 LOCAL_UPLOAD_IMAGE=""
-R="\${MYUPDATE_RUNTIME_DIR:-/tmp/myupdate}"
+R="${MYUPDATE_RUNTIME_DIR:-/tmp/myupdate}"
 if [ "$ACTION" = upload ]; then
 	printf '%s' "$UPLOAD_ID" | grep -Eq '^u[0-9a-z]+-[0-9a-z]+$' || exit 2
 	LOCAL_UPLOAD_IMAGE="$R/manual-upload-$UPLOAD_ID.bin"
