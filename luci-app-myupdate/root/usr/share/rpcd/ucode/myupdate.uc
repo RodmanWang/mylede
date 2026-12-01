@@ -31,9 +31,6 @@ function process_is_scheduler(pid) {
 function process_is_task_shell(pid) {
 	return index(process_command(pid), 'task.sh') >= 0;
 }
-function process_is_rpcd(pid) {
-	return index(process_command(pid), 'rpcd') >= 0;
-}
 function process_is_task_process(pid) {
 	let command = process_command(pid);
 	return index(command, 'task.sh') >= 0 || index(command, 'sysupgrade') >= 0;
@@ -401,7 +398,7 @@ function stop_task() {
 	if (active_action == 'upgrade') {
 		if (fs.mkdir(upgrade_gate, 0o700) !== true) {
 			let gate_pid = trim(fs.readfile(upgrade_gate + '/pid') || '');
-			if (gate_pid != '' && !process_is_task_shell(gate_pid) && !process_is_rpcd(gate_pid)) {
+			if (gate_pid != '' && !process_alive(gate_pid)) {
 				fs.unlink(upgrade_gate + '/pid');
 				fs.rmdir(upgrade_gate);
 			}
