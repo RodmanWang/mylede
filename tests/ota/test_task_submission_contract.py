@@ -132,6 +132,14 @@ class TaskSubmissionContractTests(unittest.TestCase):
         self.assertIn("任务退出并完成清理后才会显示已停止", rpc)
         self.assertIn("'cancelling'", view)
 
+    def test_signal_cleanup_converts_a_pending_cancel_to_cancelled_terminal_state(self):
+        task = TASK.read_text(encoding="utf-8")
+        cleanup = task.split("cleanup_task() {", 1)[1].split("\n}", 1)[0]
+        self.assertIn('if [ -e "$R/cancel" ]', cleanup)
+        self.assertIn("running|queued|downloading|verifying|cancelling)", cleanup)
+        self.assertIn("write_status cancelled", cleanup)
+        self.assertIn('rm -f "$R/cancel" "$R/progress.json"', cleanup)
+
     def test_task_publishes_correlated_start_state_before_loading_device_release(self):
         task = TASK.read_text(encoding="utf-8")
         initial = task.index("write_status running '后台任务已启动，正在读取设备信息'")
