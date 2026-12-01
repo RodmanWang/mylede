@@ -154,7 +154,7 @@ class DownloadProgressContractTests(unittest.TestCase):
         rpc = RPC.read_text(encoding="utf-8")
         self.assertIn("stop_service()", init)
         self.assertIn('touch "$R/cancel"', init)
-        self.assertIn('[ "$STATE" != upgrading ]', init)
+        self.assertIn('if [ "$STATE" = upgrading ]; then', init)
         self.assertIn('*sysupgrade*', init)
         self.assertIn('while kill -0 "$PID" 2>/dev/null; do sleep 2; done', init)
         self.assertIn('CURRENT_CMD="$(tr', init)
@@ -543,7 +543,9 @@ class TestStopTaskContract(unittest.TestCase):
         self.assertIn("function stop_task()", rpc)
         stop = rpc[rpc.index("function stop_task()"):rpc.index("function start_task(action, upload_id)")]
         self.assertIn("status.state == 'upgrading' || active_action == 'upgrade' && process_is_sysupgrade(active_pid)", stop)
-        self.assertNotIn("if (active_action == 'upgrade')", stop)
+        self.assertIn("fs.mkdir(upgrade_gate, 0o700)", stop)
+        self.assertIn("process_is_rpcd(gate_pid)", stop)
+        self.assertIn("fs.writefile(RUNTIME + '/cancel'", stop)
         self.assertIn("RUNTIME + '/cancel'", rpc)
         self.assertIn("stop_task: { call: function() { return stop_task(); } }", rpc)
 
