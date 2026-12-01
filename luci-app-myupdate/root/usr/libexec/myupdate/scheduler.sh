@@ -36,8 +36,7 @@ process_is_rpcd() {
 cleanup_stale_upgrade_gate() {
 	[ -d "$R/upgrade-gate" ] || return 0
 	GATE_PID="$(cat "$R/upgrade-gate/pid" 2>/dev/null || true)"
-	if ! kill -0 "$GATE_PID" 2>/dev/null ||
-	   { ! task_is_task_shell "$GATE_PID" && ! process_is_rpcd "$GATE_PID"; }; then
+	if ! kill -0 "$GATE_PID" 2>/dev/null; then
 		rm -rf "$R/upgrade-gate"
 	fi
 }
