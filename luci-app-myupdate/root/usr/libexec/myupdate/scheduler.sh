@@ -102,7 +102,7 @@ recover_stale_task() {
 	esac
 	# An upgrade process is never cancelled. Its PID remains the task PID
 	# after task.sh execs sysupgrade.
-	if [ "$ACTION" = upgrade ] && { [ "$STATE" = upgrading ] || task_is_sysupgrade "$PID"; }; then
+	if task_is_sysupgrade "$PID" || { [ "$ACTION" = upgrade ] && [ "$STATE" = upgrading ]; }; then
 		return 0
 	fi
 	# The old scheduler disappeared. Ask any orphaned check/download process
