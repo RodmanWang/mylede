@@ -44,8 +44,10 @@ class TaskSubmissionContractTests(unittest.TestCase):
 
     def test_rpc_does_not_report_idle_while_locked_task_is_starting(self):
         source = RPC.read_text(encoding="utf-8")
-        self.assertIn("let locked_action = trim(fs.readfile(RUNTIME + '/task-action') || '')", source)
-        self.assertIn("let locked_id = trim(fs.readfile(RUNTIME + '/task-id') || '')", source)
+        self.assertIn("fs.readfile(REQUEST + '/action')", source)
+        self.assertIn("fs.readfile(REQUEST + '/id')", source)
+        self.assertIn("let locked_id = trim(fs.readfile(RUNTIME + '/task-id') ||", source)
+        self.assertIn("status.action = locked_action || 'starting'", source)
         self.assertIn("status.task_id != locked_id", source)
         self.assertIn("status.busy = true", source)
         self.assertIn("正在下载并验证固件", source)
@@ -137,6 +139,20 @@ class TaskSubmissionContractTests(unittest.TestCase):
         self.assertIn("status.state = 'cancelling'", rpc)
         self.assertIn("任务退出并完成清理后才会显示已停止", rpc)
         self.assertIn("'cancelling'", view)
+
+    def test_task_start_never_erases_a_stop_request_after_lock_publication(self):
+        task = TASK.read_text(encoding="utf-8")
+        start = task.index("else\n\t# Clear a previous stop")
+        lock = task.index('mkdir "$LOCK"', start)
+        clear = task.index('rm -f "$R/cancel"', start)
+        self.assertLess(clear, lock)
+        self.assertNotIn('rm -f "$R/cancel"', task[lock:task.index("fi", lock)])
+
+    def test_stop_waits_until_startup_identity_exists(self):
+        rpc = RPC.read_text(encoding="utf-8")
+        stop = rpc.split("function stop_task() {", 1)[1].split("function start_task(", 1)[0]
+        self.assertIn("active_action == '' && active_id == ''", stop)
+        self.assertIn("后台任务正在初始化", stop)
 
     def test_rpc_stale_recovery_waits_for_orphaned_helper_before_unlocking(self):
         rpc = RPC.read_text(encoding="utf-8")
