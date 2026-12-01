@@ -11,8 +11,7 @@ var callListKeepPaths = rpc.declare({ object: 'myupdate', method: 'list_keep_pat
 var callToken = rpc.declare({ object: 'myupdate', method: 'set_token', params: [ 'token' ] });
 var callCheck = rpc.declare({ object: 'myupdate', method: 'start_check' });
 var callDownload = rpc.declare({ object: 'myupdate', method: 'start_download' });
-var callUpload = rpc.declare({ object: 'myupdate', method: 'start_upload', params: [ 'upload_id' ] });
-var callDiscardUpload = rpc.declare({ object: 'myupdate', method: 'discard_upload', params: [ 'upload_id' ] });
+var callUpload = rpc.declare({ object: 'myupdate', method: 'start_upload' });
 var callUpgrade = rpc.declare({ object: 'myupdate', method: 'start_upgrade' });
 var callStop = rpc.declare({ object: 'myupdate', method: 'stop_task' });
 
@@ -25,24 +24,23 @@ function formatBytes(value) {
 }
 
 function showStatus(node, s, progressFill, progressLabel, progressPanel, actionPanel, pending) {
-	var state = s.state || 'unknown';
+	var state = s.state || 'idle';
 	var current = s.current_version ? '当前版本：' + s.current_version : '';
 	var latest = s.latest_version ? '最新版本：' + s.latest_version : '';
 	var details = [ current, latest ].filter(Boolean).join('　');
-	var fallbackMessage = state == 'idle' ? '尚未检查更新' : '状态信息暂不可用，请刷新状态或检查后台服务';
-	node.textContent = (s.message || fallbackMessage) + (details ? '　｜　' + details : '');
+	node.textContent = (s.message || '尚未检测更新') + (details ? '　｜　' + details : '');
 	node.className = 'myupdate-status-message state-' + state;
 	var busy = pending || s.busy === true || state == 'queued' ||
-		[ 'running', 'downloading', 'verifying', 'upgrading', 'cancelling' ].indexOf(state) >= 0;
+		[ 'running', 'downloading', 'verifying', 'upgrading' ].indexOf(state) >= 0;
 	if (actionPanel) {
 		var actionButtons = actionPanel.querySelectorAll('.myupdate-action-check, .myupdate-action-download, .myupdate-action-upload, .myupdate-action-upgrade');
 		for (var i = 0; i < actionButtons.length; i++)
 			actionButtons[i].disabled = !!busy;
 		var stopButton = actionPanel.querySelector('.myupdate-action-stop');
 		if (stopButton) {
-			var stoppable = (pending && state == 'submitting') || s.busy === true || state == 'queued' ||
+			var stoppable = s.busy === true || state == 'queued' ||
 				[ 'running', 'downloading', 'verifying' ].indexOf(state) >= 0;
-			stopButton.disabled = !stoppable || state == 'upgrading' || state == 'cancelling';
+			stopButton.disabled = !stoppable || state == 'upgrading';
 		}
 	}
 	var downloading = state == 'downloading';
@@ -50,7 +48,8 @@ function showStatus(node, s, progressFill, progressLabel, progressPanel, actionP
 	if (downloading) {
 		var percent = Math.max(0, Math.min(99, Number(s.download_percent || 0)));
 		progressFill.style.width = percent + '%';
-		progressLabel.textContent = percent + '%　' + (s.download_estimated ? '约 ' : '') + formatBytes(s.downloaded_bytes) + ' / ' + formatBytes(s.total_bytes);
+		var phase = s.download_phase == 'probing' ? '正在探测下载服务器能力…　' : '';
+		progressLabel.textContent = phase + percent + '%　' + formatBytes(s.downloaded_bytes) + ' / ' + formatBytes(s.total_bytes);
 	}
 }
 
@@ -85,16 +84,10 @@ function reportTaskStart(promise, fallback, notify) {
 
 return view.extend({
 	load: function() {
-		return Promise.all([
-			callConfig().catch(function(error) { return { config_error: error && error.message ? error.message : String(error || '配置读取失败') }; }),
-			callStatus().catch(function(error) {
-				return { state: 'error', busy: false, message: '首次读取 MyUpdate 后台状态失败：' +
-					(error && error.message ? error.message : String(error || 'rpcd 请求失败')) };
-			})
-		]);
+		return Promise.all([ callConfig(), callStatus() ]);
 	},
 	render: function(data) {
-		var cfg = data[0] || {}, status = data[1] && typeof data[1].state == 'string' && data[1].state ? data[1] : { state: 'error', busy: false, message: '首次读取 MyUpdate 后台状态失败；正在等待下一次状态轮询' };
+		var cfg = data[0] || {}, status = data[1] || {};
 		var m = new form.Map('myupdate');
 		var s = m.section(form.NamedSection, 'main', 'myupdate');
 		s.addremove = false;
@@ -113,11 +106,6 @@ return view.extend({
 		var noticeNode = E('div', { 'class': 'myupdate-inline-notice', role: 'status', 'aria-live': 'polite', style: 'display:none' });
 		var uploadProgressText = document.createTextNode('');
 		var manualUploadPending = false;
-		var manualUploadTaskObserved = false;
-		var manualUploadWaitPolls = 0;
-		var statusRequestSerial = 0;
-		var expectedTaskId = status.task_id || '';
-		var expectedTaskAction = status.action || '';
 		var actionPending = false;
 		var uploadInProgress = false;
 		var notify = createInlineNotifier(noticeNode);
@@ -149,7 +137,8 @@ return view.extend({
 		token.password = true;
 		token.rmempty = true;
 		token.optional = true;
-		// Token visibility is managed by the fixed three-column layout.
+		token.depends('repo_visibility', 'private');
+		// Keep the existing field layout; LuCI hides this row for public repositories.
 		token.placeholder = cfg.token_configured ? _('已配置；留空则保持当前 Token') : _('私有仓库必填');
 		token.description = _('私有仓库需填写 Token，建议仅授予该 Token 对目标仓库的只读权限。');
 		token.cfgvalue = function() { return ''; };
@@ -448,49 +437,22 @@ return view.extend({
 			return E('div', { 'class': 'myupdate-field-downgrade' }, [ originalDowngradeRender.apply(this, arguments) ]);
 		};
 
-		function submitTask(request, fallback, action) {
+		function submitTask(request, fallback) {
 			if (actionPending || uploadInProgress || status.busy === true)
 				return Promise.resolve({ ok: false, error: _('已有任务正在执行，请等待完成或先停止任务。') });
 			actionPending = true;
-			expectedTaskId = '';
-			expectedTaskAction = action;
-			status = Object.assign({}, status, {
-				state: 'submitting', action: action, busy: false,
-				message: '正在提交' + ({ check: '检查更新', download: '下载验证', upgrade: '执行升级' }[action] || '任务') + '请求'
-			});
 			showStatus(statusText, status, progressFill, progressLabel, progressPanel, statusPanel, true);
-			return Promise.resolve().then(request).then(function(promise) {
-				return reportTaskStart(Promise.resolve(promise), fallback, notify);
-			}).then(function(result) {
-				if (result && result.ok && result.queued && result.task_id) {
-					expectedTaskId = result.task_id;
-					expectedTaskAction = action;
-				}
-				if (!result || !result.ok) {
-					actionPending = false;
-					return refreshStatus().then(function(st) {
-						showStatus(statusText, st, progressFill, progressLabel, progressPanel, statusPanel, false);
-						return result;
-					});
-				}
-				return refreshStatus().then(function(st) {
-					if (result.queued && (!st || st.state == 'idle' || st.state == 'submitting' || st.action != action)) {
-						status = Object.assign({}, status, {
-							state: 'queued', action: action, busy: true,
-							message: result.message || '任务请求已排队，等待后台服务接管'
-						});
-					}
-					actionPending = false;
+			return reportTaskStart(request(), fallback, notify).then(function(result) {
+				actionPending = false;
+				return callStatus().then(function(st) {
+					status = st || {};
 					showStatus(statusText, status, progressFill, progressLabel, progressPanel, statusPanel, false);
 					return result;
 				});
 			}).catch(function(error) {
 				actionPending = false;
-				notify(error && error.message ? error.message : String(error || fallback), 'error');
-				return refreshStatus().then(function(st) {
-					showStatus(statusText, st, progressFill, progressLabel, progressPanel, statusPanel, false);
-					throw error;
-				});
+				showStatus(statusText, status, progressFill, progressLabel, progressPanel, statusPanel, false);
+				throw error;
 			});
 		}
 		var statusPanel = E('section', { 'class': 'myupdate-status-panel' }, [
@@ -504,80 +466,53 @@ return view.extend({
 			E('div', { 'class': 'myupdate-actions' }, [
 				E('div', { 'class': 'myupdate-actions-primary' }, [
 					E('button', { 'class': 'btn cbi-button cbi-button-action myupdate-action-button myupdate-action-check', click: function() {
-						return submitTask(callCheck, _('检查任务启动失败'), 'check');
+						return submitTask(callCheck, _('检查任务启动失败'));
 					} }, _('检查更新')),
 					E('button', { 'class': 'btn cbi-button cbi-button-positive myupdate-action-button myupdate-action-download', click: function() {
-						return submitTask(callDownload, _('下载并验证任务启动失败'), 'download');
+						return submitTask(callDownload, _('下载并验证任务启动失败'));
 					} }, _('下载验证')),
 					E('button', { 'class': 'btn cbi-button cbi-button-action myupdate-manual-upload-button myupdate-action-button myupdate-action-upload', click: function() {
 						if (actionPending || uploadInProgress || status.busy === true)
 							return;
-					// Lock the upload button before awaiting RPC status; otherwise a
-					// rapid second click can start another upload to the same temp file.
 					uploadInProgress = true;
-					expectedTaskId = '';
-					expectedTaskAction = 'upload';
-					status = Object.assign({}, status, { state: 'uploading', action: 'upload', busy: false, message: '正在检查后台任务并准备上传' });
-					showStatus(statusText, status, progressFill, progressLabel, progressPanel, statusPanel, true);
-					return refreshStatus().then(function(st) {
-						if (st.busy === true)
-							throw new Error(_('已有任务正在执行，请等待完成或先停止任务。'));
-						status = Object.assign({}, st, { state: 'uploading', action: 'upload', busy: false, message: '正在上传固件到设备' });
 						showStatus(statusText, status, progressFill, progressLabel, progressPanel, statusPanel, true);
 						uploadProgressText.data = _('准备上传固件…');
 						manualUploadPending = false;
-						var manualUploadId = 'u' + Date.now().toString(36) + '-' + Math.floor(Math.random() * 0x100000000).toString(36);
-						return ui.uploadFile('/tmp/myupdate/manual-upload-' + manualUploadId + '.bin', uploadProgressText,
-							_('上传后将从当前 Release 获取签名 Manifest，并校验固件 SHA256；校验通过前不会替换已验证固件。')).catch(function(error) {
-							return callDiscardUpload(manualUploadId).catch(function() { return null; }).then(function() { throw error; });
-						});
-					}).then(function(reply) {
+						return callStatus().then(function(st) {
+							status = st || {};
+							if (status.busy === true)
+								throw new Error(_('已有任务正在执行，请等待完成或先停止任务。'));
+							return ui.uploadFile('/tmp/myupdate/manual-firmware.bin', uploadProgressText,
+								_('上传后将从当前 Release 获取签名 Manifest，并校验固件 SHA256；校验通过前不会替换已验证固件。'));
+						}).then(function(reply) {
 							manualUploadPending = true;
-							manualUploadTaskObserved = false;
-							manualUploadWaitPolls = 0;
-							uploadProgressText.data = '';
-							status = Object.assign({}, status, { state: 'submitting', action: 'upload', busy: false, message: '固件上传完成，正在提交验证请求' });
-							showStatus(statusText, status, progressFill, progressLabel, progressPanel, statusPanel, true);
-							return reportTaskStart(callUpload(manualUploadId), _('手动固件验证任务启动失败'), notify).then(function(result) {
-								if (result && result.ok && result.queued && result.task_id) {
-									expectedTaskId = result.task_id;
-									expectedTaskAction = 'upload';
-								}
+							uploadProgressText.data = _('固件已上传，验证任务正在提交…');
+							notify(_('固件上传完成，正在依据签名 Manifest 验证…'), 'info');
+							return reportTaskStart(callUpload(), _('手动固件验证任务启动失败'), notify).then(function(result) {
 								if (!result || !result.ok) {
 									manualUploadPending = false;
-									manualUploadTaskObserved = false;
-									manualUploadWaitPolls = 0;
 									uploadProgressText.data = '';
-									uploadInProgress = false;
-									status = Object.assign({}, status, {
-										state: 'error', action: 'upload', busy: false,
-										message: result && result.error ? result.error : '手动固件验证任务提交失败'
-									});
-									showStatus(statusText, status, progressFill, progressLabel, progressPanel, statusPanel, false);
-									return result;
 								}
-								return refreshStatus().then(function(st) {
+								return callStatus().then(function(st) {
+									status = st || {};
 									uploadInProgress = false;
-									if (result.queued && (!st || st.state == 'idle' || st.state == 'submitting' || st.action != 'upload'))
-										status = Object.assign({}, status, { state: 'queued', action: 'upload', busy: true, message: result.message || '手动固件验证任务已排队，等待后台服务接管' });
 									showStatus(statusText, status, progressFill, progressLabel, progressPanel, statusPanel, actionPending);
 								});
 							});
 						}).catch(function(error) {
 							manualUploadPending = false;
-							manualUploadTaskObserved = false;
-							manualUploadWaitPolls = 0;
 							uploadInProgress = false;
 							uploadProgressText.data = '';
 							notify(error && error.message ? error.message : String(error || _('固件上传失败')), 'error');
-							return refreshStatus().then(function(st) {
-								showStatus(statusText, st, progressFill, progressLabel, progressPanel, statusPanel, actionPending);
+							return callStatus().then(function(st) {
+								status = st || {};
+								showStatus(statusText, status, progressFill, progressLabel, progressPanel, statusPanel, actionPending);
 							});
 						});
 					} }, _('手动上传')),
 					E('button', { 'class': 'btn cbi-button cbi-button-negative myupdate-upgrade-button myupdate-action-button myupdate-action-upgrade', click: function() {
 						if (!confirm(_('确定升级吗？设备将执行保留系统配置的升级并自动重启。建议提前备份重要配置，并确保有本地或带外访问方式。'))) return;
-						return submitTask(callUpgrade, _('升级任务启动失败，请先下载并验证固件'), 'upgrade');
+						return submitTask(callUpgrade, _('升级任务启动失败，请先下载并验证固件'));
 					} }, _('执行升级')),
 					E('button', { 'class': 'btn cbi-button myupdate-stop-button myupdate-action-button myupdate-action-stop', click: function() {
 						return callStop().then(function(result) {
@@ -594,86 +529,17 @@ return view.extend({
 				])
 			])
 		]);
-		function refreshStatus() {
-			var requestId = ++statusRequestSerial;
-			return callStatus().then(function(st) {
-				// A transient rpcd response may resolve to null, an empty object, or
-				// an object without a state. Never let that erase the last valid task
-				// state and replace it with the generic "status unavailable" message.
-				if (!st || typeof st != 'object' || typeof st.state != 'string' || !st.state)
-					return status;
-				if (expectedTaskId && st.task_id != expectedTaskId)
-					return status;
-				// Ignore an older in-flight poll if a newer status request has already
-				// completed; otherwise a stale idle response can overwrite upload progress.
-				if (requestId == statusRequestSerial) {
-					if (((actionPending && status.state == 'submitting') ||
-					    (uploadInProgress && (status.state == 'uploading' || status.state == 'submitting')) ||
-					    ((actionPending || uploadInProgress) && status.busy === true)) && st.state == 'idle')
-						return status;
-					status = st;
-					if (manualUploadPending && expectedTaskId && st.task_id == expectedTaskId && st.action == 'upload')
-						manualUploadTaskObserved = true;
-					showStatus(statusText, status, progressFill, progressLabel, progressPanel,
-						statusPanel, actionPending || uploadInProgress);
-				}
-				return status;
-			}).catch(function(error) {
-				// Keep displaying the last known backend state on transient RPC errors.
-				// The next poll can recover without making an active task look idle/unknown.
-				if (requestId == statusRequestSerial && (!status || !status.state)) {
-					status = {
-						state: 'error', busy: false,
-						message: '无法读取 MyUpdate 后台状态：' +
-							(error && error.message ? error.message : String(error || 'rpcd 请求失败'))
-					};
-					showStatus(statusText, status, progressFill, progressLabel, progressPanel,
-						statusPanel, actionPending || uploadInProgress);
-				}
-				return status;
-			});
-		}
-
 		showStatus(statusText, status, progressFill, progressLabel, progressPanel, statusPanel, actionPending || uploadInProgress);
 
 		poll.add(function() {
-			return refreshStatus().then(function(st) {
-				if (manualUploadPending &&
-				    (!expectedTaskId || st.task_id != expectedTaskId)) {
-					// Count missing/mismatched task identity as a lost handoff even
-					// while the local UI still displays the upload-submitting state.
-					manualUploadWaitPolls++;
-				}
-				if (manualUploadPending && expectedTaskId && st.task_id == expectedTaskId && !st.busy &&
-				    st.action == 'upload' &&
+			return callStatus().then(function(st) {
+				st = st || {};
+				status = st;
+				showStatus(statusText, st, progressFill, progressLabel, progressPanel, statusPanel, actionPending || uploadInProgress);
+				if (manualUploadPending && st.action == 'upload' && !st.busy &&
 				    [ 'downloaded', 'error', 'current', 'cancelled' ].indexOf(st.state) >= 0) {
 					manualUploadPending = false;
-					manualUploadTaskObserved = false;
-					manualUploadWaitPolls = 0;
 					uploadProgressText.data = '';
-				}
-				else if (manualUploadPending && !st.busy &&
-					 ((manualUploadTaskObserved && st.state == 'idle') || manualUploadWaitPolls >= 5)) {
-					// Do not leave the submission notice indefinitely if the scheduler
-					// never exposes the upload task or its final status disappears.
-					manualUploadPending = false;
-					manualUploadTaskObserved = false;
-					manualUploadWaitPolls = 0;
-					expectedTaskId = '';
-					expectedTaskAction = '';
-					uploadProgressText.data = '';
-					status = Object.assign({}, st, {
-						state: 'error',
-						message: '手动上传验证任务状态丢失或未启动；请查看设备日志确认后台任务结果'
-					});
-					showStatus(statusText, status, progressFill, progressLabel, progressPanel,
-						statusPanel, actionPending || uploadInProgress);
-				}
-				if (expectedTaskId && st.task_id == expectedTaskId &&
-				    st.action == expectedTaskAction && !st.busy &&
-				    [ 'checked', 'current', 'downloaded', 'error', 'cancelled' ].indexOf(st.state) >= 0) {
-					expectedTaskId = '';
-					expectedTaskAction = '';
 				}
 			});
 		}, 3);
@@ -757,8 +623,6 @@ return view.extend({
 					tokenRow.classList.toggle('myupdate-token-visible', isPrivate);
 					tokenRow.classList.toggle('myupdate-token-hidden', !isPrivate);
 					tokenRow.setAttribute('aria-hidden', isPrivate ? 'false' : 'true');
-					if (repoGrid)
-						repoGrid.classList.toggle('myupdate-public-repo', !isPrivate);
 					if (tokenDescription)
 						tokenDescription.style.display = isPrivate ? '' : 'none';
 				};
@@ -820,8 +684,6 @@ return view.extend({
 				.myupdate-settings-heading h3{margin:0;color:var(--text-color-high,#253246);font-size:1.02rem;font-weight:750}
 				.myupdate-settings-heading p{margin:4px 0 0;color:var(--gray-color-medium,#748094);font-size:.86em;line-height:1.4}
 				.myupdate-repo-grid{display:grid;grid-template-columns:515px 110px 471px;gap:14px;width:1124px;min-width:1124px;max-width:none;justify-content:start;align-items:start}
-				.myupdate-repo-grid.myupdate-public-repo{grid-template-columns:minmax(0,515px) 110px;width:min(100%,639px);min-width:0;max-width:100%}
-				.myupdate-repo-grid.myupdate-public-repo>.myupdate-token-hidden{display:none!important}
 				.myupdate-repo-grid>.cbi-value{display:block;width:auto;min-width:0;margin:0;padding:0 0 8px;border-bottom:1px solid var(--border-color-low,#edf0f4)}
 				.myupdate-repo-grid>.cbi-value:has(.myupdate-field-visibility){display:block!important;border-bottom:0!important;box-shadow:none!important}
 				.myupdate-repo-grid>.cbi-value:has(.myupdate-field-visibility) .cbi-value-title{display:block!important;float:none!important;width:auto!important}
