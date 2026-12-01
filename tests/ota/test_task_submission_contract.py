@@ -21,6 +21,15 @@ class TaskSubmissionContractTests(unittest.TestCase):
         self.assertNotIn("cancel_active", body)
         self.assertNotIn("replace\\n", body)
 
+    def test_rpc_task_queue_uses_compatible_atomic_mkdir_not_newer_mkdtemp_api(self):
+        source = RPC.read_text(encoding="utf-8")
+        self.assertIn("function create_task_request_dir()", source)
+        self.assertIn("fs.readfile('/proc/sys/kernel/random/uuid')", source)
+        self.assertIn("fs.mkdir(request_dir, 0o700) === true", source)
+        self.assertNotIn("fs.mkdtemp(", source)
+        self.assertIn("提交任务请求时发生 Ucode 异常（' + stage + '）", source)
+        self.assertIn("stage = '发布任务请求队列';", source)
+
     def test_rpc_preserves_an_already_queued_request(self):
         source = RPC.read_text(encoding="utf-8")
         start = source.index("function start_task(action, upload_id)")
