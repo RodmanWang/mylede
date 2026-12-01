@@ -153,7 +153,9 @@ class TaskSubmissionContractTests(unittest.TestCase):
         self.assertIn("fs.mkdir(upgrade_gate, 0o700)", stop)
         self.assertIn("process_alive(gate_pid)", stop)
         self.assertIn("if [ \"$ACTION\" = upgrade ]; then write_status cancelled '升级任务已取消，尚未开始刷写'", task)
-        self.assertIn("if ! run_child sysupgrade -T \"$R/firmware.bin\"; then", task)
+        self.assertIn('ubus call system validate_firmware_image', task)
+        self.assertIn('run_child "$SYSUPGRADE_BIN" --test "$SYSUPGRADE_IMAGE"', task)
+        self.assertIn('run_child ubus call rpc-sys upgrade_start', task)
         self.assertIn("fi\ncancel_if_requested\n# Partition layout matters", task)
         self.assertIn("cancel_if_requested\nif ! run_child /bin/sh", task)
         self.assertIn("cancel_if_requested\nwrite_status upgrading", task)
@@ -162,7 +164,9 @@ class TaskSubmissionContractTests(unittest.TestCase):
         gate_wait = task.split('while ! mkdir "$R/upgrade-gate"', 1)[1].split("UPGRADE_GATE_HELD=1", 1)[0]
         self.assertIn('kill -0 "$GATE_PID"', gate_wait)
         self.assertNotIn("GATE_CMD=", gate_wait)
-        self.assertIn('exec sysupgrade -v "$R/firmware.bin"', task)
+        self.assertIn('run_child ubus call rpc-sys upgrade_start', task)
+        self.assertIn('find_sysupgrade_process()', task)
+        self.assertIn('upgrade-started', task)
 
     def test_every_task_is_correlated_by_id_across_rpc_scheduler_and_status(self):
         rpc = RPC.read_text(encoding="utf-8")
@@ -269,7 +273,7 @@ class TaskSubmissionContractTests(unittest.TestCase):
         cancel = task.index("cancel_if_requested", gate)
         commit = task.index("write_status upgrading", cancel)
         release = task.index('rmdir "$R/upgrade-gate"', commit)
-        flash = task.index('exec sysupgrade -v "$R/firmware.bin"', release)
+        flash = task.index('run_child ubus call rpc-sys upgrade_start', release)
         self.assertIn("fs.mkdir(upgrade_gate, 0o700)", stop)
         self.assertIn("process_alive(gate_pid)", stop)
         self.assertIn("fs.writefile(RUNTIME + '/cancel'", stop)
@@ -319,6 +323,15 @@ class TaskSubmissionContractTests(unittest.TestCase):
         self.assertIn('MYUPDATE_TASK_ID="$RUN_ID"', run_task)
         self.assertIn('finish_task_if_incomplete "$RUN_ACTION" "$RUN_ID"', run_task)
         self.assertLess(run_task.index("finish_task_if_incomplete"), run_task.index('if [ -d "$R/task.lock" ]'))
+
+    def test_upgrade_uses_native_lede_25_12_rpc_validation_and_start(self):
+        acl = json.loads((ROOT / "luci-app-myupdate/root/usr/share/rpcd/acl.d/luci-app-myupdate.json").read_text(encoding="utf-8"))
+        task = TASK.read_text(encoding="utf-8")
+        rpc_acl = acl["luci-app-myupdate"]["read"]["ubus"]
+        self.assertIn("validate_firmware_image", rpc_acl["system"])
+        self.assertIn("upgrade_start", rpc_acl["rpc-sys"])
+        self.assertIn('ln "$R/firmware.bin" "$SYSUPGRADE_IMAGE"', task)
+        self.assertIn("native_upgrade_alive", RPC.read_text(encoding="utf-8"))
 
     def test_upgrade_action_remains_confirmed_and_backend_revalidates_before_flash(self):
         view = VIEW.read_text(encoding="utf-8")
