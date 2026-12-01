@@ -25,7 +25,7 @@ function process_is_upgrade_process(pid) {
 		return false;
 	let comm = trim(fs.readfile('/proc/' + pid + '/comm') || '');
 	let cmdline = fs.readfile('/proc/' + pid + '/cmdline') || '';
-	return comm == 'sysupgrade' || match(cmdline, /task\\.sh/);
+	return comm == 'sysupgrade' || match(cmdline, /task\.sh/);
 }
 function clear_stale_runtime() {
 	fs.unlink(RUNTIME + '/task.pid');
