@@ -36,9 +36,15 @@ chmod 600 "$R/task-id"
 if [ -n "$UPLOAD_ID" ]; then printf '%s\n' "$UPLOAD_ID" > "$R/task-upload-id"; chmod 600 "$R/task-upload-id"; fi
 rm -f "$R/progress.json"
 CHILD_PIDS=""
+UPGRADE_GATE_HELD=0
 cleanup_task() {
 	for child in $CHILD_PIDS; do kill "$child" 2>/dev/null || true; done
 	for child in $CHILD_PIDS; do wait "$child" 2>/dev/null || true; done
+	if [ "$UPGRADE_GATE_HELD" = 1 ]; then
+		rm -f "$R/upgrade-gate/pid"
+		rmdir "$R/upgrade-gate" 2>/dev/null || true
+		UPGRADE_GATE_HELD=0
+	fi
 	if [ -e "$R/cancel" ]; then
 		CLEANUP_STATE="$(jsonfilter -i "$R/status.json" -e '@.state' 2>/dev/null || true)"
 		case "$CLEANUP_STATE" in
@@ -299,9 +305,39 @@ if ! run_child /bin/sh "$LIBEXEC"/prepare-sysupgrade-backup.sh; then
 	exit 1
 fi
 cancel_if_requested
-write_status upgrading '预检查通过，正在执行保留系统配置及自定义文件的升级；设备将自动重启' true true true
-# Recheck after publishing the no-cancel commit point: a stop request that
-# raced with the final preflight check must still prevent sysupgrade.
+# Serialize the final cancel check with RPC stop requests. Whichever side
+# creates upgrade-gate first wins: stop writes cancel before releasing it;
+# the task writes the upgrading commit state before releasing it.
+i=0
+while ! mkdir "$R/upgrade-gate" 2>/dev/null; do
+	GATE_PID="$(cat "$R/upgrade-gate/pid" 2>/dev/null || true)"
+	if [ -z "$GATE_PID" ]; then
+		[ "$i" -lt 2 ] || rm -rf "$R/upgrade-gate"
+	else
+		GATE_CMD="$(tr '\000' ' ' < "/proc/$GATE_PID/cmdline" 2>/dev/null || true)"
+		case "$GATE_CMD" in *task.sh*|*rpcd*) ;; *) rm -rf "$R/upgrade-gate";; esac
+		kill -0 "$GATE_PID" 2>/dev/null || rm -rf "$R/upgrade-gate"
+	fi
+	i=$((i + 1))
+	if [ "$i" -ge 10 ]; then
+		write_status error '无法取得升级提交锁，未开始刷写；请重新检查任务状态后重试' true true true
+		exit 1
+	fi
+	sleep 1
+done
+UPGRADE_GATE_HELD=1
+printf '%s\n' "$TASK_PID" > "$R/upgrade-gate/pid" || {
+	rm -f "$R/upgrade-gate/pid"
+	rmdir "$R/upgrade-gate" 2>/dev/null || true
+	UPGRADE_GATE_HELD=0
+	write_status error '无法记录升级提交锁所有者，未开始刷写' true true true
+	exit 1
+}
+chmod 600 "$R/upgrade-gate/pid"
 cancel_if_requested
+write_status upgrading '预检查通过，正在执行保留系统配置及自定义文件的升级；设备将自动重启' true true true
 sync
+rm -f "$R/upgrade-gate/pid"
+rmdir "$R/upgrade-gate"
+UPGRADE_GATE_HELD=0
 exec sysupgrade -v "$R/firmware.bin"
