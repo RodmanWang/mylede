@@ -6,6 +6,7 @@ R="${MYUPDATE_RUNTIME_DIR:-/tmp/myupdate}"
 CONFIG_DIR="${MYUPDATE_CONFIG_DIR:-/etc/myupdate}"
 LAST_RUN="${MYUPDATE_LAST_RUN_FILE:-$CONFIG_DIR/last-auto-upgrade-date}"
 TASK_SCRIPT="${MYUPDATE_TASK_SCRIPT:-/usr/libexec/myupdate/task.sh}"
+TASK_SEQUENCE=0
 task_is_sysupgrade() {
 	PID_TO_CHECK="$1"
 	case "$PID_TO_CHECK" in ''|*[!0-9]*) return 1;; esac
@@ -38,6 +39,11 @@ finish_task_if_incomplete() {
 	FINISH_ACTION="$1"
 	FINISH_ID="$2"
 	FINISH_STATE="$(jsonfilter -i "$R/status.json" -e '@.state' 2>/dev/null || true)"
+	FINISH_STATUS_ID="$(jsonfilter -i "$R/status.json" -e '@.task_id' 2>/dev/null || true)"
+	if [ -n "$FINISH_ID" ] && [ "$FINISH_STATUS_ID" != "$FINISH_ID" ]; then
+		write_task_error "$FINISH_ACTION" "$FINISH_ID" '后台任务在写入本次任务状态前异常退出；请检查设备日志后重试'
+		return 0
+	fi
 	case "$FINISH_STATE" in
 		running|queued|downloading|verifying|upgrading|cancelling|'')
 			if [ "$FINISH_STATE" = upgrading ]; then
@@ -214,18 +220,20 @@ wait_interval() {
 
 run_task() {
 	RUN_ACTION="$1"
-	"$TASK_SCRIPT" "$RUN_ACTION" &
+	TASK_SEQUENCE=$((TASK_SEQUENCE + 1))
+	RUN_ID="scheduled-$SCHEDULER_PID-$TASK_SEQUENCE-$(date +%s)"
+	MYUPDATE_TASK_ID="$RUN_ID" "$TASK_SCRIPT" "$RUN_ACTION" &
 	RUN_PID="$!"
 	RUN_RC=0
 	wait "$RUN_PID" || RUN_RC="$?"
-	# task.sh normally releases its own lock in its EXIT trap. Finalize from
-	# persisted status regardless, so an abnormal exit cannot leave busy=true.
-	RUN_ID="$(jsonfilter -i "$R/status.json" -e '@.task_id' 2>/dev/null || true)"
+	# Finalize against this invocation's ID, not whichever status file happens
+	# to remain after the task shell exits.
 	finish_task_if_incomplete "$RUN_ACTION" "$RUN_ID"
-	# Never remove a lock acquired by a newer manual request.
+	# If startup failed before task-owner was written, this lock still belongs
+	# to this scheduled invocation. Never remove a lock owned by another PID.
 	if [ -d "$R/task.lock" ]; then
 		RUN_OWNER="$(cat "$R/task-owner" 2>/dev/null || true)"
-		if [ "$RUN_OWNER" = "$RUN_PID" ]; then
+		if [ -z "$RUN_OWNER" ] || [ "$RUN_OWNER" = "$RUN_PID" ]; then
 			rm -f "$R/task.pid" "$R/task-owner" "$R/task-action" "$R/task-id" "$R/task-upload-id" "$R/cancel"
 			rmdir "$R/task.lock" 2>/dev/null || true
 		fi
