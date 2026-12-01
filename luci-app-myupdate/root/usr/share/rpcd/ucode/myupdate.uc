@@ -116,35 +116,65 @@ function read_status() {
 			status.message = labels[locked_action] || '后台任务正在启动';
 			status.busy = true;
 		}
-		if (fs.access(RUNTIME + '/cancel') === true && status.state != 'upgrading') {
-			status.state = 'cancelling';
-			status.message = '已收到停止请求，正在结束任务和清理临时文件';
-			status.busy = true;
-			return status;
-		}
-		if (!scheduler_alive && action != 'upgrade' && status.state != 'upgrading') {
-			fs.writefile(RUNTIME + '/cancel', 'scheduler stopped\n');
-			fs.unlink(RUNTIME + '/progress.json');
-			status.state = 'cancelling';
-			status.message = '后台服务已停止，正在请求任务退出';
-			status.busy = true;
-			return status;
-		}
 		let owner_alive = process_is_scheduler(owner) || process_is_task_shell(owner);
 		let task_alive = process_is_task_process(pid);
-		// A live upgrade PID is always protected, including sysupgrade after exec.
+		let child_pid = trim(fs.readfile(RUNTIME + '/task-child.pid') || '');
+		let child_expected = trim(fs.readfile(RUNTIME + '/task-child.pid') || '').split('\n')[1] || '';
+		let child_command = process_command(child_pid);
+		let child_alive = match(child_pid, /^[0-9]+$/) &&
+			match(child_expected, /^[A-Za-z0-9_.+-]+$/) &&
+			index(child_command, child_expected) >= 0;
+
+		// A live sysupgrade or the task shell at the upgrading commit point is
+		// never cancelled. If that process has exited, stale recovery may proceed.
 		if ((action == 'upgrade' || locked_action == 'upgrade') &&
-		    (status.state == 'upgrading' || process_is_sysupgrade(pid)))
+		    (process_is_sysupgrade(pid) || status.state == 'upgrading' && process_is_task_shell(pid)))
 			return status;
-		if ((owner != '' && !owner_alive && !task_alive) ||
-		    (owner == '' && pid != '' && !task_alive)) {
+
+		if (fs.access(RUNTIME + '/cancel') === true && status.state != 'upgrading') {
+			if (owner_alive || task_alive || child_alive) {
+				status.state = 'cancelling';
+				status.message = '已收到停止请求，正在结束任务和清理临时文件';
+				status.busy = true;
+				return status;
+			}
 			clear_stale_runtime();
 			status.state = 'error';
 			status.message = '后台任务进程已退出；最后阶段：' + (status.message || '未知阶段');
 			status.busy = false;
 			return status;
 		}
-		if (owner != '' && !owner_alive && task_alive) {
+		if (!scheduler_alive && action != 'upgrade' && status.state != 'upgrading') {
+			fs.writefile(RUNTIME + '/cancel', 'scheduler stopped\n');
+			fs.unlink(RUNTIME + '/progress.json');
+			if (owner_alive || task_alive || child_alive) {
+				status.state = 'cancelling';
+				status.message = '后台服务已停止，正在请求任务退出';
+				status.busy = true;
+				return status;
+			}
+			clear_stale_runtime();
+			status.state = 'error';
+			status.message = '后台任务进程已退出；最后阶段：' + (status.message || '未知阶段');
+			status.busy = false;
+			return status;
+		}
+		if ((owner != '' && !owner_alive && !task_alive) ||
+		    (owner == '' && pid != '' && !task_alive)) {
+			if (child_alive) {
+				fs.writefile(RUNTIME + '/cancel', 'orphaned helper\n');
+				status.state = 'cancelling';
+				status.message = '任务进程已退出，正在清理遗留辅助进程';
+				status.busy = true;
+				return status;
+			}
+			clear_stale_runtime();
+			status.state = 'error';
+			status.message = '后台任务进程已退出；最后阶段：' + (status.message || '未知阶段');
+			status.busy = false;
+			return status;
+		}
+		if (owner != '' && !owner_alive && task_alive && action != 'upgrade' && locked_action != 'upgrade') {
 			fs.writefile(RUNTIME + '/cancel', 'orphaned task\n');
 			status.state = 'cancelling';
 			status.message = '任务调度进程异常退出，正在请求后台任务清理';
