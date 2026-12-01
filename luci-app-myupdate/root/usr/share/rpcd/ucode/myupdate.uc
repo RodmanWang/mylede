@@ -59,7 +59,7 @@ function read_status() {
 	}
 	if (fs.access(LOCK) === true) {
 		if (!scheduler_alive && action != 'upgrade' && status.state != 'upgrading') {
-			fs.writefile(RUNTIME + '/cancel', 'scheduler stopped\\n');
+			fs.writefile(RUNTIME + '/cancel', 'scheduler stopped\n');
 			fs.unlink(RUNTIME + '/progress.json');
 			status.state = 'cancelled';
 			status.message = 'MyUpdate 后台服务已停止；任务正在取消或等待服务重新启动';
@@ -90,7 +90,7 @@ function read_status() {
 			return status;
 		}
 		if (owner != '' && !owner_alive && task_alive) {
-			fs.writefile(RUNTIME + '/cancel', 'orphaned task\\n');
+			fs.writefile(RUNTIME + '/cancel', 'orphaned task\n');
 			return status;
 		}
 	}
@@ -304,21 +304,35 @@ function stop_task() {
 	let active_action = trim(fs.readfile(RUNTIME + '/task-action') ||
 		fs.readfile(RUNTIME + '/dispatch/action') ||
 		fs.readfile(REQUEST + '/action') || status.action || '');
-	if (active_action == 'upgrade' || status.state == 'upgrading')
-		return { ok: false, error: '升级任务已经开始执行，不支持停止；请勿断电或重启设备' };
+	if (status.state == 'upgrading')
+		return { ok: false, error: '升级任务已经进入 sysupgrade 阶段，不支持停止；请勿断电或重启设备' };
 
 	remove_queued_request();
 	if (fs.access(LOCK) !== true) {
 		fs.unlink(RUNTIME + '/dispatch/action');
 		fs.rmdir(RUNTIME + '/dispatch');
 		fs.unlink(RUNTIME + '/progress.json');
-		fs.writefile(STATUS, '{"state":"cancelled","action":"","message":"任务已停止；可以重新发起操作","busy":false}\\n');
+		fs.writefile(STATUS, '{"state":"cancelled","action":"","message":"任务已停止；可以重新发起操作","busy":false}\n');
 		return { ok: true, stopped: true, message: '排队任务已取消，可以重新发起操作' };
 	}
 
-	if (fs.writefile(RUNTIME + '/cancel', 'user requested stop\\n') == null)
-		return { ok: false, error: '无法发送停止请求：' + (fs.error() || '未知文件系统错误') };
+	// Serialize stop requests against the final sysupgrade commit point.
+	// If task.sh owns the gate, retry rather than racing the non-cancellable transition.
+	let gate = RUNTIME + '/upgrade-commit.lock';
+	if (fs.mkdir(gate, 0o700) !== true)
+		return { ok: false, error: '任务正在切换升级状态，请稍后重试停止操作' };
+	status = read_status();
+	if (status.state == 'upgrading') {
+		fs.rmdir(gate);
+		return { ok: false, error: '升级任务已经进入 sysupgrade 阶段，不支持停止；请勿断电或重启设备' };
+	}
+	if (fs.writefile(RUNTIME + '/cancel', 'user requested stop\n') == null) {
+		let reason = fs.error() || '未知文件系统错误';
+		fs.rmdir(gate);
+		return { ok: false, error: '无法发送停止请求：' + reason };
+	}
 	fs.chmod(RUNTIME + '/cancel', 0o600);
+	fs.rmdir(gate);
 	return { ok: true, stopping: true, message: '已发送停止请求，后台任务正在清理下载进程和临时文件；完成后即可重新操作' };
 }
 function start_task(action) {

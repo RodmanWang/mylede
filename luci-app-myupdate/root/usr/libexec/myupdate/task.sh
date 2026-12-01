@@ -21,7 +21,7 @@ IFS=' ' read -r TASK_PID _ < /proc/self/stat
 printf '%s\n' "$TASK_PID" > "$R/task.pid"
 chmod 600 "$R/task.pid"
 rm -f "$R/progress.json"
-trap 'rm -f "$R/task.pid" "$R/task-owner" "$R/task-action"; rmdir "$LOCK" 2>/dev/null || true' EXIT
+trap 'rm -f "$R/task.pid" "$R/task-owner" "$R/task-action"; rmdir "$R/upgrade-commit.lock" 2>/dev/null || true; rmdir "$LOCK" 2>/dev/null || true' EXIT
 trap 'exit 143' HUP INT TERM
 STATUS="$R/status.json"
 . /etc/openwrt_release
@@ -222,16 +222,30 @@ if ! sysupgrade -T "$R/firmware.bin"; then
 	write_status error 'LEDE sysupgrade 镜像预检查失败，已取消刷写' true true true
 	exit 1
 fi
+cancel_if_requested
 # Partition layout matters for flashing, not for downloading to /tmp.
 # Re-read sysfs immediately before sysupgrade.
 /bin/sh /usr/libexec/myupdate/check-partition-layout.sh "$KERNEL_PARTSIZE" "$ROOTFS_PARTSIZE" || {
 	write_status error '刷写前再次检查发现分区容量不足，已取消升级' true true true
 	exit 1
 }
+cancel_if_requested
+cancel_if_requested
 if ! /bin/sh /usr/libexec/myupdate/prepare-sysupgrade-backup.sh; then
 	write_status error '自定义文件保留路径准备失败，已取消刷写' true true true
 	exit 1
 fi
+cancel_if_requested
+# Atomically arbitrate the final transition with stop_task().
+if ! mkdir "$R/upgrade-commit.lock" 2>/dev/null; then
+	write_status error '无法取得升级提交锁；为安全起见已取消刷写' true true true
+	exit 1
+fi
+if [ -e "$R/cancel" ]; then
+	rmdir "$R/upgrade-commit.lock" 2>/dev/null || true
+	cancel_if_requested
+fi
 write_status upgrading '预检查通过，正在执行保留系统配置及自定义文件的升级；设备将自动重启' true true true
+rmdir "$R/upgrade-commit.lock" 2>/dev/null || true
 sync
 exec sysupgrade -v "$R/firmware.bin"
