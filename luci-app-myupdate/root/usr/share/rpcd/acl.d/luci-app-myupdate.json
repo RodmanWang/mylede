@@ -32,6 +32,7 @@
           "start_check",
           "start_download",
           "start_upload",
+          "discard_upload",
           "start_upgrade",
           "stop_task"
         ]
