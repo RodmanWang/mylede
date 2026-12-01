@@ -200,12 +200,19 @@ run_task() {
 	RUN_PID="$!"
 	RUN_RC=0
 	wait "$RUN_PID" || RUN_RC="$?"
-	RUN_OWNER="$(cat "$R/task-owner" 2>/dev/null || true)"
-	if [ -d "$R/task.lock" ] && [ "$RUN_OWNER" = "$RUN_PID" ]; then
-		RUN_ID="$(cat "$R/task-id" 2>/dev/null || jsonfilter -i "$R/status.json" -e '@.task_id' 2>/dev/null || true)"
-		finish_task_if_incomplete "$RUN_ACTION" "$RUN_ID"
-		rm -f "$R/task.pid" "$R/task-owner" "$R/task-action" "$R/task-id" "$R/cancel"
-		rmdir "$R/task.lock" 2>/dev/null || true
+	# task.sh normally removes its own lock and PID files in its EXIT trap.
+	# Finalize from the persisted status regardless of whether those files
+	# still exist; otherwise an unexpected exit can leave a permanent busy state.
+	RUN_ID="$(jsonfilter -i "$R/status.json" -e '@.task_id' 2>/dev/null || true)"
+	finish_task_if_incomplete "$RUN_ACTION" "$RUN_ID"
+	# Do not remove a lock that another manual request may have acquired after
+	# task.sh released its own lock.
+	if [ -d "$R/task.lock" ]; then
+		RUN_OWNER="$(cat "$R/task-owner" 2>/dev/null || true)"
+		if [ "$RUN_OWNER" = "$RUN_PID" ]; then
+			rm -f "$R/task.pid" "$R/task-owner" "$R/task-action" "$R/task-id" "$R/cancel"
+			rmdir "$R/task.lock" 2>/dev/null || true
+		fi
 	fi
 	return "$RUN_RC"
 }
