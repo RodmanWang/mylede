@@ -63,6 +63,7 @@ class TaskSubmissionContractTests(unittest.TestCase):
         self.assertIn("function process_is_upgrade_process(pid)", RPC)
         self.assertIn("fs.readfile('/proc/' + pid + '/comm')", RPC)
         self.assertIn("process_is_upgrade_process(pid)", RPC)
+        self.assertIn("match(cmdline, /sysupgrade/)", RPC)
         self.assertIn("process_is_upgrade_process(current_pid)", RPC)
         self.assertIn("升级任务仍在执行 sysupgrade", RPC)
 
