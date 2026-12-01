@@ -46,7 +46,6 @@ cleanup_task() {
 trap cleanup_task EXIT
 trap 'exit 143' HUP INT TERM
 STATUS="$R/status.json"
-. "$OPENWRT_RELEASE_FILE"
 CFG() { uci -q get "myupdate.main.$1" 2>/dev/null || printf '%s' "$2"; }
 json_escape() {
 	printf '%s' "$1" | tr '\r\n\t' '   ' | tr -d '\001-\010\013\014\016-\037' | sed 's/\\/\\\\/g; s/"/\\"/g'
@@ -61,6 +60,13 @@ write_status() {
 	chmod 600 "$TMP" || return 1
 	mv -f "$TMP" "$STATUS" || { rm -f "$TMP"; return 1; }
 }
+# Publish a task-specific state before reading any device/config files. This
+# ensures even an early startup failure has a visible, correlatable result.
+write_status running '后台任务已启动，正在读取设备信息' false false false
+if ! . "$OPENWRT_RELEASE_FILE"; then
+	write_status error '无法读取系统版本信息文件，任务未能启动' false false false
+	exit 1
+fi
 cancel_if_requested() {
 	[ ! -e "$R/cancel" ] || {
 		rm -f "$R/cancel" "$R/progress.json"
