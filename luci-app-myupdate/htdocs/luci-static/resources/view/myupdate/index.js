@@ -820,7 +820,7 @@ return view.extend({
 				.myupdate-settings-heading h3{margin:0;color:var(--text-color-high,#253246);font-size:1.02rem;font-weight:750}
 				.myupdate-settings-heading p{margin:4px 0 0;color:var(--gray-color-medium,#748094);font-size:.86em;line-height:1.4}
 				.myupdate-repo-grid{display:grid;grid-template-columns:515px 110px 471px;gap:14px;width:1124px;min-width:1124px;max-width:none;justify-content:start;align-items:start}
-				.myupdate-repo-grid.myupdate-public-repo{grid-template-columns:minmax(0,515px) 110px;width:min(100%,739px);min-width:0;max-width:100%}
+				.myupdate-repo-grid.myupdate-public-repo{grid-template-columns:minmax(0,515px) 110px;width:min(100%,639px);min-width:0;max-width:100%}
 				.myupdate-repo-grid.myupdate-public-repo>.myupdate-token-hidden{display:none!important}
 				.myupdate-repo-grid>.cbi-value{display:block;width:auto;min-width:0;margin:0;padding:0 0 8px;border-bottom:1px solid var(--border-color-low,#edf0f4)}
 				.myupdate-repo-grid>.cbi-value:has(.myupdate-field-visibility){display:block!important;border-bottom:0!important;box-shadow:none!important}
