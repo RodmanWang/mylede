@@ -56,7 +56,17 @@ class TaskSubmissionContractTests(unittest.TestCase):
         for method in ("start_check", "start_download", "start_upload", "start_upgrade", "stop_task", "discard_upload", "set_token"):
             self.assertIn(method, control)
         acl_data = json.loads(acl)["luci-app-myupdate"]
-        self.assertIn("/usr/libexec/myupdate/control.sh *", acl_data["write"]["file"])
+        control_rules = acl_data["write"]["file"]
+        for rule in (
+            "/usr/libexec/myupdate/control.sh start_check",
+            "/usr/libexec/myupdate/control.sh start_download",
+            "/usr/libexec/myupdate/control.sh start_upload u*",
+            "/usr/libexec/myupdate/control.sh start_upgrade",
+            "/usr/libexec/myupdate/control.sh stop_task",
+            "/usr/libexec/myupdate/control.sh discard_upload u*",
+            "/usr/libexec/myupdate/control.sh set_token *",
+        ):
+            self.assertIn(rule, control_rules)
         self.assertIn("exec", acl_data["write"]["ubus"]["file"])
         self.assertIn("mv -T", control)
         self.assertIn("upgrade-gate", control)
