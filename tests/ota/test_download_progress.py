@@ -309,7 +309,7 @@ class DownloadProgressContractTests(unittest.TestCase):
         self.assertIn('df -Pk /tmp', download_branch)
         self.assertIn('NEED_KB=$(( (SIZE + 1023) / 1024 + 32768 ))', download_branch)
         self.assertNotIn('check-partition-layout.sh', download_branch)
-        self.assertLess(task.index('sysupgrade -T "$R/firmware.bin"'), task.index('check-partition-layout.sh "$KERNEL_PARTSIZE" "$ROOTFS_PARTSIZE"'))
+        self.assertLess(task.index('run_child "$SYSUPGRADE_BIN" --test "$SYSUPGRADE_IMAGE"'), task.index('check-partition-layout.sh "$KERNEL_PARTSIZE" "$ROOTFS_PARTSIZE"'))
         self.assertIn("get '@.partition_layout.kernel_partsize_mib'", verifier)
         self.assertIn("get '@.partition_layout.rootfs_partsize_mib'", verifier)
         self.assertIn("get '@.partition_layout.uses_boot_part'", verifier)
