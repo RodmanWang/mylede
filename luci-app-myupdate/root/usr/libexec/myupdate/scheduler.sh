@@ -254,6 +254,7 @@ process_manual_request() {
 	case "$REQUEST_ACTION" in
 		check|download|upload|upgrade) ;;
 		*)
+			[ -n "$REQUEST_ID" ] && write_task_error "$REQUEST_ACTION" "$REQUEST_ID" '任务请求包含无效操作类型'
 			rm -rf "$CLAIM_DIR"
 			rm -f "$R/task-owner"
 			rmdir "$R/task.lock" 2>/dev/null || true
@@ -262,6 +263,7 @@ process_manual_request() {
 			;;
 	esac
 	if [ "$REQUEST_ACTION" = upload ] && ! printf '%s' "$REQUEST_UPLOAD_ID" | grep -Eq '^u[0-9a-z]+-[0-9a-z]+$'; then
+		[ -n "$REQUEST_ID" ] && write_task_error "$REQUEST_ACTION" "$REQUEST_ID" '手动上传请求缺少有效文件编号'
 		rm -rf "$CLAIM_DIR"
 		rm -f "$R/task-owner"
 		rmdir "$R/task.lock" 2>/dev/null || true
