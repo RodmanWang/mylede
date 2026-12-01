@@ -39,13 +39,27 @@ function process_is_sysupgrade(pid) {
 	return index(process_command(pid), 'sysupgrade') >= 0;
 }
 function clear_stale_runtime() {
+	let upload_id = trim(fs.readfile(RUNTIME + '/task-upload-id') || '');
+	if (match(upload_id, /^u[0-9a-z]+-[0-9a-z]+$/))
+		fs.unlink(RUNTIME + '/manual-upload-' + upload_id + '.bin');
+	let gate_pid = trim(fs.readfile(RUNTIME + '/upgrade-gate/pid') || '');
+	if (gate_pid == '' || !process_alive(gate_pid)) {
+		fs.unlink(RUNTIME + '/upgrade-gate/pid');
+		fs.rmdir(RUNTIME + '/upgrade-gate');
+	}
 	fs.unlink(RUNTIME + '/task.pid');
 	fs.unlink(RUNTIME + '/task-owner');
 	fs.unlink(RUNTIME + '/task-action');
 	fs.unlink(RUNTIME + '/task-id');
+	fs.unlink(RUNTIME + '/task-upload-id');
+	fs.unlink(RUNTIME + '/task-child.pid');
 	fs.unlink(RUNTIME + '/cancel');
 	fs.unlink(RUNTIME + '/progress.json');
 	fs.unlink(RUNTIME + '/progress.tmp');
+	fs.unlink(RUNTIME + '/dispatch/action');
+	fs.unlink(RUNTIME + '/dispatch/id');
+	fs.unlink(RUNTIME + '/dispatch/upload-id');
+	fs.rmdir(RUNTIME + '/dispatch');
 	fs.rmdir(LOCK);
 }
 function read_status() {
