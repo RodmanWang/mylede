@@ -62,6 +62,19 @@ function clear_stale_runtime() {
 	fs.rmdir(RUNTIME + '/dispatch');
 	fs.rmdir(LOCK);
 }
+function stale_status_result(status) {
+	let previous_state = status.state;
+	clear_stale_runtime();
+	if ([ 'checked', 'current', 'downloaded', 'error', 'cancelled' ].indexOf(previous_state) >= 0) {
+		status.busy = false;
+		return status;
+	}
+	status.state = 'error';
+	status.message = '后台任务进程已退出；最后阶段：' + (status.message || '未知阶段');
+	status.busy = false;
+	return status;
+}
+
 function read_status() {
 	let raw = fs.readfile(STATUS);
 	let status = idle_status();
@@ -138,11 +151,7 @@ function read_status() {
 				status.busy = true;
 				return status;
 			}
-			clear_stale_runtime();
-			status.state = 'error';
-			status.message = '后台任务进程已退出；最后阶段：' + (status.message || '未知阶段');
-			status.busy = false;
-			return status;
+			return stale_status_result(status);
 		}
 		if (!scheduler_alive && action != 'upgrade' && status.state != 'upgrading') {
 			fs.writefile(RUNTIME + '/cancel', 'scheduler stopped\n');
@@ -153,11 +162,7 @@ function read_status() {
 				status.busy = true;
 				return status;
 			}
-			clear_stale_runtime();
-			status.state = 'error';
-			status.message = '后台任务进程已退出；最后阶段：' + (status.message || '未知阶段');
-			status.busy = false;
-			return status;
+			return stale_status_result(status);
 		}
 		if ((owner != '' && !owner_alive && !task_alive) ||
 		    (owner == '' && pid != '' && !task_alive)) {
@@ -168,11 +173,7 @@ function read_status() {
 				status.busy = true;
 				return status;
 			}
-			clear_stale_runtime();
-			status.state = 'error';
-			status.message = '后台任务进程已退出；最后阶段：' + (status.message || '未知阶段');
-			status.busy = false;
-			return status;
+			return stale_status_result(status);
 		}
 		if (owner != '' && !owner_alive && task_alive && action != 'upgrade' && locked_action != 'upgrade') {
 			fs.writefile(RUNTIME + '/cancel', 'orphaned task\n');
