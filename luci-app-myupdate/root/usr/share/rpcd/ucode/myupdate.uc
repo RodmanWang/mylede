@@ -20,11 +20,23 @@ function idle_status(message) {
 function process_alive(pid) {
 	return type(pid) == 'string' && match(pid, /^[0-9]+$/) && fs.access('/proc/' + pid) === true;
 }
-function process_is_sysupgrade(pid) {
+function process_command(pid) {
 	if (type(pid) != 'string' || !match(pid, /^[0-9]+$/) || fs.access('/proc/' + pid) !== true)
-		return false;
-	let command = fs.readfile('/proc/' + pid + '/cmdline') || '';
-	return index(command, 'sysupgrade') >= 0;
+		return '';
+	return fs.readfile('/proc/' + pid + '/cmdline') || '';
+}
+function process_is_scheduler(pid) {
+	return index(process_command(pid), 'scheduler.sh') >= 0;
+}
+function process_is_task_shell(pid) {
+	return index(process_command(pid), 'task.sh') >= 0;
+}
+function process_is_task_process(pid) {
+	let command = process_command(pid);
+	return index(command, 'task.sh') >= 0 || index(command, 'sysupgrade') >= 0;
+}
+function process_is_sysupgrade(pid) {
+	return index(process_command(pid), 'sysupgrade') >= 0;
 }
 function clear_stale_runtime() {
 	fs.unlink(RUNTIME + '/task.pid');
@@ -51,7 +63,7 @@ function read_status() {
 	let owner = trim(fs.readfile(RUNTIME + '/task-owner') || '');
 	let pid = trim(fs.readfile(RUNTIME + '/task.pid') || '');
 	let scheduler_pid = trim(fs.readfile(RUNTIME + '/scheduler.pid') || '');
-	let scheduler_alive = process_alive(scheduler_pid);
+	let scheduler_alive = process_is_scheduler(scheduler_pid);
 
 	// Correlate every visible state with the unique request ID. An old
 	// terminal status must never be mistaken for a newly queued/running task
@@ -104,8 +116,8 @@ function read_status() {
 			status.busy = true;
 			return status;
 		}
-		let owner_alive = process_alive(owner);
-		let task_alive = process_alive(pid);
+		let owner_alive = process_is_scheduler(owner) || process_is_task_shell(owner);
+		let task_alive = process_is_task_process(pid);
 		// A live upgrade PID is always protected, including sysupgrade after exec.
 		if ((action == 'upgrade' || locked_action == 'upgrade') &&
 		    (status.state == 'upgrading' || process_is_sysupgrade(pid)))
@@ -412,7 +424,7 @@ function start_task(action, upload_id) {
 		}
 
 		let scheduler_pid = trim(fs.readfile(RUNTIME + '/scheduler.pid') || '');
-		if (!process_alive(scheduler_pid))
+		if (!process_is_scheduler(scheduler_pid))
 			return { ok: false, error: 'MyUpdate 后台服务未运行，请先执行 /etc/init.d/myupdate start' };
 
 		// Do not replace a request that has already been accepted into the queue.
