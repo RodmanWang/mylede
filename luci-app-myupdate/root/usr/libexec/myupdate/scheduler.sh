@@ -24,15 +24,6 @@ task_is_task_shell() {
 	return 1
 }
 
-process_is_rpcd() {
-	PID_TO_CHECK="$1"
-	case "$PID_TO_CHECK" in ''|*[!0-9]*) return 1;; esac
-	[ -r "/proc/$PID_TO_CHECK/cmdline" ] || return 1
-	PROCESS_CMD="$(tr '\000' ' ' < "/proc/$PID_TO_CHECK/cmdline" 2>/dev/null || true)"
-	case "$PROCESS_CMD" in *rpcd*) return 0;; esac
-	return 1
-}
-
 cleanup_stale_upgrade_gate() {
 	[ -d "$R/upgrade-gate" ] || return 0
 	GATE_PID="$(cat "$R/upgrade-gate/pid" 2>/dev/null || true)"
