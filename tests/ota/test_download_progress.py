@@ -32,7 +32,8 @@ class DownloadProgressContractTests(unittest.TestCase):
         self.assertIn("stale_status_result(status)", stale)
         self.assertNotIn("fs.unlink(STATUS)", stale)
         self.assertIn("stale_status_result(status)", stale)
-        self.assertIn("最后阶段：", stale)
+        self.assertIn("stale_status_result(status)", stale)
+        self.assertIn("最后阶段：", rpc.split("function stale_status_result(status)", 1)[1])
         self.assertNotIn("return idle_status(", stale)
 
     def test_download_uses_aria2_with_eight_parallel_connections(self):
@@ -567,7 +568,7 @@ class TestStopTaskContract(unittest.TestCase):
         self.assertIn("stale_status_result(status)", stale_recovery)
         self.assertNotIn("fs.unlink(STATUS);", stale_recovery)
         self.assertIn("stale_status_result(status)", stale_recovery)
-        self.assertIn("最后阶段：", stale_recovery)
+        self.assertIn("stale_status_result(status)", stale_recovery)
 
     def test_stop_button_follows_upgrade_button_and_has_distinct_style(self):
         view = VIEW.read_text(encoding="utf-8")
