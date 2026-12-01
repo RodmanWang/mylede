@@ -325,8 +325,6 @@ while ! mkdir "$R/upgrade-gate" 2>/dev/null; do
 	if [ -z "$GATE_PID" ]; then
 		[ "$i" -lt 2 ] || rm -rf "$R/upgrade-gate"
 	else
-		GATE_CMD="$(tr '\000' ' ' < "/proc/$GATE_PID/cmdline" 2>/dev/null || true)"
-		case "$GATE_CMD" in *task.sh*|*rpcd*) ;; *) rm -rf "$R/upgrade-gate";; esac
 		kill -0 "$GATE_PID" 2>/dev/null || rm -rf "$R/upgrade-gate"
 	fi
 	i=$((i + 1))
