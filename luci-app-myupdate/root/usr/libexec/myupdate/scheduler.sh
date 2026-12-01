@@ -223,13 +223,24 @@ process_manual_request() {
 	printf '%s\n' "$SCHEDULER_PID" > "$R/task-owner"
 	chmod 600 "$R/task-owner"
 	CLAIM_DIR="$R/dispatch"
+	REQUEST_ACTION="$(cat "$REQUEST_DIR/action" 2>/dev/null || true)"
+	REQUEST_ID="$(cat "$REQUEST_DIR/id" 2>/dev/null || true)"
+	REQUEST_UPLOAD_ID="$(cat "$REQUEST_DIR/upload-id" 2>/dev/null || true)"
 	[ ! -e "$CLAIM_DIR" ] || rm -rf "$CLAIM_DIR"
 	if ! mv "$REQUEST_DIR" "$CLAIM_DIR" 2>/dev/null; then
+		if [ -d "$REQUEST_DIR" ]; then
+			[ -n "$REQUEST_ID" ] && write_task_error "$REQUEST_ACTION" "$REQUEST_ID" '后台调度器无法接管任务请求'
+			if [ "$REQUEST_ACTION" = upload ] && printf '%s' "$REQUEST_UPLOAD_ID" | grep -Eq '^u[0-9a-z]+-[0-9a-z]+$'; then
+				rm -f "$R/manual-upload-$REQUEST_UPLOAD_ID.bin"
+			fi
+			rm -rf "$REQUEST_DIR"
+		fi
 		rm -f "$R/task-owner"
 		rmdir "$R/task.lock" 2>/dev/null || true
 		return 0
 	fi
 	[ -f "$CLAIM_DIR/action" ] || {
+		[ -n "$REQUEST_ID" ] && write_task_error "$REQUEST_ACTION" "$REQUEST_ID" '任务请求缺少操作类型'
 		rm -rf "$CLAIM_DIR"
 		rm -f "$R/task-owner"
 		rmdir "$R/task.lock" 2>/dev/null || true
