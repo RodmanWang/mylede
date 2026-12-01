@@ -315,7 +315,7 @@ ln "$R/firmware.bin" "$SYSUPGRADE_IMAGE" || { write_status error '无法将已�
 SYSUPGRADE_IMAGE_LINKED=1
 cancel_if_requested
 write_status running '正在调用 LEDE 25.12 原生固件验证接口' true true true
-if ! ubus call system validate_firmware_image "{\\"path\\":\\"$SYSUPGRADE_IMAGE\\"}" > "$R/native-validation.json"; then
+if ! ubus call system validate_firmware_image "{\"path\":\"$SYSUPGRADE_IMAGE\"}" > "$R/native-validation.json"; then
 	write_status error 'LEDE system.validate_firmware_image 调用失败，已取消刷写' true true true
 	exit 1
 fi
@@ -384,7 +384,7 @@ find_sysupgrade_process() {
 	for proc in /proc/[0-9]*; do
 		pid="${proc#/proc/}"
 		[ "$pid" = "$TASK_PID" ] && continue
-		cmd="$(tr '\\000' ' ' < "$proc/cmdline" 2>/dev/null || true)"
+		cmd="$(tr '\000' ' ' < "$proc/cmdline" 2>/dev/null || true)"
 		case "$cmd" in *sysupgrade*"$SYSUPGRADE_IMAGE"*) printf '%s' "$pid"; return 0;; esac
 	done
 	return 1
@@ -393,7 +393,7 @@ i=0
 while [ "$i" -lt 15 ]; do
 	SYSUPGRADE_PID="$(find_sysupgrade_process || true)"
 	if [ -n "$SYSUPGRADE_PID" ]; then
-		printf '%s\\n' "$SYSUPGRADE_PID" > "$R/sysupgrade.pid"
+		printf '%s\n' "$SYSUPGRADE_PID" > "$R/sysupgrade.pid"
 		chmod 600 "$R/sysupgrade.pid"
 		: > "$R/upgrade-started"
 		chmod 600 "$R/upgrade-started"
