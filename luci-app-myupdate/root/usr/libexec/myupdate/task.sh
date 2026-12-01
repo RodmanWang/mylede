@@ -103,7 +103,10 @@ cancel_if_requested() {
 run_child() {
 	"$@" &
 	CHILD_PIDS="$!"
-	printf '%s\n' "$CHILD_PIDS" > "$CHILD_PID_FILE"
+	CHILD_EXPECTED="$1"
+	[ "$CHILD_EXPECTED" != /bin/sh ] || CHILD_EXPECTED="${2:-$CHILD_EXPECTED}"
+	CHILD_EXPECTED="${CHILD_EXPECTED##*/}"
+	printf '%s\n%s\n' "$CHILD_PIDS" "$CHILD_EXPECTED" > "$CHILD_PID_FILE"
 	chmod 600 "$CHILD_PID_FILE"
 	if wait "$CHILD_PIDS"; then
 		CHILD_PIDS=""
