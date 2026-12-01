@@ -514,7 +514,7 @@ class TestSchedulerRecoveryContract(unittest.TestCase):
 		recovery = scheduler.split("recover_stale_task()", 1)[1].split("process_manual_request()", 1)[0]
 		self.assertIn("STALE_ID=", recovery)
 		stale_cleanup = recovery.split("STALE_ID=", 1)[1]
-        self.assertLess(stale_cleanup.index("finish_task_if_incomplete"), stale_cleanup.index('rm -f "$R/task.pid"'))
+		self.assertLess(stale_cleanup.index("finish_task_if_incomplete"), stale_cleanup.index('rm -f "$R/task.pid"'))
 		self.assertIn("finish_task_if_incomplete", recovery)
 		self.assertNotIn('rm -f "$R/status.json"', recovery)
 		self.assertIn("任务进程已结束，但未收到完成状态", rpc)
