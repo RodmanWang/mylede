@@ -1,7 +1,9 @@
 #!/bin/sh
 set -eu
 umask 077
-API_ERROR=/tmp/myupdate/api-error
+R="${MYUPDATE_RUNTIME_DIR:-/tmp/myupdate}"
+CONFIG_DIR="${MYUPDATE_CONFIG_DIR:-/etc/myupdate}"
+API_ERROR="$R/api-error"
 fail() {
 	logger -t myupdate "$1"
 	printf '%s\n' "$1" > "$API_ERROR"
@@ -13,10 +15,10 @@ case "$OWNER" in ''|*[!A-Za-z0-9_.-]*) exit 2;; esac
 case "$REPO" in ''|*[!A-Za-z0-9_.-]*) exit 2;; esac
 case "$VISIBILITY" in public|private) ;; *) exit 2;; esac
 case "$CHANNEL" in stable) ;; *) exit 2;; esac
-mkdir -p /tmp/myupdate; chmod 700 /tmp/myupdate
+mkdir -p "$R"; chmod 700 "$R"
 : > "$API_ERROR"
 chmod 600 "$API_ERROR"
-TMP="$(mktemp -d /tmp/myupdate/api.XXXXXX)"
+TMP="$(mktemp -d "$R/api.XXXXXX")"
 CURL_PID=""
 cleanup() {
 	[ -z "$CURL_PID" ] || { kill "$CURL_PID" 2>/dev/null || true; wait "$CURL_PID" 2>/dev/null || true; }
@@ -28,8 +30,8 @@ URL="https://api.github.com/repos/$OWNER/$REPO/releases/latest"
 CFG="$TMP/curl.conf"
 printf 'header = "Accept: application/vnd.github+json"\nheader = "X-GitHub-Api-Version: 2022-11-28"\n' > "$CFG"
 if [ "$VISIBILITY" = private ]; then
-	[ -s /etc/myupdate/token ] || { fail '私有仓库未配置 GitHub Token'; exit 1; }
-	TOKEN="$(cat /etc/myupdate/token)"
+	[ -s "$CONFIG_DIR/token" ] || { fail '私有仓库未配置 GitHub Token'; exit 1; }
+	TOKEN="$(cat "$CONFIG_DIR/token")"
 	case "$TOKEN" in ''|*[!A-Za-z0-9_]* ) fail 'Token 格式无效'; exit 1;; esac
 	printf 'header = "Authorization: Bearer %s"\n' "$TOKEN" >> "$CFG"
 	unset TOKEN
@@ -38,7 +40,7 @@ chmod 600 "$CFG"
 curl --silent --show-error --connect-timeout 10 --max-time 120 --retry 2 --retry-delay 2 --retry-max-time 300 --proto '=https' --tlsv1.2 --config "$CFG" -o "$TMP/release.json" -w '%{http_code}' "$URL" > "$TMP/http-code" &
 CURL_PID="$!"
 while kill -0 "$CURL_PID" 2>/dev/null; do
-	[ ! -e /tmp/myupdate/cancel ] || { kill "$CURL_PID" 2>/dev/null || true; wait "$CURL_PID" 2>/dev/null || true; CURL_PID=""; fail 'GitHub API 请求已取消'; exit 1; }
+	[ ! -e "$R/cancel" ] || { kill "$CURL_PID" 2>/dev/null || true; wait "$CURL_PID" 2>/dev/null || true; CURL_PID=""; fail 'GitHub API 请求已取消'; exit 1; }
 	sleep 1
 done
 wait "$CURL_PID" || { CURL_PID=""; fail 'GitHub API 请求失败，请检查网络连接或 DNS'; exit 1; }
@@ -52,6 +54,6 @@ case "$CODE" in
 	*) fail "GitHub API 返回 HTTP $CODE"; exit 1;;
 esac
 [ -s "$TMP/release.json" ] || { fail 'Release 响应为空'; exit 1; }
-cp "$TMP/release.json" /tmp/myupdate/release.json
-: > /tmp/myupdate/selected-tag
-chmod 600 /tmp/myupdate/release.json /tmp/myupdate/selected-tag
+cp "$TMP/release.json" "$R/release.json"
+: > "$R/selected-tag"
+chmod 600 "$R/release.json" "$R/selected-tag"

@@ -29,35 +29,58 @@ class DownloadProgressContractTests(unittest.TestCase):
     def test_rpc_stale_lock_cleanup_preserves_last_status_instead_of_returning_idle(self):
         rpc = RPC.read_text(encoding="utf-8")
         stale = rpc.split("if ((owner != '' && !owner_alive && !task_alive)", 1)[1].split("\n\t\t}", 1)[0]
-        self.assertIn("clear_stale_runtime()", stale)
+        self.assertIn("stale_status_result(status)", stale)
         self.assertNotIn("fs.unlink(STATUS)", stale)
-        self.assertIn("status.state = 'error'", stale)
-        self.assertIn("最后阶段：", stale)
+        self.assertIn("最后阶段：", rpc.split("function stale_status_result(status)", 1)[1])
         self.assertNotIn("return idle_status(", stale)
 
-    def test_download_uses_system_curl_without_external_downloader_dependency(self):
+    def test_download_uses_system_curl_for_up_to_eight_range_workers(self):
         source = DOWNLOADER.read_text(encoding="utf-8")
-        self.assertIn("curl --fail -sS --location", source)
-        self.assertIn("--retry 3 --retry-delay 2 --retry-max-time 600", source)
+        self.assertIn("command -v curl", source)
+        self.assertIn("WORKERS=8", source)
+        self.assertIn('--range "$START-$END"', source)
+        self.assertIn('Content-Range: bytes $START-$END/$EXPECTED_SIZE', source)
+        self.assertIn("--retry 3 --retry-delay 2", source)
         self.assertIn("--proto-redir '=https'", source)
         self.assertIn("ACTUAL_SIZE", source)
-        self.assertIn("/tmp/myupdate/cancel", source)
-        self.assertNotIn("aria2", source)
-        self.assertNotIn("--split=", source)
-        self.assertNotIn("--range", source)
+        self.assertIn('[ -e "$R/cancel" ]', source)
+        self.assertNotIn("aria2c", source)
+        self.assertIn('"task_id":"%s"', source)
+        self.assertIn('"estimated":false', source)
+        self.assertIn("ordinary system-curl transfer", source)
 
-    def test_package_uses_curl_without_aria2_runtime_dependency(self):
+    def test_package_uses_existing_curl_without_adding_a_downloader_package(self):
         makefile = (ROOT / "luci-app-myupdate/Makefile").read_text(encoding="utf-8")
         self.assertIn("+curl", makefile)
         self.assertNotIn("+aria2", makefile)
         build = (ROOT / "scripts/build-myupdate-package.sh").read_text(encoding="utf-8")
         self.assertNotIn("'aria2_*.ipk'", build)
         self.assertNotIn("'aria2-openssl_*.ipk'", build)
+    def test_status_poll_does_not_overwrite_last_good_state_with_empty_rpc_result(self):
+        source = VIEW.read_text(encoding="utf-8")
+        self.assertIn("typeof st.state != 'string' || !st.state", source)
+        self.assertIn("return status;", source)
+        self.assertIn("Keep displaying the last known backend state", source)
+
+    def test_manual_upload_handoff_timeout_counts_missing_task_identity(self):
+        view = VIEW.read_text(encoding="utf-8")
+        poll = view.split("poll.add(function() {", 1)[1].split("}, 3);", 1)[0]
+        self.assertIn("manualUploadPending &&", poll)
+        self.assertIn("(!expectedTaskId || st.task_id != expectedTaskId)", poll)
+        self.assertIn("manualUploadWaitPolls >= 5", poll)
+        self.assertNotIn("st.action != 'upload' && st.state != 'cancelled'", poll)
+
+    def test_rpc_ignores_progress_without_an_exact_current_task_id(self):
+        rpc = RPC.read_text(encoding="utf-8")
+        guard = "if (progress.task_id != null && status.task_id != null && progress.task_id == status.task_id)"
+        self.assertIn(guard, rpc)
+        self.assertNotIn("progress.task_id == null || status.task_id == null", rpc)
 
     def test_rpc_exposes_progress_and_luci_renders_it(self):
         rpc = RPC.read_text(encoding="utf-8")
         view = VIEW.read_text(encoding="utf-8")
         self.assertIn("status.download_percent = progress.percent", rpc)
+        self.assertIn("progress.task_id == status.task_id", rpc)
         self.assertIn("progressFill.style.width = percent + '%'", view)
         self.assertIn("formatBytes(s.downloaded_bytes)", view)
         self.assertIn("myupdate-status-panel", view)
@@ -69,15 +92,16 @@ class DownloadProgressContractTests(unittest.TestCase):
         self.assertIn("识别并转换", view)
 
 
-    def test_check_pipeline_reports_stages_and_fetches_manifests_in_parallel(self):
+    def test_metadata_stages_are_sequential_and_fail_fast(self):
         source = TASK.read_text(encoding="utf-8")
-        self.assertIn("Release 已获取，正在并行下载 Manifest 和签名", source)
-        self.assertIn("正在验证签名和设备兼容性", source)
-        self.assertIn('"$R/manifest.json" &', source)
-        self.assertIn('"$R/manifest.minisig" &', source)
-        self.assertIn('wait "$MANIFEST_PID"', source)
-        self.assertIn('wait "$SIGNATURE_PID"', source)
+        self.assertIn("Release 已获取，正在下载 Manifest", source)
+        self.assertIn("Manifest 已下载，正在下载签名", source)
+        self.assertIn('run_child "$LIBEXEC"/github-download-asset.sh "$OWNER" "$REPO" "$VIS" "$MANIFEST_ID"', source)
+        self.assertIn('run_child "$LIBEXEC"/github-download-asset.sh "$OWNER" "$REPO" "$VIS" "$SIGNATURE_ID"', source)
+        self.assertNotIn("MANIFEST_PID", source)
+        self.assertNotIn("SIGNATURE_PID", source)
         self.assertIn("verify-manifest.sh", source)
+        self.assertIn("CHILD_PIDS", source)
 
     def test_metadata_timeouts_are_bounded_without_shortening_firmware_download(self):
         api = (ROOT / "luci-app-myupdate/root/usr/libexec/myupdate/github-api.sh").read_text(encoding="utf-8")
@@ -86,8 +110,11 @@ class DownloadProgressContractTests(unittest.TestCase):
         self.assertIn("--retry 2 --retry-delay 2 --retry-max-time 300", api)
         self.assertIn("--retry 3 --retry-delay 2 --retry-max-time 600", downloader)
         self.assertIn("--connect-timeout 10 --max-time 300", downloader)
-        self.assertIn("--retry 3 --retry-delay 2 --retry-max-time 600", downloader)
-        self.assertIn("--connect-timeout 10 --max-time 600", downloader)
+        self.assertIn("--connect-timeout 10 --max-time 300", downloader)
+        self.assertIn("--max-time 900 --retry 3 --retry-delay 2", downloader)
+        self.assertIn('--range "$START-$END"', downloader)
+        self.assertIn("WORKERS=8", downloader)
+        self.assertNotIn("aria2c", downloader)
 
 
     def test_manual_actions_cannot_replace_active_or_queued_tasks(self):
@@ -109,22 +136,26 @@ class DownloadProgressContractTests(unittest.TestCase):
         view = VIEW.read_text(encoding="utf-8")
         acl = (ROOT / "luci-app-myupdate/root/usr/share/rpcd/acl.d/luci-app-myupdate.json").read_text(encoding="utf-8")
         self.assertIn("check|download|upload|upgrade", task)
-        self.assertIn('LOCAL_IMAGE="$R/manual-firmware.bin"', task)
+        self.assertIn('LOCAL_IMAGE="$LOCAL_UPLOAD_IMAGE"', task)
         self.assertIn('verify-image.sh "$LOCAL_IMAGE" "$HASH" "$SIZE"', task)
         self.assertIn('mv "$LOCAL_IMAGE" "$R/firmware.bin"', task)
-        self.assertIn("start_upload: { call: function() { return start_task('upload'); } }", rpc)
+        self.assertIn("start_upload: { args: { upload_id: 'String' }", rpc)
+        self.assertIn("discard_upload: { args: { upload_id: 'String' }", rpc)
+        self.assertIn("REQUEST_UPLOAD_ID", (ROOT / "luci-app-myupdate/root/usr/libexec/myupdate/scheduler.sh").read_text(encoding="utf-8"))
         self.assertIn("callUpload", view)
-        self.assertIn("ui.uploadFile('/tmp/myupdate/manual-firmware.bin', uploadProgressText", view)
+        self.assertIn("ui.uploadFile('/tmp/myupdate/manual-upload-' + manualUploadId + '.bin'", view)
+        self.assertIn("callUpload(manualUploadId)", view)
+        self.assertIn("callDiscardUpload(manualUploadId)", view)
         self.assertIn("var uploadProgressText = document.createTextNode('')", view)
         self.assertIn("myupdate-upload-progress", view)
-        self.assertIn("manualUploadPending && !st.busy", view)
-        self.assertIn("st.action == 'upload' || st.state == 'cancelled'", view)
+        self.assertIn("manualUploadPending && expectedTaskId", view)
+        self.assertIn("st.task_id == expectedTaskId && !st.busy", view)
         self.assertIn("manualUploadWaitPolls >= 5", view)
         self.assertIn("printf '%s\\n' \"$ASSET\" > \"$R/image-name\"", task)
         self.assertLess(view.index("myupdate-manual-upload-button"), view.index("myupdate-upgrade-button"))
         acl_data = json.loads(acl)
         self.assertEqual(acl_data["luci-app-myupdate"]["write"]["cgi-io"], ["upload"])
-        self.assertEqual(acl_data["luci-app-myupdate"]["write"]["file"]["/tmp/myupdate/manual-firmware.bin"], ["write"])
+        self.assertEqual(acl_data["luci-app-myupdate"]["write"]["file"]["/tmp/myupdate/manual-upload-*.bin"], ["write"])
 
     def test_service_stop_cancels_download_and_scheduler_recovers_orphaned_locks(self):
         init = (ROOT / "luci-app-myupdate/root/etc/init.d/myupdate").read_text(encoding="utf-8")
@@ -133,7 +164,13 @@ class DownloadProgressContractTests(unittest.TestCase):
         rpc = RPC.read_text(encoding="utf-8")
         self.assertIn("stop_service()", init)
         self.assertIn('touch "$R/cancel"', init)
-        self.assertIn('[ "$ACTION" != upgrade ]', init)
+        self.assertIn('if [ "$STATE" = upgrading ]; then', init)
+        self.assertIn('*sysupgrade*', init)
+        self.assertIn('while kill -0 "$PID" 2>/dev/null; do sleep 2; done', init)
+        self.assertIn('TASK_CMD="$(tr', init)
+        self.assertNotIn('kill -TERM "$PID"', init)
+        self.assertIn('if [ "$STATE" = upgrading ]; then', init)
+        self.assertNotIn('[ "$ACTION" != upgrade ]', init)
         self.assertIn('recover_stale_task()', scheduler)
         self.assertIn('kill -0 "$OWNER"', scheduler)
         self.assertIn('rm -rf "$R/task.lock" "$R/dispatch"', scheduler)
@@ -461,7 +498,7 @@ class DownloadProgressContractTests(unittest.TestCase):
     def test_repository_api_errors_are_reported_in_update_status(self):
         api = API.read_text(encoding="utf-8")
         task = TASK.read_text(encoding="utf-8")
-        self.assertIn('API_ERROR=/tmp/myupdate/api-error', api)
+        self.assertIn('API_ERROR="$R/api-error"', api)
         self.assertIn("401) fail 'GitHub Token 无效或已过期", api)
         self.assertIn("403) fail 'GitHub API 拒绝访问：Token 权限不足", api)
         self.assertIn("404) fail 'GitHub 仓库不存在", api)
@@ -470,11 +507,26 @@ class DownloadProgressContractTests(unittest.TestCase):
 
 
 class TestSchedulerRecoveryContract(unittest.TestCase):
+	def test_stale_scheduler_recovery_reads_identity_from_unconsumed_dispatch(self):
+		scheduler = (ROOT / "luci-app-myupdate/root/usr/libexec/myupdate/scheduler.sh").read_text(encoding="utf-8")
+		recovery = scheduler.split("recover_stale_task()", 1)[1].split("process_manual_request()", 1)[0]
+		self.assertIn('cat "$R/dispatch/action"', recovery)
+		self.assertIn('cat "$R/dispatch/id"', recovery)
+		self.assertIn('cat "$R/dispatch/upload-id"', recovery)
+		self.assertIn('if [ ! -d "$R/task.lock" ]; then', recovery)
+		self.assertIn('finish_task_if_incomplete "$DISPATCH_ACTION" "$DISPATCH_ID"', recovery)
+		self.assertIn('rm -f "$R/manual-upload-$STALE_UPLOAD_ID.bin"', recovery)
+		self.assertIn('&& task_is_sysupgrade "$PID"', recovery)
+		self.assertIn('[ "$ACTION" = upgrade ] && [ "$STATE" = upgrading ] && task_is_task_shell "$PID"', recovery)
+
 	def test_stale_lock_recovery_preserves_last_task_status(self):
 		scheduler = (ROOT / "luci-app-myupdate/root/usr/libexec/myupdate/scheduler.sh").read_text(encoding="utf-8")
 		rpc = RPC.read_text(encoding="utf-8")
 		recovery = scheduler.split("recover_stale_task()", 1)[1].split("process_manual_request()", 1)[0]
-		self.assertIn("Keep status.json when recovering a stale lock", recovery)
+		self.assertIn("STALE_ID=", recovery)
+		stale_cleanup = recovery.split("STALE_ID=", 1)[1]
+		self.assertLess(stale_cleanup.index("finish_task_if_incomplete"), stale_cleanup.index('rm -f "$R/task.pid"'))
+		self.assertIn("finish_task_if_incomplete", recovery)
 		self.assertNotIn('rm -f "$R/status.json"', recovery)
 		self.assertIn("任务进程已结束，但未收到完成状态", rpc)
 		self.assertIn("status.state = 'error'", rpc)
@@ -503,9 +555,11 @@ class TestStopTaskContract(unittest.TestCase):
     def test_stop_task_refuses_upgrade_and_sets_cooperative_cancel(self):
         rpc = RPC.read_text(encoding="utf-8")
         self.assertIn("function stop_task()", rpc)
-        stop = rpc[rpc.index("function stop_task()"):rpc.index("function start_task(action)")]
-        self.assertIn("if (status.state == 'upgrading')", stop)
-        self.assertNotIn("active_action == 'upgrade'", stop)
+        stop = rpc[rpc.index("function stop_task()"):rpc.index("function start_task(action, upload_id)")]
+        self.assertIn("status.state == 'upgrading' || active_action == 'upgrade' && process_is_sysupgrade(active_pid)", stop)
+        self.assertIn("fs.mkdir(upgrade_gate, 0o700)", stop)
+        self.assertIn("process_alive(gate_pid)", stop)
+        self.assertIn("fs.writefile(RUNTIME + '/cancel'", stop)
         self.assertIn("RUNTIME + '/cancel'", rpc)
         self.assertIn("stop_task: { call: function() { return stop_task(); } }", rpc)
 
@@ -518,13 +572,11 @@ class TestStopTaskContract(unittest.TestCase):
         rpc = RPC.read_text(encoding="utf-8")
         # task.sh removes both PID files before removing task.lock. A status
         # poll in that interval must not unlink the successful terminal status.
-        self.assertIn("scheduler.sh is the sole authority for recovering genuinely stale locks.", rpc)
+        self.assertIn("process_is_sysupgrade(pid)", rpc)
         self.assertNotIn("(owner == '' && pid == '' && status.busy !== true && status.state != 'upgrading')", rpc)
         stale_recovery = rpc.split("if ((owner != '' && !owner_alive && !task_alive)", 1)[1].split("\n\t\t}", 1)[0]
-        self.assertIn("clear_stale_runtime();", stale_recovery)
+        self.assertIn("stale_status_result(status)", stale_recovery)
         self.assertNotIn("fs.unlink(STATUS);", stale_recovery)
-        self.assertIn("status.state = 'error';", stale_recovery)
-        self.assertIn("最后阶段：", stale_recovery)
 
     def test_stop_button_follows_upgrade_button_and_has_distinct_style(self):
         view = VIEW.read_text(encoding="utf-8")

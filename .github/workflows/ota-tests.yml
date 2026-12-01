@@ -42,6 +42,15 @@ jobs:
       - name: Test MyUpdate scheduler task queue
         run: sh tests/ota/test_scheduler_queue.sh
 
+      - name: Exercise MyUpdate check/download/upload/upgrade task lifecycle
+        run: sh tests/ota/test_task_pipeline.sh
+
+      - name: Test MyUpdate scheduled task crash finalization
+        run: sh tests/ota/test_scheduler_failure.sh
+
+      - name: Test MyUpdate built-in curl range download and progress lifecycle
+        run: sh tests/ota/test_download_pipeline.sh
+
       - name: Validate LuCI JavaScript syntax
         run: node --check luci-app-myupdate/htdocs/luci-static/resources/view/myupdate/index.js
 

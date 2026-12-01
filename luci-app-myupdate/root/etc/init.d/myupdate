@@ -6,33 +6,52 @@ USE_PROCD=1
 stop_service() {
 	R=/tmp/myupdate
 	[ -d "$R/task.lock" ] || return 0
-	ACTION="$(cat "$R/task-action" 2>/dev/null || true)"
-	STATE="$(jsonfilter -i "$R/status.json" -e '@.state' 2>/dev/null || true)"
-	[ "$ACTION" != upgrade ] && [ "$STATE" != upgrading ] || {
-		logger -t myupdate "升级任务正在执行，停止服务请求不会中断刷写"
-		return 0
-	}
-	# Ask the task and all download workers to exit cooperatively before
-	# procd stops the resident scheduler.
+	# A service stop is a cooperative cancellation request, never a signal to
+	# the task PID. That PID can exec sysupgrade between any check and kill().
 	touch "$R/cancel"
-	PID="$(cat "$R/task.pid" 2>/dev/null || true)"
-	case "$PID" in
-		''|*[!0-9]*) ;;
-		*)
-			i=0
-			while kill -0 "$PID" 2>/dev/null && [ "$i" -lt 12 ]; do
+	while [ -d "$R/task.lock" ]; do
+		PID="$(cat "$R/task.pid" 2>/dev/null || true)"
+		STATE="$(jsonfilter -i "$R/status.json" -e '@.state' 2>/dev/null || true)"
+		TASK_CMD=""
+		case "$PID" in
+			''|*[!0-9]*) ;;
+			*) TASK_CMD="$(tr '\000' ' ' < "/proc/$PID/cmdline" 2>/dev/null || true)" ;;
+		esac
+		case "$TASK_CMD" in
+			*sysupgrade*)
+				logger -t myupdate "检测到 sysupgrade 刷写进程，等待其结束；不会发送终止信号"
+				while kill -0 "$PID" 2>/dev/null; do sleep 2; done
+				return 0
+				;;
+			*task.sh*)
+				if [ "$STATE" = upgrading ]; then
+					logger -t myupdate "升级已进入刷写提交阶段，等待任务进程结束；不会发送终止信号"
+					while kill -0 "$PID" 2>/dev/null; do sleep 2; done
+					return 0
+				fi
+				while kill -0 "$PID" 2>/dev/null; do
+					sleep 1
+					TASK_CMD="$(tr '\000' ' ' < "/proc/$PID/cmdline" 2>/dev/null || true)"
+					STATE="$(jsonfilter -i "$R/status.json" -e '@.state' 2>/dev/null || true)"
+					case "$TASK_CMD" in
+						*sysupgrade*) logger -t myupdate "任务已进入 sysupgrade，等待刷写完成"; while kill -0 "$PID" 2>/dev/null; do sleep 2; done; return 0;;
+					esac
+					if [ "$STATE" = upgrading ]; then
+						logger -t myupdate "任务已进入刷写提交阶段，等待进程结束"
+						while kill -0 "$PID" 2>/dev/null; do sleep 2; done
+						return 0
+					fi
+				done
+				;;
+			*)
+				SCHED_PID="$(cat "$R/scheduler.pid" 2>/dev/null || true)"
+				case "$SCHED_PID" in
+					''|*[!0-9]*) return 0;;
+					*) kill -0 "$SCHED_PID" 2>/dev/null || return 0;;
+				esac
 				sleep 1
-				i=$((i + 1))
-			done
-			if kill -0 "$PID" 2>/dev/null; then
-				kill -TERM "$PID" 2>/dev/null || true
-			fi
-			;;
-	esac
-	i=0
-	while [ -d "$R/task.lock" ] && [ "$i" -lt 5 ]; do
-		sleep 1
-		i=$((i + 1))
+				;;
+		esac
 	done
 }
 

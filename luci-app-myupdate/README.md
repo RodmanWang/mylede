@@ -8,7 +8,7 @@
 - 设备必须运行 x86/64、x86_64 架构、squashfs 根文件系统，并以 UEFI 启动。
 - 使用 Release 中的 `manifest.json` 和 `manifest.minisig`。
 - 下载前验证 Minisign 签名、设备兼容性、版本、资产名和大小；下载后验证文件大小及 SHA256。
-- 固件资产由 aria2c 下载，配置最多 8 个并发 HTTP 连接；连接分段、重试与文件组装由 aria2 管理，完成后仍必须通过 Manifest 文件大小和 SHA256 校验。
+- 固件资产由 MyUpdate 内建下载脚本调用系统已有的 curl 下载，不增加 aria2 等额外运行依赖。服务器支持 HTTP Range 时，脚本最多并发发起 8 路分段请求，校验每段 Content-Range 后合并；不支持 Range 时自动回退为普通 curl 下载。下载失败可重试并支持协作式取消，完成后仍必须通过 Manifest 文件大小和 SHA256 校验。
 - 新的分区容量保护要求 Manifest schema v2。旧 schema v1 Release 未记录编译分区大小，无法安全判断容量，因此不会被自动升级；安装支持 v2 的插件后，需要等待/发布带有分区元数据的新固件 Release。
 - OTA Manifest 同时记录本次固件实际采用的内核/根文件系统分区大小、上游 x86 Kconfig 默认值、`USES_BOOT_PART` 状态及各源码仓库 commit。
 - 下载固件前和执行升级前，均读取当前设备 `/rom` 对应的 x86 GPT 分区 1/2 实际容量；只有当前内核分区和根文件系统分区分别不小于目标固件要求时才允许继续。无法可靠识别当前分区布局时按不安全处理并拒绝自动刷写。

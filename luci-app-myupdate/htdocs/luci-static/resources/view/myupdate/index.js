@@ -11,7 +11,8 @@ var callListKeepPaths = rpc.declare({ object: 'myupdate', method: 'list_keep_pat
 var callToken = rpc.declare({ object: 'myupdate', method: 'set_token', params: [ 'token' ] });
 var callCheck = rpc.declare({ object: 'myupdate', method: 'start_check' });
 var callDownload = rpc.declare({ object: 'myupdate', method: 'start_download' });
-var callUpload = rpc.declare({ object: 'myupdate', method: 'start_upload' });
+var callUpload = rpc.declare({ object: 'myupdate', method: 'start_upload', params: [ 'upload_id' ] });
+var callDiscardUpload = rpc.declare({ object: 'myupdate', method: 'discard_upload', params: [ 'upload_id' ] });
 var callUpgrade = rpc.declare({ object: 'myupdate', method: 'start_upgrade' });
 var callStop = rpc.declare({ object: 'myupdate', method: 'stop_task' });
 
@@ -32,7 +33,7 @@ function showStatus(node, s, progressFill, progressLabel, progressPanel, actionP
 	node.textContent = (s.message || fallbackMessage) + (details ? '　｜　' + details : '');
 	node.className = 'myupdate-status-message state-' + state;
 	var busy = pending || s.busy === true || state == 'queued' ||
-		[ 'running', 'downloading', 'verifying', 'upgrading' ].indexOf(state) >= 0;
+		[ 'running', 'downloading', 'verifying', 'upgrading', 'cancelling' ].indexOf(state) >= 0;
 	if (actionPanel) {
 		var actionButtons = actionPanel.querySelectorAll('.myupdate-action-check, .myupdate-action-download, .myupdate-action-upload, .myupdate-action-upgrade');
 		for (var i = 0; i < actionButtons.length; i++)
@@ -41,7 +42,7 @@ function showStatus(node, s, progressFill, progressLabel, progressPanel, actionP
 		if (stopButton) {
 			var stoppable = s.busy === true || state == 'queued' ||
 				[ 'running', 'downloading', 'verifying' ].indexOf(state) >= 0;
-			stopButton.disabled = !stoppable || state == 'upgrading';
+			stopButton.disabled = !stoppable || state == 'upgrading' || state == 'cancelling';
 		}
 	}
 	var downloading = state == 'downloading';
@@ -49,7 +50,7 @@ function showStatus(node, s, progressFill, progressLabel, progressPanel, actionP
 	if (downloading) {
 		var percent = Math.max(0, Math.min(99, Number(s.download_percent || 0)));
 		progressFill.style.width = percent + '%';
-		progressLabel.textContent = percent + '%　' + formatBytes(s.downloaded_bytes) + ' / ' + formatBytes(s.total_bytes);
+		progressLabel.textContent = percent + '%　' + (s.download_estimated ? '约 ' : '') + formatBytes(s.downloaded_bytes) + ' / ' + formatBytes(s.total_bytes);
 	}
 }
 
@@ -84,10 +85,16 @@ function reportTaskStart(promise, fallback, notify) {
 
 return view.extend({
 	load: function() {
-		return Promise.all([ callConfig(), callStatus() ]);
+		return Promise.all([
+			callConfig().catch(function(error) { return { config_error: error && error.message ? error.message : String(error || '配置读取失败') }; }),
+			callStatus().catch(function(error) {
+				return { state: 'error', busy: false, message: '首次读取 MyUpdate 后台状态失败：' +
+					(error && error.message ? error.message : String(error || 'rpcd 请求失败')) };
+			})
+		]);
 	},
 	render: function(data) {
-		var cfg = data[0] || {}, status = data[1] || {};
+		var cfg = data[0] || {}, status = data[1] && typeof data[1].state == 'string' && data[1].state ? data[1] : { state: 'error', busy: false, message: '首次读取 MyUpdate 后台状态失败；正在等待下一次状态轮询' };
 		var m = new form.Map('myupdate');
 		var s = m.section(form.NamedSection, 'main', 'myupdate');
 		s.addremove = false;
@@ -109,6 +116,8 @@ return view.extend({
 		var manualUploadTaskObserved = false;
 		var manualUploadWaitPolls = 0;
 		var statusRequestSerial = 0;
+		var expectedTaskId = status.task_id || '';
+		var expectedTaskAction = status.action || '';
 		var actionPending = false;
 		var uploadInProgress = false;
 		var notify = createInlineNotifier(noticeNode);
@@ -442,6 +451,8 @@ return view.extend({
 			if (actionPending || uploadInProgress || status.busy === true)
 				return Promise.resolve({ ok: false, error: _('已有任务正在执行，请等待完成或先停止任务。') });
 			actionPending = true;
+			expectedTaskId = '';
+			expectedTaskAction = action;
 			status = Object.assign({}, status, {
 				state: 'submitting', action: action, busy: false,
 				message: '正在提交' + ({ check: '检查更新', download: '下载验证', upgrade: '执行升级' }[action] || '任务') + '请求'
@@ -450,6 +461,10 @@ return view.extend({
 			return Promise.resolve().then(request).then(function(promise) {
 				return reportTaskStart(Promise.resolve(promise), fallback, notify);
 			}).then(function(result) {
+				if (result && result.ok && result.queued && result.task_id) {
+					expectedTaskId = result.task_id;
+					expectedTaskAction = action;
+				}
 				if (!result || !result.ok) {
 					actionPending = false;
 					return refreshStatus().then(function(st) {
@@ -496,25 +511,37 @@ return view.extend({
 					E('button', { 'class': 'btn cbi-button cbi-button-action myupdate-manual-upload-button myupdate-action-button myupdate-action-upload', click: function() {
 						if (actionPending || uploadInProgress || status.busy === true)
 							return;
+					// Lock the upload button before awaiting RPC status; otherwise a
+					// rapid second click can start another upload to the same temp file.
+					uploadInProgress = true;
+					expectedTaskId = '';
+					expectedTaskAction = 'upload';
+					status = Object.assign({}, status, { state: 'uploading', action: 'upload', busy: false, message: '正在检查后台任务并准备上传' });
+					showStatus(statusText, status, progressFill, progressLabel, progressPanel, statusPanel, true);
 					return refreshStatus().then(function(st) {
-							status = st || {};
-							if (status.busy === true)
-								throw new Error(_('已有任务正在执行，请等待完成或先停止任务。'));
-							uploadInProgress = true;
-							status = Object.assign({}, status, { state: 'uploading', action: 'upload', busy: false, message: '正在上传固件到设备' });
-							showStatus(statusText, status, progressFill, progressLabel, progressPanel, statusPanel, true);
-							uploadProgressText.data = _('准备上传固件…');
-							manualUploadPending = false;
-							return ui.uploadFile('/tmp/myupdate/manual-firmware.bin', uploadProgressText,
-								_('上传后将从当前 Release 获取签名 Manifest，并校验固件 SHA256；校验通过前不会替换已验证固件。'));
-						}).then(function(reply) {
+						if (st.busy === true)
+							throw new Error(_('已有任务正在执行，请等待完成或先停止任务。'));
+						status = Object.assign({}, st, { state: 'uploading', action: 'upload', busy: false, message: '正在上传固件到设备' });
+						showStatus(statusText, status, progressFill, progressLabel, progressPanel, statusPanel, true);
+						uploadProgressText.data = _('准备上传固件…');
+						manualUploadPending = false;
+						var manualUploadId = 'u' + Date.now().toString(36) + '-' + Math.floor(Math.random() * 0x100000000).toString(36);
+						return ui.uploadFile('/tmp/myupdate/manual-upload-' + manualUploadId + '.bin', uploadProgressText,
+							_('上传后将从当前 Release 获取签名 Manifest，并校验固件 SHA256；校验通过前不会替换已验证固件。')).catch(function(error) {
+							return callDiscardUpload(manualUploadId).catch(function() { return null; }).then(function() { throw error; });
+						});
+					}).then(function(reply) {
 							manualUploadPending = true;
 							manualUploadTaskObserved = false;
 							manualUploadWaitPolls = 0;
 							uploadProgressText.data = '';
 							status = Object.assign({}, status, { state: 'submitting', action: 'upload', busy: false, message: '固件上传完成，正在提交验证请求' });
 							showStatus(statusText, status, progressFill, progressLabel, progressPanel, statusPanel, true);
-							return reportTaskStart(callUpload(), _('手动固件验证任务启动失败'), notify).then(function(result) {
+							return reportTaskStart(callUpload(manualUploadId), _('手动固件验证任务启动失败'), notify).then(function(result) {
+								if (result && result.ok && result.queued && result.task_id) {
+									expectedTaskId = result.task_id;
+									expectedTaskAction = 'upload';
+								}
 								if (!result || !result.ok) {
 									manualUploadPending = false;
 									manualUploadTaskObserved = false;
@@ -569,7 +596,13 @@ return view.extend({
 		function refreshStatus() {
 			var requestId = ++statusRequestSerial;
 			return callStatus().then(function(st) {
-				st = st || {};
+				// A transient rpcd response may resolve to null, an empty object, or
+				// an object without a state. Never let that erase the last valid task
+				// state and replace it with the generic "status unavailable" message.
+				if (!st || typeof st != 'object' || typeof st.state != 'string' || !st.state)
+					return status;
+				if (expectedTaskId && st.task_id != expectedTaskId)
+					return status;
 				// Ignore an older in-flight poll if a newer status request has already
 				// completed; otherwise a stale idle response can overwrite upload progress.
 				if (requestId == statusRequestSerial) {
@@ -578,8 +611,21 @@ return view.extend({
 					    ((actionPending || uploadInProgress) && status.busy === true)) && st.state == 'idle')
 						return status;
 					status = st;
-					if (manualUploadPending && st.action == 'upload')
+					if (manualUploadPending && expectedTaskId && st.task_id == expectedTaskId && st.action == 'upload')
 						manualUploadTaskObserved = true;
+					showStatus(statusText, status, progressFill, progressLabel, progressPanel,
+						statusPanel, actionPending || uploadInProgress);
+				}
+				return status;
+			}).catch(function(error) {
+				// Keep displaying the last known backend state on transient RPC errors.
+				// The next poll can recover without making an active task look idle/unknown.
+				if (requestId == statusRequestSerial && (!status || !status.state)) {
+					status = {
+						state: 'error', busy: false,
+						message: '无法读取 MyUpdate 后台状态：' +
+							(error && error.message ? error.message : String(error || 'rpcd 请求失败'))
+					};
 					showStatus(statusText, status, progressFill, progressLabel, progressPanel,
 						statusPanel, actionPending || uploadInProgress);
 				}
@@ -591,12 +637,14 @@ return view.extend({
 
 		poll.add(function() {
 			return refreshStatus().then(function(st) {
-				if (manualUploadPending && !manualUploadTaskObserved && !st.busy &&
-				    st.action != 'upload' && st.state != 'cancelled') {
+				if (manualUploadPending &&
+				    (!expectedTaskId || st.task_id != expectedTaskId)) {
+					// Count missing/mismatched task identity as a lost handoff even
+					// while the local UI still displays the upload-submitting state.
 					manualUploadWaitPolls++;
 				}
-				if (manualUploadPending && !st.busy &&
-				    (st.action == 'upload' || st.state == 'cancelled') &&
+				if (manualUploadPending && expectedTaskId && st.task_id == expectedTaskId && !st.busy &&
+				    st.action == 'upload' &&
 				    [ 'downloaded', 'error', 'current', 'cancelled' ].indexOf(st.state) >= 0) {
 					manualUploadPending = false;
 					manualUploadTaskObserved = false;
@@ -610,6 +658,8 @@ return view.extend({
 					manualUploadPending = false;
 					manualUploadTaskObserved = false;
 					manualUploadWaitPolls = 0;
+					expectedTaskId = '';
+					expectedTaskAction = '';
 					uploadProgressText.data = '';
 					status = Object.assign({}, st, {
 						state: 'error',
@@ -617,6 +667,12 @@ return view.extend({
 					});
 					showStatus(statusText, status, progressFill, progressLabel, progressPanel,
 						statusPanel, actionPending || uploadInProgress);
+				}
+				if (expectedTaskId && st.task_id == expectedTaskId &&
+				    st.action == expectedTaskAction && !st.busy &&
+				    [ 'checked', 'current', 'downloaded', 'error', 'cancelled' ].indexOf(st.state) >= 0) {
+					expectedTaskId = '';
+					expectedTaskAction = '';
 				}
 			});
 		}, 3);
