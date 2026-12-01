@@ -1,5 +1,5 @@
 #!/bin/sh
-set -eu
+set -eux
 
 ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)"
 DOWNLOADER="$ROOT/luci-app-myupdate/root/usr/libexec/myupdate/github-download-asset.sh"
