@@ -166,7 +166,8 @@ class TaskSubmissionContractTests(unittest.TestCase):
     def test_scheduled_task_finalizes_even_after_task_shell_releases_its_lock(self):
         scheduler = SCHEDULER.read_text(encoding="utf-8")
         run_task = scheduler.split("run_task() {", 1)[1].split("\n}", 1)[0]
-        self.assertIn('RUN_ID="$(jsonfilter -i "$R/status.json" -e \'@.task_id\'', run_task)
+        self.assertIn('RUN_ID="scheduled-$SCHEDULER_PID-$TASK_SEQUENCE-$(date +%s)"', run_task)
+        self.assertIn('MYUPDATE_TASK_ID="$RUN_ID"', run_task)
         self.assertIn('finish_task_if_incomplete "$RUN_ACTION" "$RUN_ID"', run_task)
         self.assertLess(run_task.index("finish_task_if_incomplete"), run_task.index('if [ -d "$R/task.lock" ]'))
 
