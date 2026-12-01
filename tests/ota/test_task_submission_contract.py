@@ -63,6 +63,29 @@ class TaskSubmissionContractTests(unittest.TestCase):
         self.assertNotIn("file", acl_data["write"])
         self.assertFalse((ROOT / "luci-app-myupdate/root/usr/libexec/myupdate/control.sh").exists())
 
+    def test_public_upstream_ignores_stale_private_visibility_without_a_token(self):
+        source = RPC.read_text(encoding="utf-8")
+        self.assertIn("https://github.com/RodmanWang/mylede", source)
+        self.assertIn("out.repo_visibility = 'public'", source)
+        self.assertIn("visibility.cfgvalue = function() { return cfg.repo_visibility || 'public'; };", VIEW.read_text(encoding="utf-8"))
+
+    def test_repository_visibility_is_detected_before_release_api_access(self):
+        api = (ROOT / "luci-app-myupdate/root/usr/libexec/myupdate/github-api.sh").read_text(encoding="utf-8")
+        task = TASK.read_text(encoding="utf-8")
+        self.assertIn("Probe anonymously first", api)
+        self.assertIn('200)', api)
+        self.assertIn('404)', api)
+        self.assertIn('Authorization: Bearer %s', api)
+        self.assertIn('repo-visibility', api)
+        self.assertIn('VIS="$(cat "$R/repo-visibility"', task)
+        self.assertLess(api.index('request_repo "$BASE_CFG"'), api.index('Authorization: Bearer %s'))
+
+    def test_public_mode_hides_token_and_private_mode_reveals_it(self):
+        view = VIEW.read_text(encoding="utf-8")
+        self.assertIn("var isPrivate = visibilitySelect.value == 'private';", view)
+        self.assertIn("tokenRow.classList.toggle('myupdate-token-hidden', !isPrivate);", view)
+        self.assertIn("visibilitySelect.addEventListener('change', syncTokenVisibility);", view)
+
     def test_status_messages_are_separate_blocks(self):
         source = VIEW.read_text(encoding="utf-8")
         self.assertIn("E('div', { 'class': 'myupdate-status-note-text' }", source)

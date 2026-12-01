@@ -7,7 +7,7 @@ CONFIG_DIR="${MYUPDATE_CONFIG_DIR:-/etc/myupdate}"
 API_ERROR="$R/api-error"
 fail() {
 	logger -t myupdate "$1"
-	printf '%s\\n' "$1" > "$API_ERROR"
+	printf '%s\n' "$1" > "$API_ERROR"
 	return 1
 }
 [ "$#" -eq 4 ] || exit 2
@@ -36,7 +36,7 @@ trap 'exit 143' HUP INT TERM
 API_ROOT="https://api.github.com/repos/$OWNER/$REPO"
 BASE_CFG="$TMP/public.conf"
 AUTH_CFG="$TMP/private.conf"
-printf 'header = "Accept: application/vnd.github+json"\\nheader = "X-GitHub-Api-Version: 2022-11-28"\\n' > "$BASE_CFG"
+printf 'header = "Accept: application/vnd.github+json"\nheader = "X-GitHub-Api-Version: 2022-11-28"\n' > "$BASE_CFG"
 chmod 600 "$BASE_CFG"
 
 request_repo() {
@@ -69,7 +69,7 @@ case "$REPO_CODE" in
 		TOKEN="$(cat "$CONFIG_DIR/token")"
 		case "$TOKEN" in ''|*[!A-Za-z0-9_]* ) fail 'GitHub Token 格式无效'; exit 1;; esac
 		cp "$BASE_CFG" "$AUTH_CFG"
-		printf 'header = "Authorization: Bearer %s"\\n' "$TOKEN" >> "$AUTH_CFG"
+		printf 'header = "Authorization: Bearer %s"\n' "$TOKEN" >> "$AUTH_CFG"
 		unset TOKEN
 		chmod 600 "$AUTH_CFG"
 		request_repo "$AUTH_CFG" || exit 1
@@ -88,7 +88,7 @@ case "$REPO_CODE" in
 		;;
 esac
 
-printf '%s\\n' "$VISIBILITY" > "$R/repo-visibility"
+printf '%s\n' "$VISIBILITY" > "$R/repo-visibility"
 chmod 600 "$R/repo-visibility"
 RELEASE_URL="$API_ROOT/releases/latest"
 curl --silent --show-error --connect-timeout 10 --max-time 120 --retry 2 --retry-delay 2 --retry-max-time 300 --proto '=https' --tlsv1.2 --config "$REQUEST_CFG" -o "$TMP/release.json" -w '%{http_code}' "$RELEASE_URL" > "$TMP/http-code" &
