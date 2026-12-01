@@ -52,6 +52,23 @@ write_task_error() {
 	mv -f "$ERROR_TMP" "$R/status.json"
 }
 
+stop_orphaned_task_child() {
+	CHILD_PID="$(cat "$R/task-child.pid" 2>/dev/null || true)"
+	case "$CHILD_PID" in
+		''|*[!0-9]*) rm -f "$R/task-child.pid"; return 0;;
+	esac
+	if kill -0 "$CHILD_PID" 2>/dev/null; then
+		kill -TERM "$CHILD_PID" 2>/dev/null || true
+		i=0
+		while kill -0 "$CHILD_PID" 2>/dev/null && [ "$i" -lt 3 ]; do
+			sleep 1
+			i=$((i + 1))
+		done
+		kill -0 "$CHILD_PID" 2>/dev/null && kill -KILL "$CHILD_PID" 2>/dev/null || true
+	fi
+	rm -f "$R/task-child.pid"
+}
+
 finish_task_if_incomplete() {
 	FINISH_ACTION="$1"
 	FINISH_ID="$2"
@@ -141,7 +158,8 @@ recover_stale_task() {
 		fi
 		kill -0 "$PID" 2>/dev/null && return 0
 	fi
-# Capture the task identity before removing lock metadata; otherwise an
+	stop_orphaned_task_child
+	# Capture the task identity before removing lock metadata; otherwise an
 	# interrupted task loses the ID needed to publish its terminal error.
 	STALE_ID="$(cat "$R/task-id" 2>/dev/null || cat "$R/dispatch/id" 2>/dev/null || jsonfilter -i "$R/status.json" -e '@.task_id' 2>/dev/null || true)"
 	STALE_UPLOAD_ID="$(cat "$R/task-upload-id" 2>/dev/null || cat "$R/dispatch/upload-id" 2>/dev/null || true)"
@@ -221,6 +239,7 @@ process_manual_request() {
 	logger -t myupdate "开始执行 LuCI 请求的任务：$REQUEST_ACTION"
 	TASK_RC=0
 	MYUPDATE_TASK_ID="$REQUEST_ID" MYUPDATE_UPLOAD_ID="$REQUEST_UPLOAD_ID" MYUPDATE_LOCK_HELD=1 "$TASK_SCRIPT" "$REQUEST_ACTION" || TASK_RC="$?"
+	stop_orphaned_task_child
 	FINAL_ID="$REQUEST_ID"
 	[ -n "$FINAL_ID" ] || FINAL_ID="$(jsonfilter -i "$R/status.json" -e '@.task_id' 2>/dev/null || true)"
 	finish_task_if_incomplete "$REQUEST_ACTION" "$FINAL_ID"
@@ -247,6 +266,7 @@ run_task() {
 	RUN_PID="$!"
 	RUN_RC=0
 	wait "$RUN_PID" || RUN_RC="$?"
+	stop_orphaned_task_child
 	# Finalize against this invocation's ID, not whichever status file happens
 	# to remain after the task shell exits.
 	finish_task_if_incomplete "$RUN_ACTION" "$RUN_ID"
