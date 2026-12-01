@@ -4,14 +4,16 @@ umask 077
 fail() { logger -t myupdate "$1"; exit 1; }
 [ "$#" -ge 5 ] && [ "$#" -le 6 ] || exit 2
 OWNER="$1"; REPO="$2"; VISIBILITY="$3"; ASSET_ID="$4"; OUTPUT="$5"; EXPECTED_SIZE="${6:-0}"
+R="${MYUPDATE_RUNTIME_DIR:-/tmp/myupdate}"
+CONFIG_DIR="${MYUPDATE_CONFIG_DIR:-${MYUPDATE_ETC_DIR:-/etc/myupdate}}"
 case "$EXPECTED_SIZE" in ''|*[!0-9]*) exit 2;; esac
 case "$VISIBILITY" in public|private) ;; *) exit 2;; esac
 case "$OWNER" in ''|*[!A-Za-z0-9_.-]*) exit 2;; esac
 case "$REPO" in ''|*[!A-Za-z0-9_.-]*) exit 2;; esac
 case "$ASSET_ID" in ''|*[!0-9]*) exit 2;; esac
-case "$OUTPUT" in /tmp/myupdate/*) ;; *) exit 2;; esac
-mkdir -p /tmp/myupdate; chmod 700 /tmp/myupdate
-T="$(mktemp -d /tmp/myupdate/asset.XXXXXX)"
+case "$OUTPUT" in "$R"/*) ;; *) exit 2;; esac
+mkdir -p "$R"; chmod 700 "$R"
+T="$(mktemp -d "$R/asset.XXXXXX")"
 PIDS=""
 cleanup() { rm -rf "$T"; }
 stop_workers() {
@@ -20,7 +22,7 @@ stop_workers() {
 	PIDS=""
 }
 cancelled() {
-	if [ -e /tmp/myupdate/cancel ]; then
+	if [ -e $R/cancel ]; then
 		stop_workers
 		fail '下载任务已被新的操作取消'
 	fi
@@ -30,7 +32,7 @@ trap 'stop_workers; exit 143' HUP INT TERM
 CFG="$T/curl.conf"
 printf 'header = "Accept: application/octet-stream"\nheader = "X-GitHub-Api-Version: 2022-11-28"\n' > "$CFG"
 if [ "$VISIBILITY" = private ]; then
-	[ -s /etc/myupdate/token ] || fail '私有仓库未配置 Token'
+	[ -s $CONFIG_DIR/token ] || fail '私有仓库未配置 Token'
 	TOKEN="$(cat /etc/myupdate/token)"
 	case "$TOKEN" in ''|*[!A-Za-z0-9_]* ) fail 'Token 格式无效';; esac
 	printf 'header = "Authorization: Bearer %s"\n' "$TOKEN" >> "$CFG"
@@ -67,9 +69,9 @@ case "$CODE" in
 			fi
 			PERCENT=$((DOWNLOADED * 100 / EXPECTED_SIZE))
 			[ "$PERCENT" -le 99 ] || PERCENT=99
-			PROGRESS_TMP="/tmp/myupdate/progress.tmp"
+			PROGRESS_TMP="$R/progress.tmp"
 			printf '{"percent":%s,"downloaded_bytes":%s,"total_bytes":%s,"phase":"%s"}\n' "$PERCENT" "$DOWNLOADED" "$EXPECTED_SIZE" "$DOWNLOAD_PHASE" > "$PROGRESS_TMP"
-			chmod 600 "$PROGRESS_TMP"; mv "$PROGRESS_TMP" /tmp/myupdate/progress.json
+			chmod 600 "$PROGRESS_TMP"; mv "$PROGRESS_TMP" "$R/progress.json"
 		}
 		download_single() {
 			DOWNLOAD_PHASE=downloading
@@ -188,8 +190,8 @@ case "$CODE" in
 			download_single || fail '资产下载失败（分块下载失败，单连接回退也未成功）'
 		fi
 		cancelled
-		printf '{"percent":100,"downloaded_bytes":%s,"total_bytes":%s}\n' "$EXPECTED_SIZE" "$EXPECTED_SIZE" > /tmp/myupdate/progress.json
-		chmod 600 /tmp/myupdate/progress.json
+		printf '{"percent":100,"downloaded_bytes":%s,"total_bytes":%s}\n' "$EXPECTED_SIZE" "$EXPECTED_SIZE" > "$R/progress.json"
+		chmod 600 "$R/progress.json"
 	else
 		cancelled
 		curl --fail -sS --connect-timeout 10 --max-time 300 --retry 3 --retry-delay 2 --retry-max-time 600 --proto '=https' --tlsv1.2 -o "$T/file" -w '%{http_code}' "$LOC" > "$T/single-code" &
