@@ -327,13 +327,19 @@ function cleanup_task_request(temp_dir, action_file) {
 	if (action_file != null) fs.unlink(action_file);
 	if (temp_dir != null) {
 		fs.unlink(temp_dir + '/id');
+		fs.unlink(temp_dir + '/upload-id');
 		fs.rmdir(temp_dir);
 	}
 }
 function remove_queued_request() {
 	if (fs.access(REQUEST) === true) {
+		let action = trim(fs.readfile(REQUEST + '/action') || '');
+		let upload_id = trim(fs.readfile(REQUEST + '/upload-id') || '');
 		fs.unlink(REQUEST + '/action');
 		fs.unlink(REQUEST + '/id');
+		fs.unlink(REQUEST + '/upload-id');
+		if (action == 'upload' && match(upload_id, /^u[0-9a-z]+-[0-9a-z]+$/))
+			fs.unlink(RUNTIME + '/manual-upload-' + upload_id + '.bin');
 		fs.rmdir(REQUEST);
 	}
 }
@@ -369,9 +375,13 @@ function stop_task() {
 	fs.chmod(RUNTIME + '/cancel', 0o600);
 	return { ok: true, stopping: true, task_id: status.task_id || '', message: '已发送停止请求；任务退出并完成清理后才会显示已停止' };
 }
-function start_task(action) {
+function start_task(action, upload_id) {
 	if (action != 'check' && action != 'download' && action != 'upload' && action != 'upgrade')
 		return { ok: false, error: '操作无效' };
+	if (action == 'upload' && (type(upload_id) != 'string' || !match(upload_id, /^u[0-9a-z]+-[0-9a-z]+$/)))
+		return { ok: false, error: '手动上传任务编号无效，请重新上传固件' };
+	if (action == 'upload' && fs.access(RUNTIME + '/manual-upload-' + upload_id + '.bin') !== true)
+		return { ok: false, error: '上传的固件文件不存在或上传未完成，请重新上传' };
 
 	let temp_dir = null, action_file = null, error = null;
 
@@ -416,6 +426,10 @@ function start_task(action) {
 			error = '无法写入任务编号：' + (fs.error() || '未知文件系统错误');
 		else if (fs.chmod(temp_dir + '/id', 0o600) !== true)
 			error = '无法设置任务编号权限：' + (fs.error() || '未知文件系统错误');
+		else if (action == 'upload' && fs.writefile(temp_dir + '/upload-id', upload_id + '\n') == null)
+			error = '无法记录手动上传文件编号：' + (fs.error() || '未知文件系统错误');
+		else if (action == 'upload' && fs.chmod(temp_dir + '/upload-id', 0o600) !== true)
+			error = '无法设置手动上传编号权限：' + (fs.error() || '未知文件系统错误');
 		else if (fs.rename(temp_dir, REQUEST) !== true)
 			error = '任务队列已被占用或无法发布请求：' + (fs.error() || '未知文件系统错误');
 		else {
@@ -442,7 +456,13 @@ return { myupdate: {
 	set_token: { args: { token: 'String' }, call: function(request) { return set_token(request.args); } },
 	start_check: { call: function() { return start_task('check'); } },
 	start_download: { call: function() { return start_task('download'); } },
-	start_upload: { call: function() { return start_task('upload'); } },
+	start_upload: { args: { upload_id: 'String' }, call: function(request) {
+		let upload_id = request.args.upload_id;
+		let result = start_task('upload', upload_id);
+		if (!result.ok && type(upload_id) == 'string' && match(upload_id, /^u[0-9a-z]+-[0-9a-z]+$/))
+			fs.unlink(RUNTIME + '/manual-upload-' + upload_id + '.bin');
+		return result;
+	} },
 	start_upgrade: { call: function() { return start_task('upgrade'); } },
 	stop_task: { call: function() { return stop_task(); } }
 } };
