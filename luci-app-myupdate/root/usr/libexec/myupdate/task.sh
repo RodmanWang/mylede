@@ -1,12 +1,15 @@
 #!/bin/sh
 set -eu
 umask 077
-ACTION="${1:-}"
+ACTION="\${1:-}"
 case "$ACTION" in check|download|upload|upgrade) ;; *) exit 2;; esac
-UPLOAD_ID="${MYUPDATE_UPLOAD_ID:-}"
+UPLOAD_ID="\${MYUPDATE_UPLOAD_ID:-}"
 LOCAL_UPLOAD_IMAGE=""
+R="\${MYUPDATE_RUNTIME_DIR:-/tmp/myupdate}"
 if [ "$ACTION" = upload ]; then
-	printf '%s' "$UPLOAD_ID" | grep -Eq '^u[0-9a-z]+-[0-9a-z]+"${MYUPDATE_RUNTIME_DIR:-/tmp/myupdate}"
+	printf '%s' "$UPLOAD_ID" | grep -Eq '^u[0-9a-z]+-[0-9a-z]+$' || exit 2
+	LOCAL_UPLOAD_IMAGE="$R/manual-upload-$UPLOAD_ID.bin"
+fi
 LIBEXEC="${MYUPDATE_LIBEXEC_DIR:-/usr/libexec/myupdate}"
 ETC_DIR="${MYUPDATE_ETC_DIR:-/etc/myupdate}"
 OPENWRT_RELEASE_FILE="${MYUPDATE_OPENWRT_RELEASE_FILE:-/etc/openwrt_release}"
