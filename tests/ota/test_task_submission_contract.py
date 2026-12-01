@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Regression contracts for MyUpdate task submission and status presentation."""
 from pathlib import Path
+import json
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -54,8 +55,9 @@ class TaskSubmissionContractTests(unittest.TestCase):
         self.assertIn("fs.exec('/usr/libexec/myupdate/control.sh'", view)
         for method in ("start_check", "start_download", "start_upload", "start_upgrade", "stop_task", "discard_upload", "set_token"):
             self.assertIn(method, control)
-        self.assertIn('"/usr/libexec/myupdate/control.sh *": [\n        "exec"', acl)
-        self.assertIn('"file": [\n        "exec"', acl)
+        acl_data = json.loads(acl)["luci-app-myupdate"]
+        self.assertIn("/usr/libexec/myupdate/control.sh *", acl_data["write"]["file"])
+        self.assertIn("exec", acl_data["write"]["ubus"]["file"])
         self.assertIn("mv -T", control)
         self.assertIn("upgrade-gate", control)
         self.assertNotIn("method: 'start_check'", view)
