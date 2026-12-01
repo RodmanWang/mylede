@@ -39,7 +39,7 @@ function process_is_sysupgrade(pid) {
 	return index(process_command(pid), 'sysupgrade') >= 0;
 }
 function clear_stale_runtime() {
-	let upload_id = trim(fs.readfile(RUNTIME + '/task-upload-id') || '');
+	let upload_id = trim(fs.readfile(RUNTIME + '/task-upload-id') || fs.readfile(RUNTIME + '/dispatch/upload-id') || '');
 	if (match(upload_id, /^u[0-9a-z]+-[0-9a-z]+$/))
 		fs.unlink(RUNTIME + '/manual-upload-' + upload_id + '.bin');
 	let gate_pid = trim(fs.readfile(RUNTIME + '/upgrade-gate/pid') || '');
