@@ -111,8 +111,10 @@ function read_status() {
 		status.busy = true;
 	}
 	if (fs.access(LOCK) === true) {
-		let locked_action = trim(fs.readfile(RUNTIME + '/task-action') || '');
-		let locked_id = trim(fs.readfile(RUNTIME + '/task-id') || '');
+		let locked_action = trim(fs.readfile(RUNTIME + '/task-action') ||
+			fs.readfile(RUNTIME + '/dispatch/action') || fs.readfile(REQUEST + '/action') || '');
+		let locked_id = trim(fs.readfile(RUNTIME + '/task-id') ||
+			fs.readfile(RUNTIME + '/dispatch/id') || fs.readfile(REQUEST + '/id') || '');
 		let labels = {
 			check: '正在检查更新',
 			download: '正在下载并验证固件',
@@ -121,12 +123,11 @@ function read_status() {
 		};
 		// The lock is the execution authority. If its ID differs from the
 		// persisted status ID, synthesize a startup state for this exact task.
-		if (locked_action != '' && (locked_id != '' && status.task_id != locked_id ||
-		    status.state == 'idle' || status.state == 'error' && status.task_id != locked_id)) {
+		if (locked_id == '' || status.task_id != locked_id || status.state == 'idle') {
 			status.state = 'running';
-			status.action = locked_action;
+			status.action = locked_action || 'starting';
 			status.task_id = locked_id;
-			status.message = labels[locked_action] || '后台任务正在启动';
+			status.message = labels[locked_action] || '后台任务正在启动，正在写入本次任务编号';
 			status.busy = true;
 		}
 		let owner_alive = process_is_scheduler(owner) || process_is_task_shell(owner);
@@ -140,8 +141,10 @@ function read_status() {
 
 		// A live sysupgrade or the task shell at the upgrading commit point is
 		// never cancelled. If that process has exited, stale recovery may proceed.
-		if ((action == 'upgrade' || locked_action == 'upgrade') &&
-		    (process_is_sysupgrade(pid) || status.state == 'upgrading' && process_is_task_shell(pid)))
+		if (status.state == 'upgrading' &&
+		    (process_is_sysupgrade(pid) || process_is_task_shell(pid)))
+			return status;
+		if ((action == 'upgrade' || locked_action == 'upgrade') && process_is_sysupgrade(pid))
 			return status;
 
 		if (fs.access(RUNTIME + '/cancel') === true && status.state != 'upgrading') {
@@ -422,8 +425,13 @@ function stop_task() {
 		return { ok: false, error: '当前任务已经结束，无需停止' };
 	// sysupgrade itself is never interruptible. The transition gate below
 	// serializes preflight cancellation against the final flash commit.
-	let active_action = trim(fs.readfile(RUNTIME + '/task-action') || status.action || '');
+	let active_action = trim(fs.readfile(RUNTIME + '/task-action') ||
+		fs.readfile(RUNTIME + '/dispatch/action') || fs.readfile(REQUEST + '/action') || '');
 	let active_pid = trim(fs.readfile(RUNTIME + '/task.pid') || '');
+	let active_id = trim(fs.readfile(RUNTIME + '/task-id') ||
+		fs.readfile(RUNTIME + '/dispatch/id') || fs.readfile(REQUEST + '/id') || '');
+	if (fs.access(LOCK) === true && active_action == '' && active_id == '')
+		return { ok: false, error: '后台任务正在初始化，请稍后重试停止操作' };
 	if (status.state == 'upgrading' || active_action == 'upgrade' && process_is_sysupgrade(active_pid))
 		return { ok: false, error: '升级已经进入 sysupgrade 刷写阶段，不支持停止；请勿断电或重启设备' };
 
