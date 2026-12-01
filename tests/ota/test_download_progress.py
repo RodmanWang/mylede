@@ -501,7 +501,8 @@ class TestSchedulerRecoveryContract(unittest.TestCase):
 		self.assertIn('cat "$R/dispatch/id"', recovery)
 		self.assertIn('cat "$R/dispatch/upload-id"', recovery)
 		self.assertIn('rm -f "$R/manual-upload-$STALE_UPLOAD_ID.bin"', recovery)
-		self.assertIn('if task_is_sysupgrade "$PID" ||', recovery)
+		self.assertIn('&& task_is_sysupgrade "$PID"', recovery)
+		self.assertIn('[ "$ACTION" = upgrade ] && [ "$STATE" = upgrading ] && task_is_task_shell "$PID"', recovery)
 
 	def test_stale_lock_recovery_preserves_last_task_status(self):
 		scheduler = (ROOT / "luci-app-myupdate/root/usr/libexec/myupdate/scheduler.sh").read_text(encoding="utf-8")
