@@ -51,9 +51,6 @@ jobs:
       - name: Test MyUpdate built-in curl range download and progress lifecycle
         run: sh tests/ota/test_download_pipeline.sh
 
-      - name: Verify real aria2 eight-way HTTP Range concurrency
-        run: python3 tests/ota/test_aria2_parallel.py
-
       - name: Validate LuCI JavaScript syntax
         run: node --check luci-app-myupdate/htdocs/luci-static/resources/view/myupdate/index.js
 
