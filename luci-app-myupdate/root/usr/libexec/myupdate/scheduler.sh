@@ -100,7 +100,11 @@ finish_task_if_incomplete() {
 	case "$FINISH_STATE" in
 		running|queued|downloading|verifying|upgrading|cancelling|'')
 			if [ "$FINISH_STATE" = upgrading ]; then
-				write_task_error "$FINISH_ACTION" "$FINISH_ID" 'sysupgrade 进程已退出，未确认设备重启；请先核对当前固件版本，再决定是否重试'
+				SYSUPGRADE_PID="$(cat "$R/sysupgrade.pid" 2>/dev/null || true)"
+				if [ -e "$R/upgrade-started" ] && task_is_sysupgrade "$SYSUPGRADE_PID"; then
+					return 0
+				fi
+				write_task_error "$FINISH_ACTION" "$FINISH_ID" 'rpc-sys 已返回，但 sysupgrade 进程未保持运行；未确认设备重启，请先核对当前固件版本'
 			else
 				write_task_error "$FINISH_ACTION" "$FINISH_ID" '后台任务进程已退出，但没有写入完成状态；请检查日志后重新发起任务'
 			fi

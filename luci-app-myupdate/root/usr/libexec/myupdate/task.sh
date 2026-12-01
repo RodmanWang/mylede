@@ -41,6 +41,7 @@ CHILD_PIDS=""
 CHILD_PID_FILE="$R/task-child.pid"
 UPGRADE_GATE_HELD=0
 SYSUPGRADE_IMAGE="${MYUPDATE_SYSUPGRADE_IMAGE:-/tmp/firmware.bin}"
+SYSUPGRADE_BIN="${MYUPDATE_SYSUPGRADE_BIN:-/sbin/sysupgrade}"
 SYSUPGRADE_IMAGE_LINKED=0
 cleanup_task() {
 	for child in $CHILD_PIDS; do kill "$child" 2>/dev/null || true; done
@@ -313,9 +314,17 @@ command -v ubus >/dev/null 2>&1 || { write_status error '系统没有 ubus 命�
 ln "$R/firmware.bin" "$SYSUPGRADE_IMAGE" || { write_status error '无法将已验证固件映射到 LEDE 原生升级接口路径' true true true; exit 1; }
 SYSUPGRADE_IMAGE_LINKED=1
 cancel_if_requested
-write_status running '正在调用 LEDE 原生 rpc-sys 镜像预检查' true true true
-if ! run_child ubus call rpc-sys upgrade_test '{}'; then
-	write_status error 'LEDE rpc-sys.upgrade_test 镜像预检查失败，已取消刷写' true true true
+write_status running '正在调用 LEDE 25.12 原生固件验证接口' true true true
+if ! ubus call system validate_firmware_image "{\\"path\\":\\"$SYSUPGRADE_IMAGE\\"}" > "$R/native-validation.json"; then
+	write_status error 'LEDE system.validate_firmware_image 调用失败，已取消刷写' true true true
+	exit 1
+fi
+NATIVE_VALID="$(jsonfilter -i "$R/native-validation.json" -e '@.valid' 2>/dev/null || true)"
+[ "$NATIVE_VALID" = true ] || { write_status error 'LEDE 原生固件验证接口拒绝该镜像，已取消刷写' true true true; exit 1; }
+cancel_if_requested
+write_status running '正在执行 LEDE sysupgrade --test 镜像预检查' true true true
+if ! run_child "$SYSUPGRADE_BIN" --test "$SYSUPGRADE_IMAGE"; then
+	write_status error 'LEDE sysupgrade --test 镜像预检查失败，已取消刷写' true true true
 	exit 1
 fi
 cancel_if_requested
@@ -382,7 +391,10 @@ find_sysupgrade_process() {
 }
 i=0
 while [ "$i" -lt 15 ]; do
-	if find_sysupgrade_process >/dev/null; then
+	SYSUPGRADE_PID="$(find_sysupgrade_process || true)"
+	if [ -n "$SYSUPGRADE_PID" ]; then
+		printf '%s\\n' "$SYSUPGRADE_PID" > "$R/sysupgrade.pid"
+		chmod 600 "$R/sysupgrade.pid"
 		: > "$R/upgrade-started"
 		chmod 600 "$R/upgrade-started"
 		exit 0

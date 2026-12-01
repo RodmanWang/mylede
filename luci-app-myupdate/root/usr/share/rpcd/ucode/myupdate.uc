@@ -90,6 +90,8 @@ function read_status() {
 	let owner = trim(fs.readfile(RUNTIME + '/task-owner') || '');
 	let pid = trim(fs.readfile(RUNTIME + '/task.pid') || '');
 	let scheduler_pid = trim(fs.readfile(RUNTIME + '/scheduler.pid') || '');
+	let sysupgrade_pid = trim(fs.readfile(RUNTIME + '/sysupgrade.pid') || '');
+	let native_upgrade_alive = process_is_sysupgrade(sysupgrade_pid);
 	let scheduler_alive = process_is_scheduler(scheduler_pid);
 
 	// Correlate every visible state with the unique request ID. An old
@@ -143,7 +145,7 @@ function read_status() {
 		// A live sysupgrade or the task shell at the upgrading commit point is
 		// never cancelled. If that process has exited, stale recovery may proceed.
 		if (status.state == 'upgrading' &&
-		    (process_is_sysupgrade(pid) || process_is_task_shell(pid)))
+		    (native_upgrade_alive || process_is_sysupgrade(pid) || process_is_task_shell(pid)))
 			return status;
 		if ((action == 'upgrade' || locked_action == 'upgrade') && process_is_sysupgrade(pid))
 			return status;
@@ -192,7 +194,7 @@ function read_status() {
 			return status;
 		}
 	}
-	else if (status.state == 'upgrading' && (process_is_sysupgrade(pid) || process_is_task_shell(pid))) {
+	else if (status.state == 'upgrading' && (native_upgrade_alive || process_is_sysupgrade(pid) || process_is_task_shell(pid))) {
 		status.busy = true;
 		return status;
 	}
