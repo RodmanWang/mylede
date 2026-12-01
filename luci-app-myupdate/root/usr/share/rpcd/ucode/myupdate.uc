@@ -192,6 +192,10 @@ function read_status() {
 			return status;
 		}
 	}
+	else if (status.state == 'upgrading' && (process_is_sysupgrade(pid) || process_is_task_shell(pid))) {
+		status.busy = true;
+		return status;
+	}
 	else if (pending_action == '' && (status.busy === true || [ 'running', 'downloading', 'verifying', 'upgrading', 'cancelling' ].indexOf(status.state) >= 0)) {
 		fs.unlink(RUNTIME + '/progress.json');
 		status.state = 'error';
@@ -519,9 +523,11 @@ function start_task(action, upload_id) {
 		    fs.access(RUNTIME) !== true)
 			return { ok: false, error: '无法创建 MyUpdate 运行目录：' + (fs.error() || '未知文件系统错误') };
 
+		let status = read_status();
+		if (status.state == 'upgrading')
+			return { ok: false, error: 'sysupgrade 正在执行，不能提交新的任务；请等待设备升级结束' };
 		let active = fs.access(LOCK) === true;
 		if (active) {
-			let status = read_status();
 			let active_action = trim(fs.readfile(RUNTIME + '/task-action') || status.action || '');
 			if (active_action == 'upgrade' || status.action == 'upgrade' || status.state == 'upgrading')
 				return { ok: false, error: '升级任务正在执行，不能中断或替换升级任务' };
