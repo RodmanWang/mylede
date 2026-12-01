@@ -111,7 +111,7 @@ case "$CODE" in
 				END=$(((i + 1) * EXPECTED_SIZE / WORKERS - 1))
 				EXPECTED_PART=$((END - START + 1))
 				STATUS="$(cat "$T/code-$i" 2>/dev/null || true)"
-				RANGE="$(awk 'tolower($1)=="content-range:" { sub(/\r$/, "", $0); v="Content-Range: " $2 } END { print v }' "$T/headers-$i" 2>/dev/null || true)"
+				RANGE="$(awk 'tolower($1)=="content-range:" { sub(/\r$/, "", $0); v="Content-Range: " $2 " " $3 } END { print v }' "$T/headers-$i" 2>/dev/null || true)"
 				ACTUAL_PART="$(wc -c < "$T/part-$i" | tr -d ' ')"
 				[ "$STATUS" = 206 ] && [ "$RANGE" = "Content-Range: bytes $START-$END/$EXPECTED_SIZE" ] && [ "$ACTUAL_PART" = "$EXPECTED_PART" ] || fail "固件第 $((i + 1)) 段响应范围或大小不匹配"
 				cat "$T/part-$i" >> "$T/file"
