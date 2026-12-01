@@ -343,6 +343,17 @@ function remove_queued_request() {
 		fs.rmdir(REQUEST);
 	}
 }
+function discard_upload(args) {
+	let upload_id = args.upload_id;
+	if (type(upload_id) != 'string' || !match(upload_id, /^u[0-9a-z]+-[0-9a-z]+$/))
+		return { ok: false, error: '上传文件编号无效' };
+	let active_upload_id = trim(fs.readfile(REQUEST + '/upload-id') ||
+		fs.readfile(RUNTIME + '/dispatch/upload-id') || fs.readfile(RUNTIME + '/task-upload-id') || '');
+	if (active_upload_id == upload_id)
+		return { ok: false, error: '上传文件已被后台任务接管，不能删除' };
+	fs.unlink(RUNTIME + '/manual-upload-' + upload_id + '.bin');
+	return { ok: true };
+}
 function stop_task() {
 	let status = read_status();
 	// Once sysupgrade is executing, cancellation is unsafe. All earlier
@@ -463,6 +474,7 @@ return { myupdate: {
 			fs.unlink(RUNTIME + '/manual-upload-' + upload_id + '.bin');
 		return result;
 	} },
+	discard_upload: { args: { upload_id: 'String' }, call: function(request) { return discard_upload(request.args); } },
 	start_upgrade: { call: function() { return start_task('upgrade'); } },
 	stop_task: { call: function() { return stop_task(); } }
 } };
