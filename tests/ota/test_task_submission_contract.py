@@ -96,7 +96,7 @@ class TaskSubmissionContractTests(unittest.TestCase):
         stop = rpc[rpc.index("function stop_task()"):rpc.index("function start_task(action, upload_id)")]
         self.assertIn("if (active_action == 'upgrade')", stop)
         self.assertIn("fs.mkdir(upgrade_gate, 0o700)", stop)
-        self.assertIn("process_is_rpcd(gate_pid)", stop)
+        self.assertIn("process_alive(gate_pid)", stop)
         self.assertIn("if [ \"$ACTION\" = upgrade ]; then write_status cancelled '升级任务已取消，尚未开始刷写'", task)
         self.assertIn("if ! run_child sysupgrade -T \"$R/firmware.bin\"; then", task)
         self.assertIn("fi\ncancel_if_requested\n# Partition layout matters", task)
@@ -145,7 +145,7 @@ class TaskSubmissionContractTests(unittest.TestCase):
         release = task.index('rmdir "$R/upgrade-gate"', commit)
         flash = task.index('exec sysupgrade -v "$R/firmware.bin"', release)
         self.assertIn("fs.mkdir(upgrade_gate, 0o700)", stop)
-        self.assertIn("process_is_rpcd(gate_pid)", stop)
+        self.assertIn("process_alive(gate_pid)", stop)
         self.assertIn("fs.writefile(RUNTIME + '/cancel'", stop)
         self.assertLess(gate, cancel)
         self.assertLess(cancel, commit)
