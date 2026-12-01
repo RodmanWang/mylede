@@ -544,7 +544,7 @@ class TestStopTaskContract(unittest.TestCase):
         stop = rpc[rpc.index("function stop_task()"):rpc.index("function start_task(action, upload_id)")]
         self.assertIn("status.state == 'upgrading' || active_action == 'upgrade' && process_is_sysupgrade(active_pid)", stop)
         self.assertIn("fs.mkdir(upgrade_gate, 0o700)", stop)
-        self.assertIn("process_is_rpcd(gate_pid)", stop)
+        self.assertIn("process_alive(gate_pid)", stop)
         self.assertIn("fs.writefile(RUNTIME + '/cancel'", stop)
         self.assertIn("RUNTIME + '/cancel'", rpc)
         self.assertIn("stop_task: { call: function() { return stop_task(); } }", rpc)
