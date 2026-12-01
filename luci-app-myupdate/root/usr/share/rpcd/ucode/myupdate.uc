@@ -524,7 +524,8 @@ function start_task(action, upload_id) {
 			return { ok: false, error: '无法创建 MyUpdate 运行目录：' + (fs.error() || '未知文件系统错误') };
 
 		let status = read_status();
-		if (status.state == 'upgrading')
+		let current_task_pid = trim(fs.readfile(RUNTIME + '/task.pid') || '');
+		if (status.state == 'upgrading' || process_is_sysupgrade(current_task_pid))
 			return { ok: false, error: 'sysupgrade 正在执行，不能提交新的任务；请等待设备升级结束' };
 		let active = fs.access(LOCK) === true;
 		if (active) {
