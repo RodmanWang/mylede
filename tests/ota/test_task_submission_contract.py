@@ -135,6 +135,14 @@ class TaskSubmissionContractTests(unittest.TestCase):
         self.assertIn("任务退出并完成清理后才会显示已停止", rpc)
         self.assertIn("'cancelling'", view)
 
+    def test_frontend_releases_task_id_after_matching_terminal_state(self):
+        view = VIEW.read_text(encoding="utf-8")
+        self.assertIn("var expectedTaskAction = status.action || ''", view)
+        self.assertIn("st.action == expectedTaskAction && !st.busy", view)
+        self.assertIn("[ 'checked', 'current', 'downloaded', 'error', 'cancelled' ]", view)
+        self.assertIn("expectedTaskId = '';\n\t\t\t\t\texpectedTaskAction = '';", view)
+        self.assertIn("manualUploadWaitPolls >= 5", view)
+
     def test_helper_process_identity_is_persisted_and_reaped_after_task_crash(self):
         task = TASK.read_text(encoding="utf-8")
         scheduler = SCHEDULER.read_text(encoding="utf-8")
