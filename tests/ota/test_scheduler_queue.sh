@@ -30,7 +30,7 @@ exit 0
 EOF
 cat > "$TMP/fake-task.sh" <<'EOF'
 #!/bin/sh
-printf '%s:%s\n' "$1" "${MYUPDATE_TASK_ID:-missing}" >> "$MYUPDATE_TEST_LOG"
+printf '%s:%s:%s\n' "$1" "${MYUPDATE_TASK_ID:-missing}" "${MYUPDATE_UPLOAD_ID:-none}" >> "$MYUPDATE_TEST_LOG"
 EOF
 chmod 0755 "$TMP/bin/uci" "$TMP/bin/logger" "$TMP/fake-task.sh"
 
@@ -56,7 +56,7 @@ while [ "$attempt" -lt 8 ] && [ ! -s "$MYUPDATE_TEST_LOG" ]; do
 	attempt=$((attempt + 1))
 done
 [ -s "$MYUPDATE_TEST_LOG" ] || { echo "scheduler did not dispatch queued request" >&2; exit 1; }
-[ "$(cat "$MYUPDATE_TEST_LOG")" = check:request.check.1 ] || { echo "unexpected task action" >&2; exit 1; }
+[ "$(cat "$MYUPDATE_TEST_LOG")" = check:request.check.1:none ] || { echo "unexpected task action" >&2; exit 1; }
 [ ! -e "$MYUPDATE_RUNTIME_DIR/request" ] || { echo "request was not consumed" >&2; exit 1; }
 
 # A request must remain queued while another task owns the task lock.
@@ -78,8 +78,24 @@ while [ "$attempt" -lt 8 ] && [ "$(wc -l < "$MYUPDATE_TEST_LOG" | tr -d ' ')" -l
 	sleep 1
 	attempt=$((attempt + 1))
 done
-[ "$(cat "$MYUPDATE_TEST_LOG")" = "$(printf 'check:request.check.1\ndownload:request.download.1')" ] || {
+[ "$(cat "$MYUPDATE_TEST_LOG")" = "$(printf 'check:request.check.1:none\ndownload:request.download.1:none')" ] || {
 	echo "queued request was not dispatched after lock release" >&2
+	exit 1
+}
+
+# Upload identity must survive the queue handoff without sharing a global temp path.
+mkdir "$MYUPDATE_RUNTIME_DIR/request.tmp"
+printf '%s\n' upload > "$MYUPDATE_RUNTIME_DIR/request.tmp/action"
+printf '%s\n' request.upload.1 > "$MYUPDATE_RUNTIME_DIR/request.tmp/id"
+printf '%s\n' u123-abc > "$MYUPDATE_RUNTIME_DIR/request.tmp/upload-id"
+mv "$MYUPDATE_RUNTIME_DIR/request.tmp" "$MYUPDATE_RUNTIME_DIR/request"
+attempt=0
+while [ "$attempt" -lt 8 ] && [ "$(wc -l < "$MYUPDATE_TEST_LOG" | tr -d ' ')" -lt 3 ]; do
+	sleep 1
+	attempt=$((attempt + 1))
+done
+[ "$(tail -n 1 "$MYUPDATE_TEST_LOG")" = upload:request.upload.1:u123-abc ] || {
+	echo "upload identity was not passed to the task process" >&2
 	exit 1
 }
 
