@@ -637,7 +637,7 @@ return view.extend({
 
 		poll.add(function() {
 			return refreshStatus().then(function(st) {
-				if (manualUploadPending && !manualUploadTaskObserved && !st.busy &&
+				if (manualUploadPending && !manualUploadTaskObserved &&
 				    (!expectedTaskId || st.task_id != expectedTaskId)) {
 					// Count missing/mismatched task identity as a lost handoff even
 					// while the local UI still displays the upload-submitting state.
