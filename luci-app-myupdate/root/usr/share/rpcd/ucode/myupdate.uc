@@ -207,7 +207,9 @@ function read_status() {
 	if (progress_raw != null && progress_raw != '') {
 		try {
 			let progress = json(progress_raw);
-			if (progress.task_id == null || status.task_id == null || progress.task_id == status.task_id) {
+			// Progress is task-scoped. Ignore legacy, malformed, or stale records
+			// unless both IDs exist and exactly match the currently displayed task.
+			if (progress.task_id != null && status.task_id != null && progress.task_id == status.task_id) {
 				status.download_percent = progress.percent ?? 0;
 				status.downloaded_bytes = progress.downloaded_bytes ?? 0;
 				status.total_bytes = progress.total_bytes ?? 0;
