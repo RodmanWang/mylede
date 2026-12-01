@@ -29,7 +29,7 @@ class DownloadProgressContractTests(unittest.TestCase):
     def test_rpc_stale_lock_cleanup_preserves_last_status_instead_of_returning_idle(self):
         rpc = RPC.read_text(encoding="utf-8")
         stale = rpc.split("if ((owner != '' && !owner_alive && !task_alive)", 1)[1].split("\n\t\t}", 1)[0]
-        self.assertIn("clear_stale_runtime()", stale)
+        self.assertIn("stale_status_result(status)", stale)
         self.assertNotIn("fs.unlink(STATUS)", stale)
         self.assertIn("status.state = 'error'", stale)
         self.assertIn("最后阶段：", stale)
@@ -562,7 +562,7 @@ class TestStopTaskContract(unittest.TestCase):
         self.assertIn("process_is_sysupgrade(pid)", rpc)
         self.assertNotIn("(owner == '' && pid == '' && status.busy !== true && status.state != 'upgrading')", rpc)
         stale_recovery = rpc.split("if ((owner != '' && !owner_alive && !task_alive)", 1)[1].split("\n\t\t}", 1)[0]
-        self.assertIn("clear_stale_runtime();", stale_recovery)
+        self.assertIn("stale_status_result(status)", stale_recovery)
         self.assertNotIn("fs.unlink(STATUS);", stale_recovery)
         self.assertIn("status.state = 'error';", stale_recovery)
         self.assertIn("最后阶段：", stale_recovery)
