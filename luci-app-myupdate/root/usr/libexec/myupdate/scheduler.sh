@@ -80,10 +80,18 @@ finish_task_if_incomplete() {
 	FINISH_ID="$2"
 	FINISH_STATE="$(jsonfilter -i "$R/status.json" -e '@.state' 2>/dev/null || true)"
 	FINISH_STATUS_ID="$(jsonfilter -i "$R/status.json" -e '@.task_id' 2>/dev/null || true)"
-	if [ -e "$R/cancel" ] && { [ "$FINISH_STATUS_ID" != "$FINISH_ID" ] || [ "$FINISH_STATE" != upgrading ]; }; then
+	if [ -e "$R/cancel" ] && [ "$FINISH_STATUS_ID" != "$FINISH_ID" ]; then
 		write_task_cancelled "$FINISH_ACTION" "$FINISH_ID" '停止请求已完成，后台任务及辅助进程已退出'
 		rm -f "$R/cancel" "$R/progress.json" "$R/progress.tmp"
 		return 0
+	elif [ -e "$R/cancel" ]; then
+		case "$FINISH_STATE" in
+			running|queued|downloading|verifying|cancelling|'')
+				write_task_cancelled "$FINISH_ACTION" "$FINISH_ID" '停止请求已完成，后台任务及辅助进程已退出'
+				rm -f "$R/cancel" "$R/progress.json" "$R/progress.tmp"
+				return 0
+				;;
+		esac
 	fi
 	if [ -n "$FINISH_ID" ] && [ "$FINISH_STATUS_ID" != "$FINISH_ID" ]; then
 		write_task_error "$FINISH_ACTION" "$FINISH_ID" '后台任务在写入本次任务状态前异常退出；请检查设备日志后重试'
