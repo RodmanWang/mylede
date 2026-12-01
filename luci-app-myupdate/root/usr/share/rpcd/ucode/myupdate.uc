@@ -31,6 +31,9 @@ function process_is_scheduler(pid) {
 function process_is_task_shell(pid) {
 	return index(process_command(pid), 'task.sh') >= 0;
 }
+function process_is_rpcd(pid) {
+	return index(process_command(pid), 'rpcd') >= 0;
+}
 function process_is_task_process(pid) {
 	let command = process_command(pid);
 	return index(command, 'task.sh') >= 0 || index(command, 'sysupgrade') >= 0;
@@ -368,8 +371,8 @@ function discard_upload(args) {
 }
 function stop_task() {
 	let status = read_status();
-	// Once sysupgrade is executing, cancellation is unsafe. All earlier
-	// stages, including queued/preflight, remain cooperatively cancellable.
+	// sysupgrade itself is never interruptible. The transition gate below
+	// serializes preflight cancellation against the final flash commit.
 	let active_action = trim(fs.readfile(RUNTIME + '/task-action') || status.action || '');
 	let active_pid = trim(fs.readfile(RUNTIME + '/task.pid') || '');
 	if (status.state == 'upgrading' || active_action == 'upgrade' && process_is_sysupgrade(active_pid))
@@ -393,21 +396,48 @@ function stop_task() {
 		return { ok: true, stopped: true, task_id: queued_id, message: '排队任务已取消，可以重新发起操作' };
 	}
 
-	if (fs.writefile(RUNTIME + '/cancel', 'user requested stop\n') == null)
-		return { ok: false, error: '无法发送停止请求：' + (fs.error() || '未知文件系统错误') };
-	fs.chmod(RUNTIME + '/cancel', 0o600);
-
-	// Upgrade has a commit point. Re-read after publishing cancel so a racing
-	// task cannot pass its final cancel check while this RPC reports success.
+	let upgrade_gate = RUNTIME + '/upgrade-gate';
+	let gate_held = false;
 	if (active_action == 'upgrade') {
+		if (fs.mkdir(upgrade_gate, 0o700) !== true) {
+			let gate_pid = trim(fs.readfile(upgrade_gate + '/pid') || '');
+			if (gate_pid != '' && !process_is_task_shell(gate_pid) && !process_is_rpcd(gate_pid)) {
+				fs.unlink(upgrade_gate + '/pid');
+				fs.rmdir(upgrade_gate);
+			}
+			if (fs.mkdir(upgrade_gate, 0o700) !== true)
+				return { ok: false, error: '升级正在切换到刷写阶段，请稍后重试停止操作' };
+		}
+		gate_held = true;
+		let self_stat = fs.readfile('/proc/self/stat') || '';
+		let self_sep = index(self_stat, ' ');
+		let self_pid = self_sep > 0 ? substr(self_stat, 0, self_sep) : '';
+		if (!match(self_pid, /^[0-9]+$/) || fs.writefile(upgrade_gate + '/pid', self_pid + '\n') == null) {
+			fs.unlink(upgrade_gate + '/pid');
+			fs.rmdir(upgrade_gate);
+			return { ok: false, error: '无法取得升级状态切换锁，请稍后重试' };
+		}
+		fs.chmod(upgrade_gate + '/pid', 0o600);
 		let latest = read_status();
 		let latest_pid = trim(fs.readfile(RUNTIME + '/task.pid') || '');
 		if (latest.state == 'upgrading' || process_is_sysupgrade(latest_pid)) {
-			fs.unlink(RUNTIME + '/cancel');
+			fs.unlink(upgrade_gate + '/pid');
+			fs.rmdir(upgrade_gate);
 			return { ok: false, error: '升级已经进入 sysupgrade 刷写提交阶段，不支持停止；请勿断电或重启设备' };
 		}
-		if (latest.state == 'cancelled' && latest.task_id == status.task_id)
-			return { ok: true, stopped: true, task_id: status.task_id || '', message: '升级预检查阶段已取消，尚未开始刷写' };
+	}
+
+	if (fs.writefile(RUNTIME + '/cancel', 'user requested stop\n') == null) {
+		if (gate_held) {
+			fs.unlink(upgrade_gate + '/pid');
+			fs.rmdir(upgrade_gate);
+		}
+		return { ok: false, error: '无法发送停止请求：' + (fs.error() || '未知文件系统错误') };
+	}
+	fs.chmod(RUNTIME + '/cancel', 0o600);
+	if (gate_held) {
+		fs.unlink(upgrade_gate + '/pid');
+		fs.rmdir(upgrade_gate);
 	}
 	return { ok: true, stopping: true, task_id: status.task_id || '', message: '已发送停止请求；任务退出并完成清理后才会显示已停止' };
 }
