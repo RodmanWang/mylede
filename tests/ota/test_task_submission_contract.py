@@ -339,8 +339,10 @@ class TaskSubmissionContractTests(unittest.TestCase):
         self.assertIn("if (!confirm(_('确定升级吗？", view)
         self.assertIn("submitTask(callUpgrade", view)
         self.assertIn('verify-image.sh \"$R/firmware.bin\" \"$HASH\" \"$SIZE\"', task)
-        self.assertIn('sysupgrade -T \"$R/firmware.bin\"', task)
-        self.assertIn('exec sysupgrade -v \"$R/firmware.bin\"', task)
+        self.assertIn('system validate_firmware_image', task)
+        self.assertIn('sysupgrade --test \"$SYSUPGRADE_IMAGE\"', task)
+        self.assertIn('rpc-sys upgrade_start', task)
+        self.assertIn('"keep":true', task)
 
 
 if __name__ == "__main__":

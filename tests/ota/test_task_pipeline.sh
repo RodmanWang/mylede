@@ -43,7 +43,7 @@ case "$EXPR" in
 	*@.assets*name*) printf '%s\n' manifest.json manifest.minisig firmware.bin ;;
 	*@.assets*id*) printf '%s\n' 101 102 103 ;;
 	*@.state*) sed -n 's/.*"state":"\([^"]*\)".*/\1/p' "$FILE" ;;
-	*@.valid*) printf '%s\\n' true ;;
+	*@.valid*) printf '%s\n' true ;;
 	*@.task_id*) sed -n 's/.*"task_id":"\([^"]*\)".*/\1/p' "$FILE" ;;
 esac
 EOF
