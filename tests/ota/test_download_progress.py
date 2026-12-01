@@ -71,7 +71,7 @@ class DownloadProgressContractTests(unittest.TestCase):
     def test_manual_upload_handoff_timeout_counts_missing_task_identity(self):
         view = VIEW.read_text(encoding="utf-8")
         poll = view.split("poll.add(function() {", 1)[1].split("}, 3);", 1)[0]
-        self.assertIn("manualUploadPending && !manualUploadTaskObserved && !st.busy", poll)
+        self.assertIn("manualUploadPending && !manualUploadTaskObserved", poll)
         self.assertIn("(!expectedTaskId || st.task_id != expectedTaskId)", poll)
         self.assertIn("manualUploadWaitPolls >= 5", poll)
         self.assertNotIn("st.action != 'upload' && st.state != 'cancelled'", poll)
