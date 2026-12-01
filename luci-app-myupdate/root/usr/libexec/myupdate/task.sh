@@ -62,8 +62,6 @@ cleanup_task() {
 	rm -f "$R/task.pid" "$R/task-owner" "$R/task-action" "$R/task-id" "$R/task-upload-id"
 	rmdir "$LOCK" 2>/dev/null || true
 }
-trap cleanup_task EXIT
-trap 'exit 143' HUP INT TERM
 STATUS="$R/status.json"
 CFG() { uci -q get "myupdate.main.$1" 2>/dev/null || printf '%s' "$2"; }
 json_escape() {
@@ -78,7 +76,9 @@ write_status() {
 		"$(date -Iseconds 2>/dev/null || date)" > "$TMP" || return 1
 	chmod 600 "$TMP" || return 1
 	mv -f "$TMP" "$STATUS" || { rm -f "$TMP"; return 1; }
-}
+}trap cleanup_task EXIT
+trap 'exit 143' HUP INT TERM
+
 # Publish a task-specific state before reading any device/config files. This
 # ensures even an early startup failure has a visible, correlatable result.
 write_status running '后台任务已启动，正在读取设备信息' false false false
