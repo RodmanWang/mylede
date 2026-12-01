@@ -11,7 +11,8 @@ var callListKeepPaths = rpc.declare({ object: 'myupdate', method: 'list_keep_pat
 var callToken = rpc.declare({ object: 'myupdate', method: 'set_token', params: [ 'token' ] });
 var callCheck = rpc.declare({ object: 'myupdate', method: 'start_check' });
 var callDownload = rpc.declare({ object: 'myupdate', method: 'start_download' });
-var callUpload = rpc.declare({ object: 'myupdate', method: 'start_upload' });
+var callUpload = rpc.declare({ object: 'myupdate', method: 'start_upload', params: [ 'upload_id' ] });
+var callDiscardUpload = rpc.declare({ object: 'myupdate', method: 'discard_upload', params: [ 'upload_id' ] });
 var callUpgrade = rpc.declare({ object: 'myupdate', method: 'start_upgrade' });
 var callStop = rpc.declare({ object: 'myupdate', method: 'stop_task' });
 
@@ -519,8 +520,11 @@ return view.extend({
 						showStatus(statusText, status, progressFill, progressLabel, progressPanel, statusPanel, true);
 						uploadProgressText.data = _('准备上传固件…');
 						manualUploadPending = false;
-						return ui.uploadFile('/tmp/myupdate/manual-firmware.bin', uploadProgressText,
-							_('上传后将从当前 Release 获取签名 Manifest，并校验固件 SHA256；校验通过前不会替换已验证固件。'));
+						var manualUploadId = 'u' + Date.now().toString(36) + '-' + Math.floor(Math.random() * 0x100000000).toString(36);
+						return ui.uploadFile('/tmp/myupdate/manual-upload-' + manualUploadId + '.bin', uploadProgressText,
+							_('上传后将从当前 Release 获取签名 Manifest，并校验固件 SHA256；校验通过前不会替换已验证固件。')).catch(function(error) {
+							return callDiscardUpload(manualUploadId).catch(function() { return null; }).then(function() { throw error; });
+						});
 					}).then(function(reply) {
 							manualUploadPending = true;
 							manualUploadTaskObserved = false;
@@ -528,7 +532,7 @@ return view.extend({
 							uploadProgressText.data = '';
 							status = Object.assign({}, status, { state: 'submitting', action: 'upload', busy: false, message: '固件上传完成，正在提交验证请求' });
 							showStatus(statusText, status, progressFill, progressLabel, progressPanel, statusPanel, true);
-							return reportTaskStart(callUpload(), _('手动固件验证任务启动失败'), notify).then(function(result) {
+							return reportTaskStart(callUpload(manualUploadId), _('手动固件验证任务启动失败'), notify).then(function(result) {
 								if (result && result.ok && result.queued && result.task_id)
 									expectedTaskId = result.task_id;
 								if (!result || !result.ok) {
