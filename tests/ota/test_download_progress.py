@@ -33,8 +33,8 @@ class DownloadProgressContractTests(unittest.TestCase):
         self.assertIn("for pid in $PIDS; do wait", DOWNLOAD)
 
     def test_parallel_download_validates_each_range_before_assembly(self):
-        self.assertIn("WORKERS=8", DOWNLOAD)
-        self.assertIn("Content-Range", DOWNLOAD)
+        self.assertIn("WORKERS=4", DOWNLOAD)
+        self.assertIn("content-range:", DOWNLOAD)
         self.assertIn('bytes $START-$END/$EXPECTED_SIZE', DOWNLOAD)
         self.assertIn('cat "$T/part.$i" >> "$T/file"', DOWNLOAD)
         self.assertIn('wc -c < "$T/file"', DOWNLOAD)
