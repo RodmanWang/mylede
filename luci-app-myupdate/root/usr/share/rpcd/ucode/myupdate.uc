@@ -395,6 +395,16 @@ function set_token(args) {
 	fs.chmod(TOKEN, 0o600);
 	return { ok: true };
 }
+function create_task_request_dir() {
+	// Avoid relying on a newer temporary-directory helper that older LEDE Ucode builds may not expose
+	// that newer fs API. Linux procfs provides a kernel-generated UUID, while
+	// mkdir remains the atomic operation that arbitrates concurrent requests.
+	let uuid = trim(fs.readfile('/proc/sys/kernel/random/uuid') || '');
+	if (!match(uuid, /^[0-9a-fA-F-]{36}$/))
+		return null;
+	let request_dir = RUNTIME + '/request.' + replace(uuid, /-/g, '');
+	return fs.mkdir(request_dir, 0o700) === true ? request_dir : null;
+}
 function cleanup_task_request(temp_dir, action_file) {
 	if (action_file != null) fs.unlink(action_file);
 	if (temp_dir != null) {
@@ -517,7 +527,7 @@ function start_task(action, upload_id) {
 	if (action == 'upload' && fs.access(RUNTIME + '/manual-upload-' + upload_id + '.bin') !== true)
 		return { ok: false, error: '上传的固件文件不存在或上传未完成，请重新上传' };
 
-	let temp_dir = null, action_file = null, error = null;
+	let temp_dir = null, action_file = null, error = null, stage = '初始化';
 
 	try {
 		if (fs.access(RUNTIME) !== true &&
@@ -525,6 +535,7 @@ function start_task(action, upload_id) {
 		    fs.access(RUNTIME) !== true)
 			return { ok: false, error: '无法创建 MyUpdate 运行目录：' + (fs.error() || '未知文件系统错误') };
 
+		stage = '读取后台任务状态';
 		let status = read_status();
 		let current_task_pid = trim(fs.readfile(RUNTIME + '/task.pid') || '');
 		if (status.state == 'upgrading' || process_is_sysupgrade(current_task_pid))
@@ -537,6 +548,7 @@ function start_task(action, upload_id) {
 			return { ok: false, error: '已有任务正在执行（' + (active_action || '启动中') + '），请等待完成或使用“停止任务”后再操作' };
 		}
 
+		stage = '检查后台调度器';
 		let scheduler_pid = trim(fs.readfile(RUNTIME + '/scheduler.pid') || '');
 		if (!process_is_scheduler(scheduler_pid))
 			return { ok: false, error: 'MyUpdate 后台服务未运行，请先执行 /etc/init.d/myupdate start' };
@@ -549,11 +561,13 @@ function start_task(action, upload_id) {
 
 		// Publish a complete request by atomically renaming a private temporary
 		// directory. The rpcd handler never forks or waits for a child process.
-		temp_dir = fs.mkdtemp(RUNTIME + '/request.XXXXXX');
+		stage = '创建原子任务请求目录';
+		temp_dir = create_task_request_dir();
 		if (temp_dir == null)
 			return { ok: false, error: '无法创建任务请求：' + (fs.error() || '未知文件系统错误') };
 
 		let request_id = substr(temp_dir, length(RUNTIME) + 1);
+		stage = '写入任务请求内容';
 		action_file = temp_dir + '/action';
 		if (fs.writefile(action_file, action + '\n') == null)
 			error = '无法写入任务请求：' + (fs.error() || '未知文件系统错误');
@@ -567,16 +581,19 @@ function start_task(action, upload_id) {
 			error = '无法记录手动上传文件编号：' + (fs.error() || '未知文件系统错误');
 		else if (action == 'upload' && fs.chmod(temp_dir + '/upload-id', 0o600) !== true)
 			error = '无法设置手动上传编号权限：' + (fs.error() || '未知文件系统错误');
-		else if (fs.rename(temp_dir, REQUEST) !== true)
-			error = '任务队列已被占用或无法发布请求：' + (fs.error() || '未知文件系统错误');
 		else {
-			temp_dir = null;
-			action_file = null;
-			return { ok: true, queued: true, task_id: request_id, message: '任务请求已排队，后台服务将在数秒内执行' };
+			stage = '发布任务请求队列';
+			if (fs.rename(temp_dir, REQUEST) !== true)
+				error = '任务队列已被占用或无法发布请求：' + (fs.error() || '未知文件系统错误');
+			else {
+				temp_dir = null;
+				action_file = null;
+				return { ok: true, queued: true, task_id: request_id, message: '任务请求已排队，后台服务将在数秒内执行' };
+			}
 		}
 	}
 	catch (e) {
-		error = '提交任务请求时发生 Ucode 异常：' + e;
+		error = '提交任务请求时发生 Ucode 异常（' + stage + '）：' + (e && e.message ? e.message : e);
 	}
 
 	cleanup_task_request(temp_dir, action_file);
