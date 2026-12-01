@@ -98,9 +98,10 @@ stop_task() {
 	if [ "$STATE" = upgrading ] || process_is_sysupgrade "$TASK_PID"; then
 		reply_error '升级已经进入 sysupgrade 刷写阶段，不支持停止；请勿断电或重启设备'
 	fi
+	STATUS_BUSY="$(status_value '@.busy')"
 	case "$STATE" in
 		checked|current|downloaded|error|cancelled)
-			[ -d "$LOCK" ] || [ -d "$REQUEST" ] || [ -d "$DISPATCH" ] || reply_error '当前任务已经结束，无需停止'
+			[ "$STATUS_BUSY" = true ] || reply_error '当前任务已经结束，无需停止'
 			;;
 	esac
 	if [ ! -d "$LOCK" ]; then
