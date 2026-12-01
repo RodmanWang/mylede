@@ -11,9 +11,6 @@
           "get_config",
           "list_keep_paths"
         ],
-        "system": [
-          "validate_firmware_image"
-        ],
         "rpc-sys": [
           "upgrade_start"
         ]
@@ -35,6 +32,9 @@
           "discard_upload",
           "start_upgrade",
           "stop_task"
+        ],
+        "system": [
+          "validate_firmware_image"
         ]
       },
       "file": {

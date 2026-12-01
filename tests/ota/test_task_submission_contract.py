@@ -327,9 +327,9 @@ class TaskSubmissionContractTests(unittest.TestCase):
     def test_upgrade_uses_native_lede_25_12_rpc_validation_and_start(self):
         acl = json.loads((ROOT / "luci-app-myupdate/root/usr/share/rpcd/acl.d/luci-app-myupdate.json").read_text(encoding="utf-8"))
         task = TASK.read_text(encoding="utf-8")
-        rpc_acl = acl["luci-app-myupdate"]["read"]["ubus"]
-        self.assertIn("validate_firmware_image", rpc_acl["system"])
-        self.assertIn("upgrade_start", rpc_acl["rpc-sys"])
+        rpc_acl = acl["luci-app-myupdate"]
+        self.assertIn("upgrade_start", rpc_acl["read"]["ubus"]["rpc-sys"])
+        self.assertIn("validate_firmware_image", rpc_acl["write"]["ubus"]["system"])
         self.assertIn('ln "$R/firmware.bin" "$SYSUPGRADE_IMAGE"', task)
         self.assertIn("native_upgrade_alive", RPC.read_text(encoding="utf-8"))
 
