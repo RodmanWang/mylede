@@ -19,12 +19,14 @@ LOCK_HELD="${MYUPDATE_LOCK_HELD:-0}"
 if [ "$LOCK_HELD" = 1 ]; then
 	[ -d "$LOCK" ] || exit 1
 else
+	# Clear a previous stop before acquiring the lock. Never erase a new stop
+	# request after task.lock becomes visible to rpcd.
+	rm -f "$R/cancel"
 	if ! mkdir "$LOCK" 2>/dev/null; then exit 1; fi
 	printf '%s\n' "$ACTION" > "$R/task-action"
 	IFS=' ' read -r TASK_PID _ < /proc/self/stat
 	printf '%s\n' "$TASK_PID" > "$R/task-owner"
 	chmod 600 "$R/task-action" "$R/task-owner"
-	rm -f "$R/cancel"
 fi
 IFS=' ' read -r TASK_PID _ < /proc/self/stat
 printf '%s\n' "$TASK_PID" > "$R/task.pid"
