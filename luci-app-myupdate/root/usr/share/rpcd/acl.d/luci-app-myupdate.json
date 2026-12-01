@@ -18,7 +18,7 @@
         "upload"
       ],
       "file": {
-        "/tmp/myupdate/manual-firmware.bin": [
+        "/tmp/myupdate/manual-upload-*.bin": [
           "write"
         ]
       },
