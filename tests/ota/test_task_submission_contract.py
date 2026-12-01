@@ -138,6 +138,18 @@ class TaskSubmissionContractTests(unittest.TestCase):
         self.assertIn("任务退出并完成清理后才会显示已停止", rpc)
         self.assertIn("'cancelling'", view)
 
+    def test_rpc_stale_recovery_waits_for_orphaned_helper_before_unlocking(self):
+        rpc = RPC.read_text(encoding="utf-8")
+        clear = rpc.split("function clear_stale_runtime()", 1)[1].split("\n}", 1)[0]
+        status = rpc.split("function read_status()", 1)[1].split("\nfunction get_config()", 1)[0]
+        self.assertIn("task-child.pid", clear)
+        self.assertIn("task-upload-id", clear)
+        self.assertIn("dispatch/upload-id", clear)
+        self.assertIn("let child_alive =", status)
+        self.assertIn("index(child_command, child_expected) >= 0", status)
+        self.assertIn("if (child_alive)", status)
+        self.assertIn("正在清理遗留辅助进程", status)
+
     def test_frontend_releases_task_id_after_matching_terminal_state(self):
         view = VIEW.read_text(encoding="utf-8")
         self.assertIn("var expectedTaskAction = status.action || ''", view)
