@@ -24,10 +24,10 @@ on:
         required: false
         default: false
       lan_ip:
-        description: 自定义 LAN 地址（仅 RFC1918 私有 IPv4 有效，默认 192.168.1.1）
+        description: 自定义 LAN 地址（仅 RFC1918 私有 IPv4 有效，默认 192.168.23.1）
         type: string
         required: false
-        default: '192.168.1.1'
+        default: '192.168.23.1'
       force_rebuild:
         description: 忽略成功编译记录，强制重新编译固件
         type: boolean
