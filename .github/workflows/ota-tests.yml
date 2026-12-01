@@ -27,7 +27,7 @@ jobs:
       - name: Install Minisign for device verifier integration test
         run: |
           sudo apt-get update
-          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y minisign
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y minisign aria2
 
       - name: Exercise signed OTA manifest verifier
         run: bash tests/ota/test_verify_manifest.sh
@@ -47,6 +47,9 @@ jobs:
 
       - name: Test MyUpdate eight-connection download and progress lifecycle
         run: sh tests/ota/test_download_pipeline.sh
+
+      - name: Verify real aria2 eight-way HTTP Range concurrency
+        run: python3 tests/ota/test_aria2_parallel.py
 
       - name: Validate LuCI JavaScript syntax
         run: node --check luci-app-myupdate/htdocs/luci-static/resources/view/myupdate/index.js
