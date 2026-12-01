@@ -46,6 +46,21 @@ class TaskSubmissionContractTests(unittest.TestCase):
         self.assertIn("function submitTask(request, fallback, action)", source)
         self.assertIn("if (actionPending || uploadInProgress || status.busy === true)", source)
 
+    def test_action_buttons_use_the_fixed_shell_control_api(self):
+        control = (ROOT / "luci-app-myupdate/root/usr/libexec/myupdate/control.sh").read_text(encoding="utf-8")
+        acl = (ROOT / "luci-app-myupdate/root/usr/share/rpcd/acl.d/luci-app-myupdate.json").read_text(encoding="utf-8")
+        view = VIEW.read_text(encoding="utf-8")
+        self.assertIn("'require fs';", view)
+        self.assertIn("fs.exec('/usr/libexec/myupdate/control.sh'", view)
+        for method in ("start_check", "start_download", "start_upload", "start_upgrade", "stop_task", "discard_upload", "set_token"):
+            self.assertIn(method, control)
+        self.assertIn('"/usr/libexec/myupdate/control.sh *": [\n        "exec"', acl)
+        self.assertIn('"file": [\n        "exec"', acl)
+        self.assertIn("mv -T", control)
+        self.assertIn("upgrade-gate", control)
+        self.assertNotIn("method: 'start_check'", view)
+        self.assertNotIn("method: 'stop_task'", view)
+
     def test_status_messages_are_separate_blocks(self):
         source = VIEW.read_text(encoding="utf-8")
         self.assertIn("E('div', { 'class': 'myupdate-status-note-text' }", source)
