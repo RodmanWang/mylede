@@ -68,6 +68,12 @@ class DownloadProgressContractTests(unittest.TestCase):
         self.assertIn("return status;", source)
         self.assertIn("Keep displaying the last known backend state", source)
 
+    def test_rpc_ignores_progress_without_an_exact_current_task_id(self):
+        rpc = RPC.read_text(encoding="utf-8")
+        guard = "if (progress.task_id != null && status.task_id != null && progress.task_id == status.task_id)"
+        self.assertIn(guard, rpc)
+        self.assertNotIn("progress.task_id == null || status.task_id == null", rpc)
+
     def test_rpc_exposes_progress_and_luci_renders_it(self):
         rpc = RPC.read_text(encoding="utf-8")
         view = VIEW.read_text(encoding="utf-8")
