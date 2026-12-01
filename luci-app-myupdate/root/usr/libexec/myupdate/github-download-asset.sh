@@ -72,7 +72,7 @@ case "$CODE" in
 		# ordinary system-curl transfer instead of assembling invalid segments.
 		curl -sS --connect-timeout 10 --max-time 60 --retry 2 --retry-delay 1 --proto '=https' --proto-redir '=https' --tlsv1.2 --location --range 0-0 -D "$T/probe-headers" -o "$T/probe" -w '%{http_code}' "$LOC" > "$T/probe-code" || true
 		PROBE_CODE="$(cat "$T/probe-code" 2>/dev/null || true)"
-		PROBE_RANGE="$(awk 'tolower($1)=="content-range:" { sub(/\r$/, "", $0); v="Content-Range: " $2 } END { print v }' "$T/probe-headers" 2>/dev/null || true)"
+		PROBE_RANGE="$(awk 'tolower($1)=="content-range:" { sub(/\r$/, "", $0); v="Content-Range: " $2 " " $3 } END { print v }' "$T/probe-headers" 2>/dev/null || true)"
 		if [ "$PROBE_CODE" = 206 ] && [ "$PROBE_RANGE" = "Content-Range: bytes 0-0/$EXPECTED_SIZE" ] && [ "$(wc -c < "$T/probe" | tr -d ' ')" = 1 ]; then
 			WORKERS=8
 			[ "$EXPECTED_SIZE" -ge "$WORKERS" ] || WORKERS="$EXPECTED_SIZE"
