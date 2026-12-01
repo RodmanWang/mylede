@@ -5,6 +5,8 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
 RPC = ROOT / "luci-app-myupdate/root/usr/share/rpcd/ucode/myupdate.uc"
+TASK = ROOT / "luci-app-myupdate/root/usr/libexec/myupdate/task.sh"
+SCHEDULER = ROOT / "luci-app-myupdate/root/usr/libexec/myupdate/scheduler.sh"
 VIEW = ROOT / "luci-app-myupdate/htdocs/luci-static/resources/view/myupdate/index.js"
 
 
@@ -129,6 +131,19 @@ class TaskSubmissionContractTests(unittest.TestCase):
         self.assertIn("status.state = 'cancelling'", rpc)
         self.assertIn("任务退出并完成清理后才会显示已停止", rpc)
         self.assertIn("'cancelling'", view)
+
+    def test_manual_upload_version_metadata_is_readable_by_upgrade_stage(self):
+        task = TASK.read_text(encoding="utf-8")
+        self.assertIn('printf \'%s\\n\' "$VERSION" > "$R/image-version"', task)
+        self.assertIn('[ "$(cat "$R/image-version" 2>/dev/null || true)" = "$VERSION" ]', task)
+        self.assertNotIn('printf \'%s\\\\n\' "$VERSION" > "$R/image-version"', task)
+
+    def test_scheduled_task_finalizes_even_after_task_shell_releases_its_lock(self):
+        scheduler = SCHEDULER.read_text(encoding="utf-8")
+        run_task = scheduler.split("run_task() {", 1)[1].split("\n}", 1)[0]
+        self.assertIn('RUN_ID="$(jsonfilter -i "$R/status.json" -e \'@.task_id\'', run_task)
+        self.assertIn('finish_task_if_incomplete "$RUN_ACTION" "$RUN_ID"', run_task)
+        self.assertLess(run_task.index("finish_task_if_incomplete"), run_task.index('if [ -d "$R/task.lock" ]'))
 
     def test_upgrade_action_remains_confirmed_and_backend_revalidates_before_flash(self):
         view = VIEW.read_text(encoding="utf-8")
