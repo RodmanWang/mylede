@@ -132,6 +132,13 @@ class TaskSubmissionContractTests(unittest.TestCase):
         self.assertIn("任务退出并完成清理后才会显示已停止", rpc)
         self.assertIn("'cancelling'", view)
 
+    def test_task_publishes_correlated_start_state_before_loading_device_release(self):
+        task = TASK.read_text(encoding="utf-8")
+        initial = task.index("write_status running '后台任务已启动，正在读取设备信息'")
+        release = task.index('if ! . "$OPENWRT_RELEASE_FILE"; then')
+        self.assertLess(initial, release)
+        self.assertIn("write_status error '无法读取系统版本信息文件，任务未能启动'", task)
+
     def test_runtime_lock_ownership_uses_process_identity_not_pid_existence(self):
         rpc = RPC.read_text(encoding="utf-8")
         self.assertIn("function process_command(pid)", rpc)
