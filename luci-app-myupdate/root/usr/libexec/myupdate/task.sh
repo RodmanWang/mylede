@@ -38,6 +38,18 @@ write_status() {
 		"$(date -Iseconds 2>/dev/null || date)" > "$TMP"
 	chmod 600 "$TMP"; mv "$TMP" "$STATUS"
 }
+
+PROXY_ENABLED="$(CFG proxy_enabled 0)"
+if [ "$PROXY_ENABLED" = 1 ]; then
+	PROXY_URL="$(CFG proxy_url '')"
+	case "$PROXY_URL" in
+		http://*|socks5://*) ;;
+		*) write_status error '已启用代理，但代理服务器地址无效；请重新测试并保存代理设置' false false false; exit 1;;
+	esac
+	export https_proxy="$PROXY_URL"
+	export http_proxy="$PROXY_URL"
+	export all_proxy="$PROXY_URL"
+fi
 if [ -r "$OPENWRT_RELEASE_FILE" ]; then
 	. "$OPENWRT_RELEASE_FILE"
 else

@@ -9,6 +9,8 @@ var callStatus = rpc.declare({ object: 'myupdate', method: 'get_status' });
 var callConfig = rpc.declare({ object: 'myupdate', method: 'get_config' });
 var callListKeepPaths = rpc.declare({ object: 'myupdate', method: 'list_keep_paths', params: [ 'path' ] });
 var callToken = rpc.declare({ object: 'myupdate', method: 'set_token', params: [ 'token' ] });
+var callSaveProxy = rpc.declare({ object: 'myupdate', method: 'save_proxy', params: [ 'enabled', 'proxy_url' ] });
+var callTestProxy = rpc.declare({ object: 'myupdate', method: 'test_proxy', params: [ 'proxy_url' ] });
 var callCheck = rpc.declare({ object: 'myupdate', method: 'start_check' });
 var callDownload = rpc.declare({ object: 'myupdate', method: 'start_download' });
 var callUpload = rpc.declare({ object: 'myupdate', method: 'start_upload' });
@@ -34,8 +36,9 @@ function showStatus(node, s, progressFill, progressLabel, progressPanel, actionP
 		[ 'running', 'downloading', 'verifying', 'upgrading' ].indexOf(state) >= 0;
 	if (actionPanel) {
 		var actionButtons = actionPanel.querySelectorAll('.myupdate-action-check, .myupdate-action-download, .myupdate-action-upload, .myupdate-action-upgrade');
-		for (var i = 0; i < actionButtons.length; i++)
-			actionButtons[i].disabled = !!busy;
+		for (var i = 0; i < actionButtons.length; i++) {
+			actionButtons[i].disabled = !!busy || actionButtons[i].getAttribute('data-proxy-blocked') == '1';
+		}
 		var stopButton = actionPanel.querySelector('.myupdate-action-stop');
 		if (stopButton) {
 			var stoppable = s.busy === true || state == 'queued' ||
@@ -53,27 +56,10 @@ function showStatus(node, s, progressFill, progressLabel, progressPanel, actionP
 	}
 }
 
-function createInlineNotifier(node) {
-	var timer = null;
-	return function(message, type) {
-		if (timer) clearTimeout(timer);
-		node.textContent = message;
-		node.className = 'myupdate-inline-notice notice-' + (type || 'info');
-		node.style.display = '';
-		timer = setTimeout(function() {
-			node.style.display = 'none';
-			node.textContent = '';
-			timer = null;
-		}, 3000);
-	};
-}
-
 function reportTaskStart(promise, fallback, notify) {
 	return promise.then(function(result) {
 		if (!result || !result.ok)
 			notify(result && result.error ? result.error : fallback, 'error');
-		else if (result.queued)
-			notify(result.message || _('任务请求已排队，后台服务将在数秒内执行。'), 'info');
 		return result;
 	}).catch(function(error) {
 		var message = error && error.message ? error.message : String(error || fallback);
@@ -96,19 +82,105 @@ return view.extend({
 			var heading = s.option(form.DummyValue, id, title);
 			heading.cfgvalue = function() { return ''; };
 			heading.renderWidget = function() {
+				var titleNode = E('h3', {}, title);
+				var topChildren = [ titleNode ];
+				var proxyPanel = null;
+				if (id == '_heading_verify') {
+					var proxyEnabled = E('input', { type: 'checkbox', 'aria-label': _('使用代理') });
+					proxyEnabled.checked = cfg.proxy_enabled == '1';
+					var proxyInput = E('input', {
+						type: 'password', autocomplete: 'off', spellcheck: 'false',
+						'class': 'myupdate-proxy-input',
+						placeholder: 'socks5://user:pass@ip:port'
+					});
+					proxyInput.value = cfg.proxy_url || '';
+					var proxyFields = E('div', { 'class': 'myupdate-proxy-fields', style: proxyEnabled.checked ? '' : 'display:none' }, [
+						E('div', { 'class': 'myupdate-proxy-entry' }, [
+							proxyInput,
+							E('button', { type: 'button', 'class': 'btn cbi-button cbi-button-action myupdate-proxy-test',
+								click: function() {
+									var value = (proxyInput.value || '').trim();
+									if (!proxyEnabled.checked) {
+										notify(_('请先勾选“使用代理”。'), 'error');
+										return;
+									}
+									if (!/^(socks5|http):\/\/[^\s/@:]+:[^\s/@]+@(\[[0-9a-fA-F:]+\]|[A-Za-z0-9.-]+):[0-9]{1,5}$/.test(value)) {
+										notify(_('代理地址格式错误，请按提示填写。'), 'error');
+										return;
+									}
+									this.disabled = true;
+									callTestProxy(value).then(function(result) {
+										if (!result || !result.ok)
+											throw new Error(result && result.error ? result.error : _('代理连接测试失败'));
+										return callSaveProxy('1', value);
+									}).then(function(saved) {
+										if (!saved || !saved.ok)
+											throw new Error(saved && saved.error ? saved.error : _('代理设置保存失败'));
+										proxyReadyNow = true;
+						syncProxyActionGate();
+						notify(_('代理连接成功，设置已保存；检查更新和下载验证将使用该代理。'), 'success');
+									}).catch(function(error) {
+										notify(error && error.message ? error.message : String(error), 'error');
+									}).then(function() { this.disabled = false; }.bind(this));
+								}
+							}, _('测试连接'))
+						]),
+						E('p', { 'class': 'myupdate-proxy-hint' }, _('如直连效果不佳，可设置代理服务器进行连接。代理地址格式：[socks5|http]://user:pass@ip:port'))
+					]);
+					proxyInput.addEventListener('input', function() {
+						proxyReadyNow = false;
+						syncProxyActionGate();
+					});
+					proxyEnabled.addEventListener('change', function() {
+						proxyEnabledNow = proxyEnabled.checked;
+						proxyReadyNow = !proxyEnabled.checked;
+						syncProxyActionGate();
+						proxyFields.style.display = proxyEnabled.checked ? '' : 'none';
+						if (!proxyEnabled.checked) {
+							callSaveProxy('0', '').then(function(result) {
+								if (!result || !result.ok)
+									notify(result && result.error ? result.error : _('关闭代理失败'), 'error');
+								else
+									notify(_('已关闭代理，后续联网操作将直连。'), 'info');
+							}).catch(function(error) { notify(error.message || String(error), 'error'); });
+						}
+					});
+					proxyPanel = E('div', { 'class': 'myupdate-proxy-panel' }, [
+						E('label', { 'class': 'myupdate-proxy-toggle' }, [ proxyEnabled, E('span', {}, _('使用代理')) ]),
+						proxyFields
+					]);
+					topChildren.push(proxyPanel);
+				}
 				return E('div', { 'class': 'myupdate-settings-heading' }, [
-					E('h3', {}, title),
+					E('div', { 'class': 'myupdate-heading-top' }, topChildren),
 					E('p', {}, description)
 				]);
 			};
 		}
 
-		var noticeNode = E('div', { 'class': 'myupdate-inline-notice', role: 'status', 'aria-live': 'polite', style: 'display:none' });
 		var uploadProgressText = document.createTextNode('');
 		var manualUploadPending = false;
 		var actionPending = false;
 		var uploadInProgress = false;
-		var notify = createInlineNotifier(noticeNode);
+		var notify = function(message, type) {
+			if (type == 'error' || type == 'success') {
+				statusText.textContent = message;
+				statusText.className = 'myupdate-status-message state-' + (type == 'error' ? 'error' : 'checked');
+			}
+		};
+		var proxyActionRoot = null;
+		var proxyEnabledNow = cfg.proxy_enabled == '1';
+		var proxyReadyNow = proxyEnabledNow;
+		function syncProxyActionGate() {
+			if (!proxyActionRoot) return;
+			var buttons = proxyActionRoot.querySelectorAll('.myupdate-action-check, .myupdate-action-download, .myupdate-action-upload');
+			for (var i = 0; i < buttons.length; i++) {
+				var blocked = proxyEnabledNow && !proxyReadyNow;
+				buttons[i].setAttribute('data-proxy-blocked', blocked ? '1' : '0');
+				buttons[i].disabled = blocked;
+				buttons[i].title = blocked ? _('代理地址有修改，请先测试连接') : '';
+			}
+		}
 
 		addSettingsHeading('_heading_repo', _('仓库设置'), _('填写 GitHub 仓库地址；公开仓库无需 Token，私有仓库才需要访问令牌。'));
 		var repo = s.option(form.Value, 'repo_url', _('GitHub 仓库地址'));
@@ -174,8 +246,7 @@ return view.extend({
 		pubkey.monospace = true;
 		pubkey.optional = true;
 		pubkey.rmempty = true;
-		pubkey.description = _('粘贴 Minisign 公钥；两行格式可点“识别并转换”。');
-
+		pubkey.description = _('粘贴 Minisign 公钥；两行格式可点“识别并转换”。公钥默认隐藏，点击输入框右上角的星号可显示或隐藏。');
 		var convertKey = E('button', {
 			'class': 'btn cbi-button cbi-button-action',
 			click: function() {
@@ -459,7 +530,6 @@ return view.extend({
 			E('div', { 'class': 'myupdate-status-heading' }, [ statusText ]),
 			E('div', { 'class': 'myupdate-status-overview' }, [
 				E('div', { 'class': 'myupdate-status-note-text' }, _('固件下载后验证 Minisign 签名、设备兼容和 SHA256。验证通过可升级，并按配置恢复，仅接受本项目生成的镜像。')),
-				noticeNode,
 				E('div', { 'class': 'myupdate-upload-progress', role: 'status', 'aria-live': 'polite' }, [ uploadProgressText ])
 			]),
 			progressPanel,
@@ -549,22 +619,48 @@ return view.extend({
 				var inputWidget = originalPubkeyRender.apply(this, arguments);
 				var keyInput = inputWidget.tagName == 'TEXTAREA' ? inputWidget :
 					(inputWidget.querySelector ? inputWidget.querySelector('textarea') : null);
-				if (keyInput) keyInput.addEventListener('blur', function() {
-					var normalized = keyInput.value.replace(/\r?\n$/, '');
-					if (normalized != keyInput.value) {
-						keyInput.value = normalized;
-						keyInput.dispatchEvent(new Event('input', { bubbles: true }));
-						keyInput.dispatchEvent(new Event('change', { bubbles: true }));
-					}
-				});
+				var keyShell = E('div', { 'class': 'myupdate-key-input-shell' }, [ inputWidget ]);
+				if (keyInput) {
+					keyInput.classList.add('myupdate-pubkey-masked');
+					keyInput.style.webkitTextSecurity = 'disc';
+					keyInput.style.paddingRight = '42px';
+					keyInput.setAttribute('aria-label', _('Minisign 公钥（已隐藏）'));
+					keyInput.addEventListener('blur', function() {
+						var normalized = keyInput.value.replace(/\r?\n$/, '');
+						if (normalized != keyInput.value) {
+							keyInput.value = normalized;
+							keyInput.dispatchEvent(new Event('input', { bubbles: true }));
+							keyInput.dispatchEvent(new Event('change', { bubbles: true }));
+						}
+					});
+					var reveal = E('button', {
+						type: 'button',
+						'class': 'myupdate-pubkey-reveal',
+						title: _('显示公钥'),
+						'aria-label': _('显示公钥'),
+						click: function() {
+							var visible = keyInput.dataset.pubkeyVisible == '1';
+							keyInput.dataset.pubkeyVisible = visible ? '0' : '1';
+							keyInput.style.webkitTextSecurity = visible ? 'disc' : 'none';
+							reveal.textContent = visible ? '✱' : '●';
+							reveal.title = visible ? _('显示公钥') : _('隐藏公钥');
+							reveal.setAttribute('aria-label', reveal.title);
+							keyInput.setAttribute('aria-label', visible ? _('Minisign 公钥（已隐藏）') : _('Minisign 公钥（已显示）'));
+							keyInput.focus();
+						}
+					}, '✱');
+					keyShell.appendChild(reveal);
+				}
 				return E('div', { 'class': 'myupdate-key-input-row' }, [
-					E('div', { 'class': 'myupdate-key-input' }, [ inputWidget ]),
+					E('div', { 'class': 'myupdate-key-input' }, [ keyShell ]),
 					E('div', { 'class': 'myupdate-key-convert' }, [ convertKey ])
 				]);
 			};
 		return m.render().then(function(mapNode) {
 			// Keep every staged CBI control inside LuCI's original form. Moving
 			// rows into a sibling status panel detaches them from form submission.
+			proxyActionRoot = mapNode;
+			syncProxyActionGate();
 			var mapForm = mapNode.tagName == 'FORM' ? mapNode : mapNode.querySelector('form');
 			var formContainer = mapForm || mapNode;
 			var firstSection = formContainer.querySelector('.cbi-section');
@@ -572,6 +668,7 @@ return view.extend({
 				formContainer.insertBefore(statusPanel, firstSection);
 			else
 				formContainer.insertBefore(statusPanel, formContainer.firstChild);
+			syncProxyActionGate();
 
 			var primaryActions = statusPanel.querySelector('.myupdate-actions-primary');
 			var actionControls = statusPanel.querySelector('.myupdate-action-controls');
@@ -649,9 +746,6 @@ return view.extend({
 				.myupdate-status-message.state-error{background:rgba(220,38,38,.07);color:var(--error-color,#b91c1c);border-left-color:#dc2626}
 				.myupdate-status-message.state-upgrading{background:rgba(234,88,12,.08);color:var(--warning-color,#c2410c);border-left-color:#f97316}
 				.myupdate-status-overview{display:flex;flex-direction:column;align-items:flex-start;gap:6px;margin:0!important;padding:0!important;line-height:1.3}.myupdate-status-note-text{display:block;width:100%;box-sizing:border-box;overflow-wrap:anywhere;margin:0;padding:5px 8px;border:1px solid var(--border-color-low,#e7ebf0);border-radius:7px;background:var(--background-color,#fafbfc);color:var(--gray-color-medium,#687385);font-size:.88em;line-height:1.45}.myupdate-upload-progress{display:block;max-width:100%;overflow-wrap:anywhere;color:var(--text-color-high,#344054);font-size:.88em;line-height:1.4}
-				.myupdate-inline-notice{display:inline-flex;flex:0 0 auto;align-items:center;margin:0 0 0 auto;padding:2px 8px;border-radius:6px;font-size:.88em;font-weight:650;line-height:1.45;white-space:nowrap;overflow-wrap:normal;word-break:keep-all}
-				.myupdate-inline-notice.notice-info{background:var(--info-bg,#eff6ff);color:var(--info-color,#1d4ed8);border:1px solid rgba(59,130,246,.22)}
-				.myupdate-inline-notice.notice-error{background:var(--error-bg,#fef2f2);color:var(--error-color,#b91c1c);border:1px solid rgba(220,38,38,.22)}
 				.myupdate-actions{display:block;margin-top:4px;padding-top:4px;border-top:1px solid var(--border-color-low,#e6eaf0)}
 				.myupdate-actions-primary{display:flex;align-items:center;flex-wrap:nowrap;gap:8px}
 				.myupdate-actions-final{display:flex;justify-content:flex-end}
@@ -703,7 +797,10 @@ return view.extend({
 				.myupdate-field-visibility select{width:100%;max-width:100px}
 				.myupdate-key-input-row{display:flex;align-items:center;gap:10px;width:min(100%,620px);max-width:680px}
 				.myupdate-key-input{flex:0 1 560px;max-width:560px;min-width:0}
-				.myupdate-key-input textarea{width:100%;min-height:3.6em!important;height:3.6em!important;max-width:560px;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-all;resize:vertical}
+				.myupdate-key-input-shell{position:relative;width:100%;max-width:560px}
+				.myupdate-key-input-shell textarea{box-sizing:border-box;width:100%;min-height:3.6em!important;height:3.6em!important;max-width:560px;padding-right:42px!important;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-all;resize:vertical}
+				.myupdate-pubkey-reveal{position:absolute;top:7px;right:7px;z-index:2;display:inline-flex;align-items:center;justify-content:center;width:27px;height:27px;padding:0;border:1px solid var(--border-color-medium,#d8e0e9);border-radius:6px;background:var(--background-color-high,#fff);color:var(--text-color-medium,#64748b);font-size:14px;line-height:1;cursor:pointer}
+				.myupdate-pubkey-reveal:hover{color:var(--primary-color,#2563eb);border-color:var(--primary-color,#2563eb)}
 				.myupdate-key-convert{display:flex;align-items:center;align-self:center;flex:0 0 auto}
 				.myupdate-page .cbi-value:has(.myupdate-key-input-row){display:block;width:100%;padding-top:4px}
 				.myupdate-page .cbi-value:has(.myupdate-key-input-row) .cbi-value-title{display:block;float:none;width:auto;padding:0 0 5px;text-align:left}
@@ -785,7 +882,6 @@ return view.extend({
 				.myupdate-hero-mark{background:linear-gradient(145deg,var(--primary-color,#2563eb),#0f5fc4);box-shadow:0 6px 16px rgba(37,99,235,.2)}
 				.myupdate-status-panel{box-shadow:0 5px 18px rgba(15,23,42,.045)}
 				.myupdate-status-message{box-shadow:inset 0 1px 0 rgba(255,255,255,.45)}
-				.myupdate-inline-notice{box-shadow:0 2px 8px rgba(15,23,42,.035)}
 				.myupdate-page input:not([type=checkbox]),.myupdate-page select,.myupdate-page textarea{border-color:var(--border-color-medium,#cbd5e1);background-color:var(--background-color-high,#fff);transition:border-color .16s ease,box-shadow .16s ease,background-color .16s ease}
 				.myupdate-page input:not([type=checkbox]):hover,.myupdate-page select:hover,.myupdate-page textarea:hover{border-color:var(--gray-color-high,#94a3b8)}
 				.myupdate-page input:not([type=checkbox]):focus,.myupdate-page select:focus,.myupdate-page textarea:focus{border-color:var(--primary-color,#2563eb);box-shadow:0 0 0 3px rgba(37,99,235,.11)}
@@ -814,6 +910,17 @@ return view.extend({
 				.myupdate-settings-heading{position:relative;padding:1px 0 8px 10px;border-bottom-color:var(--border-color-low,#e7ebf0)}
 				.myupdate-settings-heading:before{position:absolute;top:2px;bottom:10px;left:0;width:3px;border-radius:3px;background:var(--primary-color,#2563eb);content:""}
 				.myupdate-settings-heading h3{font-size:1rem;font-weight:750;letter-spacing:-.015em}
+				.myupdate-heading-top{display:flex;align-items:center;justify-content:space-between;gap:18px}
+				.myupdate-heading-top>h3{flex:0 0 auto}
+				.myupdate-proxy-panel{flex:0 1 440px;min-width:280px;margin:0 8px 0 18px;padding:0;border:0;border-radius:0;background:transparent}
+				.myupdate-proxy-toggle{display:inline-flex;align-items:center;gap:7px;margin:0;font-weight:600;color:var(--text-color-high,#344054);cursor:pointer}
+				.myupdate-proxy-toggle input{margin:0}
+				.myupdate-proxy-fields{margin-top:5px}
+				.myupdate-proxy-entry{display:flex;align-items:center;gap:8px}
+				.myupdate-proxy-input{flex:1 1 auto;min-width:0;width:100%;height:30px}
+				.myupdate-proxy-test{flex:0 0 auto;white-space:nowrap}
+				.myupdate-proxy-hint{margin:4px 0 0;color:var(--gray-color-medium,#748094);font-size:.82em}
+
 				.myupdate-settings-heading p{max-width:76ch}
 				.myupdate-page .cbi-value-title{font-weight:650}
 				.myupdate-page .cbi-value-description{line-height:1.45}
@@ -844,6 +951,10 @@ return view.extend({
 				.myupdate-page button:focus-visible,.myupdate-page input:focus-visible,.myupdate-page select:focus-visible,.myupdate-page textarea:focus-visible{outline:2px solid var(--primary-color,#2563eb);outline-offset:2px}
 				@media(max-width:767px){
 					.myupdate-settings-heading{padding-left:9px}
+					.myupdate-heading-top{display:block}
+					.myupdate-proxy-panel{width:auto;max-width:none;min-width:0;margin:8px 0 4px}
+					.myupdate-proxy-entry{flex-wrap:wrap}
+					.myupdate-proxy-test{min-height:34px}
 					.myupdate-status-note{align-items:flex-start}
 				}
 

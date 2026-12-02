@@ -134,9 +134,11 @@ function get_config() {
 	if (c.load(CONFIG) !== true)
 		return { config_error: '无法重新加载 MyUpdate 配置：' + (uci.error() || '未知 UCI 错误') };
 	for (let key in [ 'repo_url', 'repo_owner', 'repo_name', 'repo_visibility', 'release_channel', 'upgrade_mode',
-		'check_interval', 'auto_upgrade_time', 'minisign_public_key', 'allow_downgrade' ])
+		'check_interval', 'auto_upgrade_time', 'minisign_public_key', 'allow_downgrade', 'proxy_enabled', 'proxy_url' ])
 		out[key] = c.get(CONFIG, 'main', key) ?? '';
 	out.allow_downgrade = c.get(CONFIG, 'main', 'allow_downgrade') ?? '0';
+	out.proxy_enabled = c.get(CONFIG, 'main', 'proxy_enabled') ?? '0';
+	out.proxy_url = c.get(CONFIG, 'main', 'proxy_url') ?? '';
 
 	// Return UCI lists as an array for LuCI DynamicList. Convert the legacy
 	// newline-delimited scalar to the same shape so existing settings migrate
@@ -302,6 +304,61 @@ function set_token(args) {
 	fs.chmod(TOKEN, 0o600);
 	return { ok: true };
 }
+
+function valid_proxy_url(value) {
+	if (!valid_string(value, 512) ||
+	    !match(value, /^(http|socks5):\/\/[^:@\/\s]+:[^@\/\s]+@(\[[0-9A-Fa-f:]+\]|[A-Za-z0-9.-]+):[0-9]{1,5}$/))
+		return false;
+	let parts = split(value, ':');
+	let port = int(parts[length(parts) - 1]);
+	return port >= 1 && port <= 65535;
+}
+function save_proxy(args) {
+	let enabled = args.enabled, proxy = args.proxy_url;
+	if (enabled != '0' && enabled != '1')
+		return { ok: false, error: '使用代理开关值无效' };
+	if (enabled == '1' && !valid_proxy_url(proxy))
+		return { ok: false, error: '代理地址格式错误，请使用 socks5://user:pass@ip:port 或 http://user:pass@ip:port' };
+	let c = cursor();
+	if (c.load(CONFIG) !== true)
+		return { ok: false, error: '无法读取 MyUpdate 配置：' + (uci.error() || '未知 UCI 错误') };
+	c.set(CONFIG, 'main', 'proxy_enabled', enabled);
+	c.set(CONFIG, 'main', 'proxy_url', enabled == '1' ? proxy : '');
+	if (c.commit(CONFIG) !== true)
+		return { ok: false, error: '代理配置保存失败：' + (uci.error() || '未知 UCI 错误') };
+	return { ok: true };
+}
+function test_proxy(args) {
+	let proxy = args.proxy_url;
+	if (!valid_proxy_url(proxy))
+		return { ok: false, error: '代理地址格式错误，请使用 socks5://user:pass@ip:port 或 http://user:pass@ip:port' };
+	if (fs.access(RUNTIME) !== true && fs.mkdir(RUNTIME) !== true && fs.access(RUNTIME) !== true)
+		return { ok: false, error: '无法创建代理测试目录' };
+	fs.chmod(RUNTIME, 0o700);
+	let temp_dir = fs.mkdtemp(RUNTIME + '/proxy-test.XXXXXX');
+	if (temp_dir == null)
+		return { ok: false, error: '无法创建临时代理测试目录' };
+	let url_file = temp_dir + '/url';
+	if (fs.writefile(url_file, proxy + '\\n') == null || fs.chmod(url_file, 0o600) !== true) {
+		fs.unlink(url_file);
+		fs.rmdir(temp_dir);
+		return { ok: false, error: '无法安全保存临时代理测试配置' };
+	}
+	let proc = fs.popen([ '/usr/libexec/myupdate/test-proxy.sh', url_file ], 'r');
+	if (proc == null) {
+		fs.unlink(url_file);
+		fs.rmdir(temp_dir);
+		return { ok: false, error: '无法启动代理连通性测试程序' };
+	}
+	let output = trim(proc.read('all') || '');
+	let code = proc.close();
+	fs.unlink(url_file);
+	fs.rmdir(temp_dir);
+	if (code != 0)
+		return { ok: false, error: output || '代理连接失败，请检查地址、认证信息和代理服务状态' };
+	return { ok: true, message: '代理连接成功，GitHub API 可正常访问' };
+}
+
 function cleanup_task_request(temp_dir, action_file) {
 	try {
 		if (action_file != null) fs.unlink(action_file);
@@ -437,6 +494,8 @@ return { myupdate: {
 		custom_keep_paths: 'String' },
 		call: function(request) { return save_config(request.args); } },
 	set_token: { args: { token: 'String' }, call: function(request) { return set_token(request.args); } },
+	save_proxy: { args: { enabled: 'String', proxy_url: 'String' }, call: function(request) { return save_proxy(request.args); } },
+	test_proxy: { args: { proxy_url: 'String' }, call: function(request) { return test_proxy(request.args); } },
 	start_check: { call: function() { return start_task('check'); } },
 	start_download: { call: function() { return start_task('download'); } },
 	start_upload: { call: function() { return start_task('upload'); } },
