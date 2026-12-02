@@ -118,7 +118,7 @@ case "$CODE" in
 			[ "$PROBE_CODE" = 206 ] && [ "$PROBE_RANGE" = "bytes 0-0/$EXPECTED_SIZE" ] &&
 				[ "$(wc -c < "$T/probe" | tr -d ' ')" = 1 ] || return 1
 			rm -f "$T/probe"
-			WORKERS=4
+			WORKERS=8
 			CHUNK=$(( (EXPECTED_SIZE + WORKERS - 1) / WORKERS ))
 			i=0
 			while [ "$i" -lt "$WORKERS" ]; do
