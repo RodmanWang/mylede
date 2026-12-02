@@ -659,6 +659,7 @@ return view.extend({
 				formContainer.insertBefore(statusPanel, firstSection);
 			else
 				formContainer.insertBefore(statusPanel, formContainer.firstChild);
+			syncProxyActionGate();
 
 			var primaryActions = statusPanel.querySelector('.myupdate-actions-primary');
 			var actionControls = statusPanel.querySelector('.myupdate-action-controls');
