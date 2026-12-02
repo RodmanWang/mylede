@@ -58,8 +58,8 @@ export MYUPDATE_CONFIG_DIR="$TMP/config"
 export MYUPDATE_TEST_REQUESTS="$TMP/requests.log"
 export MYUPDATE_TEST_PAYLOAD="$TMP/payload"
 sh "$DOWNLOADER" owner repo public 123 "$MYUPDATE_RUNTIME_DIR/firmware.bin" "$PAYLOAD_SIZE"
-[ "$(grep -c '^range=' "$MYUPDATE_TEST_REQUESTS")" -eq 6 ]
-for range in 0-0 0-2097151 2097152-4194303 4194304-6291455 6291456-8388607; do
+[ "$(grep -c '^range=' "$MYUPDATE_TEST_REQUESTS")" -eq 10 ]
+for range in 0-0 0-1048575 1048576-2097151 2097152-3145727 3145728-4194303 4194304-5242879 5242880-6291455 6291456-7340031 7340032-8388607; do
 	grep -qx "range=$range" "$MYUPDATE_TEST_REQUESTS"
 done
 python3 - "$MYUPDATE_RUNTIME_DIR/progress.json" "$MYUPDATE_RUNTIME_DIR/firmware.bin" "$MYUPDATE_TEST_PAYLOAD" <<'PY'
@@ -74,4 +74,4 @@ assert progress["downloaded_bytes"] == len(payload), progress
 assert progress["total_bytes"] == len(payload), progress
 assert image == payload
 PY
-echo "MyUpdate built-in curl four-range transfer/progress integration test passed."
+echo "MyUpdate built-in curl eight-range transfer/progress integration test passed."
