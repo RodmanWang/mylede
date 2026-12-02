@@ -125,7 +125,7 @@ return view.extend({
 								}
 							}, _('测试连接'))
 						]),
-						E('p', { 'class': 'myupdate-proxy-hint' }, _('代理服务器地址，格式：[socks5|http]://user:pass@ip:port'))
+						E('p', { 'class': 'myupdate-proxy-hint' }, _('如直连效果不佳，可设置代理服务器进行连接。代理地址格式：[socks5|http]://user:pass@ip:port'))
 					]);
 					proxyInput.addEventListener('input', function() {
 						proxyReadyNow = false;
