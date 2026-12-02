@@ -1,8 +1,8 @@
 #!/bin/sh
 set -eu
 umask 077
-[ "$#" -eq 1 ] || exit 2
-PROXY="$1"
+[ "$#" -eq 1 ] && [ -r "$1" ] || exit 2
+PROXY="$(cat "$1")"
 case "$PROXY" in
 	http://*|socks5://*) ;;
 	*) printf '%s\n' '代理协议仅支持 http:// 或 socks5://' ; exit 2 ;;
