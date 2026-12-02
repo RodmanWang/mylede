@@ -332,11 +332,28 @@ function test_proxy(args) {
 	let proxy = args.proxy_url;
 	if (!valid_proxy_url(proxy))
 		return { ok: false, error: '代理地址格式错误，请使用 socks5://user:pass@ip:port 或 http://user:pass@ip:port' };
-	let proc = fs.popen([ '/usr/libexec/myupdate/test-proxy.sh', proxy ], 'r');
-	if (proc == null)
+	if (fs.access(RUNTIME) !== true && fs.mkdir(RUNTIME) !== true && fs.access(RUNTIME) !== true)
+		return { ok: false, error: '无法创建代理测试目录' };
+	fs.chmod(RUNTIME, 0o700);
+	let temp_dir = fs.mkdtemp(RUNTIME + '/proxy-test.XXXXXX');
+	if (temp_dir == null)
+		return { ok: false, error: '无法创建临时代理测试目录' };
+	let url_file = temp_dir + '/url';
+	if (fs.writefile(url_file, proxy + '\\n') == null || fs.chmod(url_file, 0o600) !== true) {
+		fs.unlink(url_file);
+		fs.rmdir(temp_dir);
+		return { ok: false, error: '无法安全保存临时代理测试配置' };
+	}
+	let proc = fs.popen([ '/usr/libexec/myupdate/test-proxy.sh', url_file ], 'r');
+	if (proc == null) {
+		fs.unlink(url_file);
+		fs.rmdir(temp_dir);
 		return { ok: false, error: '无法启动代理连通性测试程序' };
+	}
 	let output = trim(proc.read('all') || '');
 	let code = proc.close();
+	fs.unlink(url_file);
+	fs.rmdir(temp_dir);
 	if (code != 0)
 		return { ok: false, error: output || '代理连接失败，请检查地址、认证信息和代理服务状态' };
 	return { ok: true, message: '代理连接成功，GitHub API 可正常访问' };
