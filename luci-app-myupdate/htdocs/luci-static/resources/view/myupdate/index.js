@@ -246,7 +246,24 @@ return view.extend({
 		pubkey.monospace = true;
 		pubkey.optional = true;
 		pubkey.rmempty = true;
-		pubkey.description = _('粘贴 Minisign 公钥；两行格式可点“识别并转换”。');
+		pubkey.description = _('公钥默认隐藏；在输入框内双击鼠标左键可显示或再次隐藏。两行格式可点“识别并转换”。');
+		var originalPubkeyRender = pubkey.renderWidget;
+		pubkey.renderWidget = function(section_id, option_index, cfg_value) {
+			var node = originalPubkeyRender.apply(this, arguments);
+			var textarea = node && node.querySelector ? (node.matches && node.matches('textarea') ? node : node.querySelector('textarea')) : null;
+			if (textarea) {
+				textarea.classList.add('myupdate-pubkey-masked');
+				textarea.style.webkitTextSecurity = 'disc';
+				textarea.title = _('双击显示或隐藏公钥');
+				textarea.addEventListener('dblclick', function() {
+					var visible = textarea.dataset.pubkeyVisible == '1';
+					textarea.dataset.pubkeyVisible = visible ? '0' : '1';
+					textarea.style.webkitTextSecurity = visible ? 'disc' : 'none';
+					textarea.setAttribute('aria-label', visible ? _('Minisign 公钥（已隐藏）') : _('Minisign 公钥（已显示）'));
+				});
+			}
+			return node;
+		};
 
 		var convertKey = E('button', {
 			'class': 'btn cbi-button cbi-button-action',
