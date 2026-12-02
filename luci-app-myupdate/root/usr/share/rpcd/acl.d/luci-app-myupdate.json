@@ -9,7 +9,8 @@
         "myupdate": [
           "get_status",
           "get_config",
-          "list_keep_paths"
+          "list_keep_paths",
+          "test_proxy"
         ]
       }
     },
@@ -29,6 +30,8 @@
         "myupdate": [
           "save_config",
           "set_token",
+          "save_proxy",
+          "test_proxy",
           "start_check",
           "start_download",
           "start_upload",
