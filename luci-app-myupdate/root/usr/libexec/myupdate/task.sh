@@ -28,6 +28,17 @@ rm -f "$R/progress.json"
 trap 'rm -f "$R/task.pid" "$R/task-owner" "$R/task-action"; rmdir "$R/upgrade-commit.lock" 2>/dev/null || true; rmdir "$LOCK" 2>/dev/null || true' EXIT
 STATUS="$R/status.json"
 CFG() { uci -q get "myupdate.main.$1" 2>/dev/null || printf '%s' "$2"; }
+json_escape() { printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'; }
+write_status() {
+	STATE="$1"; MSG="$2"; UPDATE="${3:-false}"; READY="${4:-false}"; VERIFIED="${5:-false}"; CURRENT="${6:-${CURRENT_VERSION:-}}"; LATEST="${7:-${LATEST:-}}"
+	TMP="$R/status.tmp"
+	printf '{"state":"%s","action":"%s","message":"%s","current_version":"%s","latest_version":"%s","update_available":%s,"image_ready":%s,"image_verified":%s,"busy":%s,"updated_at":"%s"}\n' \
+		"$(json_escape "$STATE")" "$(json_escape "$ACTION")" "$(json_escape "$MSG")" "$(json_escape "$CURRENT")" "$(json_escape "$LATEST")" \
+		"$UPDATE" "$READY" "$VERIFIED" "$(case "$STATE" in running|downloading|verifying|upgrading) echo true;; *) echo false;; esac)" \
+		"$(date -Iseconds 2>/dev/null || date)" > "$TMP"
+	chmod 600 "$TMP"; mv "$TMP" "$STATUS"
+}
+
 PROXY_ENABLED="$(CFG proxy_enabled 0)"
 if [ "$PROXY_ENABLED" = 1 ]; then
 	PROXY_URL="$(CFG proxy_url '')"
@@ -39,16 +50,6 @@ if [ "$PROXY_ENABLED" = 1 ]; then
 	export http_proxy="$PROXY_URL"
 	export all_proxy="$PROXY_URL"
 fi
-json_escape() { printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'; }
-write_status() {
-	STATE="$1"; MSG="$2"; UPDATE="${3:-false}"; READY="${4:-false}"; VERIFIED="${5:-false}"; CURRENT="${6:-${CURRENT_VERSION:-}}"; LATEST="${7:-${LATEST:-}}"
-	TMP="$R/status.tmp"
-	printf '{"state":"%s","action":"%s","message":"%s","current_version":"%s","latest_version":"%s","update_available":%s,"image_ready":%s,"image_verified":%s,"busy":%s,"updated_at":"%s"}\n' \
-		"$(json_escape "$STATE")" "$(json_escape "$ACTION")" "$(json_escape "$MSG")" "$(json_escape "$CURRENT")" "$(json_escape "$LATEST")" \
-		"$UPDATE" "$READY" "$VERIFIED" "$(case "$STATE" in running|downloading|verifying|upgrading) echo true;; *) echo false;; esac)" \
-		"$(date -Iseconds 2>/dev/null || date)" > "$TMP"
-	chmod 600 "$TMP"; mv "$TMP" "$STATUS"
-}
 if [ -r "$OPENWRT_RELEASE_FILE" ]; then
 	. "$OPENWRT_RELEASE_FILE"
 else
