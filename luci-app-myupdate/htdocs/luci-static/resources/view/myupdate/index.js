@@ -246,7 +246,7 @@ return view.extend({
 		pubkey.monospace = true;
 		pubkey.optional = true;
 		pubkey.rmempty = true;
-		pubkey.description = _('公钥默认隐藏；点击输入框右上角的星号可显示或隐藏。两行格式可点“识别并转换”。');
+		pubkey.description = _('粘贴 Minisign 公钥；两行格式可点“识别并转换”。公钥默认隐藏，点击输入框右上角的星号可显示或隐藏。');
 		var convertKey = E('button', {
 			'class': 'btn cbi-button cbi-button-action',
 			click: function() {
