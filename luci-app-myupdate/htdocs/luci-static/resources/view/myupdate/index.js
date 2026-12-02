@@ -36,8 +36,9 @@ function showStatus(node, s, progressFill, progressLabel, progressPanel, actionP
 		[ 'running', 'downloading', 'verifying', 'upgrading' ].indexOf(state) >= 0;
 	if (actionPanel) {
 		var actionButtons = actionPanel.querySelectorAll('.myupdate-action-check, .myupdate-action-download, .myupdate-action-upload, .myupdate-action-upgrade');
-		for (var i = 0; i < actionButtons.length; i++)
-			actionButtons[i].disabled = !!busy;
+		for (var i = 0; i < actionButtons.length; i++) {
+			actionButtons[i].disabled = !!busy || actionButtons[i].getAttribute('data-proxy-blocked') == '1';
+		}
 		var stopButton = actionPanel.querySelector('.myupdate-action-stop');
 		if (stopButton) {
 			var stoppable = s.busy === true || state == 'queued' ||
@@ -187,8 +188,10 @@ return view.extend({
 			if (!proxyActionRoot) return;
 			var buttons = proxyActionRoot.querySelectorAll('.myupdate-action-check, .myupdate-action-download, .myupdate-action-upload');
 			for (var i = 0; i < buttons.length; i++) {
-				buttons[i].disabled = proxyEnabledNow && !proxyReadyNow;
-				buttons[i].title = proxyEnabledNow && !proxyReadyNow ? _('代理地址有修改，请先测试连接') : '';
+				var blocked = proxyEnabledNow && !proxyReadyNow;
+				buttons[i].setAttribute('data-proxy-blocked', blocked ? '1' : '0');
+				buttons[i].disabled = blocked;
+				buttons[i].title = blocked ? _('代理地址有修改，请先测试连接') : '';
 			}
 		}
 
