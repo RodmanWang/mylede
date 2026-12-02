@@ -9,6 +9,8 @@ var callStatus = rpc.declare({ object: 'myupdate', method: 'get_status' });
 var callConfig = rpc.declare({ object: 'myupdate', method: 'get_config' });
 var callListKeepPaths = rpc.declare({ object: 'myupdate', method: 'list_keep_paths', params: [ 'path' ] });
 var callToken = rpc.declare({ object: 'myupdate', method: 'set_token', params: [ 'token' ] });
+var callSaveProxy = rpc.declare({ object: 'myupdate', method: 'save_proxy', params: [ 'enabled', 'proxy_url' ] });
+var callTestProxy = rpc.declare({ object: 'myupdate', method: 'test_proxy', params: [ 'proxy_url' ] });
 var callCheck = rpc.declare({ object: 'myupdate', method: 'start_check' });
 var callDownload = rpc.declare({ object: 'myupdate', method: 'start_download' });
 var callUpload = rpc.declare({ object: 'myupdate', method: 'start_upload' });
@@ -96,8 +98,68 @@ return view.extend({
 			var heading = s.option(form.DummyValue, id, title);
 			heading.cfgvalue = function() { return ''; };
 			heading.renderWidget = function() {
+				var titleNode = E('h3', {}, title);
+				var topChildren = [ titleNode ];
+				var proxyPanel = null;
+				if (id == '_heading_verify') {
+					var proxyEnabled = E('input', { type: 'checkbox', 'aria-label': _('使用代理') });
+					proxyEnabled.checked = cfg.proxy_enabled == '1';
+					var proxyInput = E('input', {
+						type: 'password', autocomplete: 'off', spellcheck: 'false',
+						'class': 'myupdate-proxy-input',
+						placeholder: 'socks5://user:pass@ip:port'
+					});
+					proxyInput.value = cfg.proxy_url || '';
+					var proxyFields = E('div', { 'class': 'myupdate-proxy-fields', style: proxyEnabled.checked ? '' : 'display:none' }, [
+						E('div', { 'class': 'myupdate-proxy-entry' }, [
+							proxyInput,
+							E('button', { type: 'button', 'class': 'btn cbi-button cbi-button-action myupdate-proxy-test',
+								click: function() {
+									var value = (proxyInput.value || '').trim();
+									if (!proxyEnabled.checked) {
+										notify(_('请先勾选“使用代理”。'), 'error');
+										return;
+									}
+									if (!/^(socks5|http):\/\/[^\s/@:]+:[^\s/@]+@(\[[0-9a-fA-F:]+\]|[A-Za-z0-9.-]+):[0-9]{1,5}$/.test(value)) {
+										notify(_('代理地址格式错误，请按提示填写。'), 'error');
+										return;
+									}
+									this.disabled = true;
+									callTestProxy(value).then(function(result) {
+										if (!result || !result.ok)
+											throw new Error(result && result.error ? result.error : _('代理连接测试失败'));
+										return callSaveProxy('1', value);
+									}).then(function(saved) {
+										if (!saved || !saved.ok)
+											throw new Error(saved && saved.error ? saved.error : _('代理设置保存失败'));
+										notify(_('代理连接成功，设置已保存；检查更新和下载验证将使用该代理。'), 'success');
+									}).catch(function(error) {
+										notify(error && error.message ? error.message : String(error), 'error');
+									}).then(function() { this.disabled = false; }.bind(this));
+								}
+							}, _('测试连接'))
+						]),
+						E('p', { 'class': 'myupdate-proxy-hint' }, _('代理服务器地址，格式：[socks5|http]://user:pass@ip:port'))
+					]);
+					proxyEnabled.addEventListener('change', function() {
+						proxyFields.style.display = proxyEnabled.checked ? '' : 'none';
+						if (!proxyEnabled.checked) {
+							callSaveProxy('0', '').then(function(result) {
+								if (!result || !result.ok)
+									notify(result && result.error ? result.error : _('关闭代理失败'), 'error');
+								else
+									notify(_('已关闭代理，后续联网操作将直连。'), 'info');
+							}).catch(function(error) { notify(error.message || String(error), 'error'); });
+						}
+					});
+					proxyPanel = E('div', { 'class': 'myupdate-proxy-panel' }, [
+						E('label', { 'class': 'myupdate-proxy-toggle' }, [ proxyEnabled, E('span', {}, _('使用代理')) ]),
+						proxyFields
+					]);
+					topChildren.push(proxyPanel);
+				}
 				return E('div', { 'class': 'myupdate-settings-heading' }, [
-					E('h3', {}, title),
+					E('div', { 'class': 'myupdate-heading-top' }, topChildren),
 					E('p', {}, description)
 				]);
 			};
@@ -814,6 +876,17 @@ return view.extend({
 				.myupdate-settings-heading{position:relative;padding:1px 0 8px 10px;border-bottom-color:var(--border-color-low,#e7ebf0)}
 				.myupdate-settings-heading:before{position:absolute;top:2px;bottom:10px;left:0;width:3px;border-radius:3px;background:var(--primary-color,#2563eb);content:""}
 				.myupdate-settings-heading h3{font-size:1rem;font-weight:750;letter-spacing:-.015em}
+				.myupdate-heading-top{display:flex;align-items:flex-start;justify-content:space-between;gap:18px}
+				.myupdate-heading-top>h3{flex:0 0 auto}
+				.myupdate-proxy-panel{flex:0 1 440px;min-width:280px;margin:-2px 8px 4px 18px;padding:8px 10px;border:1px solid var(--border-color-medium,#dbe5f0);border-radius:8px;background:var(--background-color,#f8fafc)}
+				.myupdate-proxy-toggle{display:inline-flex;align-items:center;gap:7px;margin:0;font-weight:700;color:var(--text-color-high,#344054);cursor:pointer}
+				.myupdate-proxy-toggle input{margin:0}
+				.myupdate-proxy-fields{margin-top:7px}
+				.myupdate-proxy-entry{display:flex;align-items:center;gap:8px}
+				.myupdate-proxy-input{flex:1 1 auto;min-width:0;width:100%;height:34px}
+				.myupdate-proxy-test{flex:0 0 auto;white-space:nowrap}
+				.myupdate-proxy-hint{margin:5px 0 0;color:var(--gray-color-medium,#748094);font-size:.85em}
+
 				.myupdate-settings-heading p{max-width:76ch}
 				.myupdate-page .cbi-value-title{font-weight:650}
 				.myupdate-page .cbi-value-description{line-height:1.45}
@@ -844,6 +917,10 @@ return view.extend({
 				.myupdate-page button:focus-visible,.myupdate-page input:focus-visible,.myupdate-page select:focus-visible,.myupdate-page textarea:focus-visible{outline:2px solid var(--primary-color,#2563eb);outline-offset:2px}
 				@media(max-width:767px){
 					.myupdate-settings-heading{padding-left:9px}
+					.myupdate-heading-top{display:block}
+					.myupdate-proxy-panel{width:auto;max-width:none;min-width:0;margin:8px 0 4px}
+					.myupdate-proxy-entry{flex-wrap:wrap}
+					.myupdate-proxy-test{min-height:34px}
 					.myupdate-status-note{align-items:flex-start}
 				}
 
