@@ -246,25 +246,7 @@ return view.extend({
 		pubkey.monospace = true;
 		pubkey.optional = true;
 		pubkey.rmempty = true;
-		pubkey.description = _('公钥默认隐藏；在输入框内双击鼠标左键可显示或再次隐藏。两行格式可点“识别并转换”。');
-		var originalPubkeyRender = pubkey.renderWidget;
-		pubkey.renderWidget = function(section_id, option_index, cfg_value) {
-			var node = originalPubkeyRender.apply(this, arguments);
-			var textarea = node && node.querySelector ? (node.matches && node.matches('textarea') ? node : node.querySelector('textarea')) : null;
-			if (textarea) {
-				textarea.classList.add('myupdate-pubkey-masked');
-				textarea.style.webkitTextSecurity = 'disc';
-				textarea.title = _('双击显示或隐藏公钥');
-				textarea.addEventListener('dblclick', function() {
-					var visible = textarea.dataset.pubkeyVisible == '1';
-					textarea.dataset.pubkeyVisible = visible ? '0' : '1';
-					textarea.style.webkitTextSecurity = visible ? 'disc' : 'none';
-					textarea.setAttribute('aria-label', visible ? _('Minisign 公钥（已隐藏）') : _('Minisign 公钥（已显示）'));
-				});
-			}
-			return node;
-		};
-
+		pubkey.description = _('公钥默认隐藏；点击输入框右上角的星号可显示或隐藏。两行格式可点“识别并转换”。');
 		var convertKey = E('button', {
 			'class': 'btn cbi-button cbi-button-action',
 			click: function() {
@@ -637,16 +619,40 @@ return view.extend({
 				var inputWidget = originalPubkeyRender.apply(this, arguments);
 				var keyInput = inputWidget.tagName == 'TEXTAREA' ? inputWidget :
 					(inputWidget.querySelector ? inputWidget.querySelector('textarea') : null);
-				if (keyInput) keyInput.addEventListener('blur', function() {
-					var normalized = keyInput.value.replace(/\r?\n$/, '');
-					if (normalized != keyInput.value) {
-						keyInput.value = normalized;
-						keyInput.dispatchEvent(new Event('input', { bubbles: true }));
-						keyInput.dispatchEvent(new Event('change', { bubbles: true }));
-					}
-				});
+				var keyShell = E('div', { 'class': 'myupdate-key-input-shell' }, [ inputWidget ]);
+				if (keyInput) {
+					keyInput.classList.add('myupdate-pubkey-masked');
+					keyInput.style.webkitTextSecurity = 'disc';
+					keyInput.style.paddingRight = '42px';
+					keyInput.setAttribute('aria-label', _('Minisign 公钥（已隐藏）'));
+					keyInput.addEventListener('blur', function() {
+						var normalized = keyInput.value.replace(/\r?\n$/, '');
+						if (normalized != keyInput.value) {
+							keyInput.value = normalized;
+							keyInput.dispatchEvent(new Event('input', { bubbles: true }));
+							keyInput.dispatchEvent(new Event('change', { bubbles: true }));
+						}
+					});
+					var reveal = E('button', {
+						type: 'button',
+						'class': 'myupdate-pubkey-reveal',
+						title: _('显示公钥'),
+						'aria-label': _('显示公钥'),
+						click: function() {
+							var visible = keyInput.dataset.pubkeyVisible == '1';
+							keyInput.dataset.pubkeyVisible = visible ? '0' : '1';
+							keyInput.style.webkitTextSecurity = visible ? 'disc' : 'none';
+							reveal.textContent = visible ? '✱' : '●';
+							reveal.title = visible ? _('显示公钥') : _('隐藏公钥');
+							reveal.setAttribute('aria-label', reveal.title);
+							keyInput.setAttribute('aria-label', visible ? _('Minisign 公钥（已隐藏）') : _('Minisign 公钥（已显示）'));
+							keyInput.focus();
+						}
+					}, '✱');
+					keyShell.appendChild(reveal);
+				}
 				return E('div', { 'class': 'myupdate-key-input-row' }, [
-					E('div', { 'class': 'myupdate-key-input' }, [ inputWidget ]),
+					E('div', { 'class': 'myupdate-key-input' }, [ keyShell ]),
 					E('div', { 'class': 'myupdate-key-convert' }, [ convertKey ])
 				]);
 			};
@@ -791,7 +797,10 @@ return view.extend({
 				.myupdate-field-visibility select{width:100%;max-width:100px}
 				.myupdate-key-input-row{display:flex;align-items:center;gap:10px;width:min(100%,620px);max-width:680px}
 				.myupdate-key-input{flex:0 1 560px;max-width:560px;min-width:0}
-				.myupdate-key-input textarea{width:100%;min-height:3.6em!important;height:3.6em!important;max-width:560px;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-all;resize:vertical}
+				.myupdate-key-input-shell{position:relative;width:100%;max-width:560px}
+				.myupdate-key-input-shell textarea{box-sizing:border-box;width:100%;min-height:3.6em!important;height:3.6em!important;max-width:560px;padding-right:42px!important;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-all;resize:vertical}
+				.myupdate-pubkey-reveal{position:absolute;top:7px;right:7px;z-index:2;display:inline-flex;align-items:center;justify-content:center;width:27px;height:27px;padding:0;border:1px solid var(--border-color-medium,#d8e0e9);border-radius:6px;background:var(--background-color-high,#fff);color:var(--text-color-medium,#64748b);font-size:14px;line-height:1;cursor:pointer}
+				.myupdate-pubkey-reveal:hover{color:var(--primary-color,#2563eb);border-color:var(--primary-color,#2563eb)}
 				.myupdate-key-convert{display:flex;align-items:center;align-self:center;flex:0 0 auto}
 				.myupdate-page .cbi-value:has(.myupdate-key-input-row){display:block;width:100%;padding-top:4px}
 				.myupdate-page .cbi-value:has(.myupdate-key-input-row) .cbi-value-title{display:block;float:none;width:auto;padding:0 0 5px;text-align:left}
