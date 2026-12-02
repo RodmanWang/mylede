@@ -303,8 +303,11 @@ function set_token(args) {
 	return { ok: true };
 }
 function cleanup_task_request(temp_dir, action_file) {
-	if (action_file != null) fs.unlink(action_file);
-	if (temp_dir != null) fs.rmdir(temp_dir);
+	try {
+		if (action_file != null) fs.unlink(action_file);
+		if (temp_dir != null) fs.rmdir(temp_dir);
+	}
+	catch (e) {}
 }
 function remove_queued_request() {
 	if (fs.access(REQUEST) === true) {
@@ -353,18 +356,24 @@ function start_task(action) {
 		return { ok: false, error: '操作无效' };
 
 	let temp_dir = null, action_file = null, error = null;
+	let stage = '检查运行目录';
 
 	try {
 		if (fs.access(RUNTIME) !== true &&
-		    fs.mkdir(RUNTIME, 0o700) !== true &&
+		    fs.mkdir(RUNTIME) !== true &&
 		    fs.access(RUNTIME) !== true)
 			return { ok: false, error: '无法创建 MyUpdate 运行目录：' + (fs.error() || '未知文件系统错误') };
+		if (fs.chmod(RUNTIME, 0o700) !== true)
+			return { ok: false, error: '无法设置 MyUpdate 运行目录权限：' + (fs.error() || '未知文件系统错误') };
 
+		stage = '读取任务状态';
 		let status = read_status();
+		stage = '检查升级进程';
 		let current_pid = trim(fs.readfile(RUNTIME + '/task.pid') || '');
 		if (status.state == 'upgrading' && process_is_upgrade_process(current_pid))
 			return { ok: false, error: '升级任务仍在执行 sysupgrade，不能启动新的任务' };
 
+		stage = '检查任务锁';
 		let active = fs.access(LOCK) === true;
 		if (active) {
 			let active_action = trim(fs.readfile(RUNTIME + '/task-action') || status.action || '');
@@ -373,46 +382,47 @@ function start_task(action) {
 			return { ok: false, error: '已有任务正在执行（' + (active_action || '启动中') + '），请等待完成或使用“停止任务”后再操作' };
 		}
 
+		stage = '检查后台调度服务';
 		let scheduler_pid = trim(fs.readfile(RUNTIME + '/scheduler.pid') || '');
 		if (!process_alive(scheduler_pid))
 			return { ok: false, error: 'MyUpdate 后台服务未运行，请先执行 /etc/init.d/myupdate start' };
 
 		// Do not replace a request that has already been accepted into the queue.
+		stage = '检查任务队列';
 		let queued_action = trim(fs.readfile(REQUEST + '/action') || '');
 		if (queued_action != '')
 			return { ok: false, error: '已有任务（' + queued_action + '）正在排队，请等待后台服务接管或先停止任务' };
 
 
-		// Publish a complete request by atomically renaming a private temporary
-		// directory. The rpcd handler never forks or waits for a child process.
-		// The LEDE 25.12 ucode fs module does not provide mkdtemp().
-		// Allocate a private directory using the supported mkdir() API and
-		// retry name collisions without invoking an unavailable function.
-		for (let i = 0; i < 16; i++) {
-			let candidate = RUNTIME + '/request.' + time() + '.' + i;
-			if (fs.mkdir(candidate, 0o700) === true) {
-				temp_dir = candidate;
-				break;
-			}
-		}
+		// mkdtemp() is provided by the target Ucode fs module. It creates a
+		// unique directory atomically; set its mode explicitly because mkdir()
+		// does not accept a mode argument in this API.
+		stage = '创建唯一任务请求目录';
+		temp_dir = fs.mkdtemp(RUNTIME + '/request.XXXXXX');
 		if (temp_dir == null)
-			return { ok: false, error: '无法创建任务请求目录：' + (fs.error() || '目录名冲突或文件系统错误') };
+			return { ok: false, error: '无法创建任务请求目录：' + (fs.error() || '未知文件系统错误') };
+		if (fs.chmod(temp_dir, 0o700) !== true)
+			error = '无法设置任务请求目录权限：' + (fs.error() || '未知文件系统错误');
 
+		stage = '写入任务请求';
 		action_file = temp_dir + '/action';
-		if (fs.writefile(action_file, action + '\n') == null)
+		if (error == null && fs.writefile(action_file, action + '\n') == null)
 			error = '无法写入任务请求：' + (fs.error() || '未知文件系统错误');
-		else if (fs.chmod(action_file, 0o600) !== true)
+		else if (error == null && fs.chmod(action_file, 0o600) !== true)
 			error = '无法设置任务请求权限：' + (fs.error() || '未知文件系统错误');
-		else if (fs.rename(temp_dir, REQUEST) !== true)
-			error = '任务队列已被占用或无法发布请求：' + (fs.error() || '未知文件系统错误');
-		else {
+		else if (error == null) {
+			stage = '原子发布任务请求';
+			if (fs.rename(temp_dir, REQUEST) !== true)
+				error = '任务队列已被占用或无法发布请求：' + (fs.error() || '未知文件系统错误');
+		}
+		if (error == null) {
 			temp_dir = null;
 			action_file = null;
 			return { ok: true, queued: true, message: '任务请求已排队，后台服务将在数秒内执行' };
 		}
 	}
 	catch (e) {
-		error = '提交任务请求时发生 Ucode 异常：' + e;
+		error = '提交任务请求时发生 Ucode 异常（阶段：' + stage + '）：' + e;
 	}
 
 	cleanup_task_request(temp_dir, action_file);

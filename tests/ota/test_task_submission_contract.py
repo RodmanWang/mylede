@@ -16,13 +16,21 @@ class TaskSubmissionContractTests(unittest.TestCase):
             self.assertIn("method: '%s'" % method, VIEW)
             self.assertIn("%s: {" % method, RPC)
 
-    def test_task_submission_is_published_as_an_atomic_request(self):
-        self.assertIn("fs.mkdir(candidate, 0o700)", RPC)
-        self.assertIn("time() + '.' + i", RPC)
-        self.assertNotIn("fs.mkdtemp(", RPC)
+    def test_task_submission_uses_documented_unique_temp_directory(self):
+        self.assertIn("fs.mkdtemp(RUNTIME + '/request.XXXXXX')", RPC)
+        self.assertIn("fs.chmod(RUNTIME, 0o700)", RPC)
+        self.assertIn("fs.chmod(temp_dir, 0o700)", RPC)
+        self.assertIn("fs.chmod(action_file, 0o600)", RPC)
         self.assertIn("fs.rename(temp_dir, REQUEST)", RPC)
+        self.assertNotIn("fs.mkdir(candidate", RPC)
         self.assertIn("request", SCHEDULER)
         self.assertIn("mv", SCHEDULER)
+
+    def test_task_submission_reports_the_failing_stage(self):
+        self.assertIn("let stage = '检查运行目录'", RPC)
+        self.assertIn("stage = '创建唯一任务请求目录'", RPC)
+        self.assertIn("stage = '原子发布任务请求'", RPC)
+        self.assertIn("Ucode 异常（阶段：' + stage + '）", RPC)
 
     def test_scheduler_serializes_tasks_with_a_lock(self):
         self.assertIn('mkdir "$R/task.lock"', SCHEDULER)
