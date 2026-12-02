@@ -18,6 +18,7 @@ class TaskSubmissionContractTests(unittest.TestCase):
 
     def test_task_submission_uses_documented_unique_temp_directory(self):
         self.assertIn("fs.mkdtemp(RUNTIME + '/request.XXXXXX')", RPC)
+        self.assertIn("fs.chmod(RUNTIME, 0o700)", RPC)
         self.assertIn("fs.chmod(temp_dir, 0o700)", RPC)
         self.assertIn("fs.chmod(action_file, 0o600)", RPC)
         self.assertIn("fs.rename(temp_dir, REQUEST)", RPC)
