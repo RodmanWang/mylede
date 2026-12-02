@@ -309,7 +309,8 @@ function valid_proxy_url(value) {
 	if (!valid_string(value, 512) ||
 	    !match(value, /^(http|socks5):\/\/[^:@\/[:space:]]+:[^@\/[:space:]]+@(\[[0-9A-Fa-f:]+\]|[A-Za-z0-9.-]+):[0-9]{1,5}$/))
 		return false;
-	let port = int(split(value, ':')[-1]);
+	let parts = split(value, ':');
+	let port = int(parts[length(parts) - 1]);
 	return port >= 1 && port <= 65535;
 }
 function save_proxy(args) {
