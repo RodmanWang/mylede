@@ -910,16 +910,16 @@ return view.extend({
 				.myupdate-settings-heading{position:relative;padding:1px 0 8px 10px;border-bottom-color:var(--border-color-low,#e7ebf0)}
 				.myupdate-settings-heading:before{position:absolute;top:2px;bottom:10px;left:0;width:3px;border-radius:3px;background:var(--primary-color,#2563eb);content:""}
 				.myupdate-settings-heading h3{font-size:1rem;font-weight:750;letter-spacing:-.015em}
-				.myupdate-heading-top{display:flex;align-items:center;justify-content:space-between;gap:18px}
-				.myupdate-heading-top>h3{flex:0 0 auto}
-				.myupdate-proxy-panel{flex:0 1 440px;min-width:280px;margin:0 8px 0 18px;padding:0;border:0;border-radius:0;background:transparent}
-				.myupdate-proxy-toggle{display:inline-flex;align-items:center;gap:7px;margin:0;font-weight:600;color:var(--text-color-high,#344054);cursor:pointer}
+				.myupdate-heading-top{display:flex;align-items:center;justify-content:flex-start;gap:18px;min-width:0;min-height:32px}
+				.myupdate-heading-top>h3{flex:0 0 auto;margin:0;line-height:32px}
+				.myupdate-proxy-panel{display:flex;flex:1 1 auto;align-items:center;gap:12px;min-width:0;margin:0;padding:0;border:0;border-radius:0;background:transparent}
+				.myupdate-proxy-toggle{display:inline-flex;flex:0 0 auto;align-items:center;gap:7px;margin:0;font-weight:600;color:var(--text-color-high,#344054);cursor:pointer;white-space:nowrap}
 				.myupdate-proxy-toggle input{margin:0}
-				.myupdate-proxy-fields{margin-top:5px}
-				.myupdate-proxy-entry{display:flex;align-items:center;gap:8px}
+				.myupdate-proxy-fields{display:flex;flex:1 1 auto;align-items:center;gap:10px;min-width:0;margin:0}
+				.myupdate-proxy-entry{display:flex;flex:1 1 420px;align-items:center;gap:8px;min-width:260px}
 				.myupdate-proxy-input{flex:1 1 auto;min-width:0;width:100%;height:30px}
 				.myupdate-proxy-test{flex:0 0 auto;white-space:nowrap}
-				.myupdate-proxy-hint{margin:4px 0 0;color:var(--gray-color-medium,#748094);font-size:.82em}
+				.myupdate-proxy-hint{flex:0 1 auto;min-width:0;margin:0;color:var(--gray-color-medium,#748094);font-size:.82em;white-space:nowrap}
 
 				.myupdate-settings-heading p{max-width:76ch}
 				.myupdate-page .cbi-value-title{font-weight:650}
@@ -951,9 +951,12 @@ return view.extend({
 				.myupdate-page button:focus-visible,.myupdate-page input:focus-visible,.myupdate-page select:focus-visible,.myupdate-page textarea:focus-visible{outline:2px solid var(--primary-color,#2563eb);outline-offset:2px}
 				@media(max-width:767px){
 					.myupdate-settings-heading{padding-left:9px}
-					.myupdate-heading-top{display:block}
-					.myupdate-proxy-panel{width:auto;max-width:none;min-width:0;margin:8px 0 4px}
-					.myupdate-proxy-entry{flex-wrap:wrap}
+					.myupdate-heading-top{display:flex;align-items:center;gap:12px;min-height:32px}
+					.myupdate-heading-top>h3{line-height:32px}
+					.myupdate-proxy-panel{flex:1 1 auto;min-width:0;margin:0}
+					.myupdate-proxy-fields{flex-wrap:wrap}
+					.myupdate-proxy-entry{flex:1 1 100%;min-width:0}
+					.myupdate-proxy-hint{display:none}
 					.myupdate-proxy-test{min-height:34px}
 					.myupdate-status-note{align-items:flex-start}
 				}
