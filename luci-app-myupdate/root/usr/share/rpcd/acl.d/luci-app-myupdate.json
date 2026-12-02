@@ -9,8 +9,7 @@
         "myupdate": [
           "get_status",
           "get_config",
-          "list_keep_paths",
-          "test_proxy"
+          "list_keep_paths"
         ]
       }
     },
