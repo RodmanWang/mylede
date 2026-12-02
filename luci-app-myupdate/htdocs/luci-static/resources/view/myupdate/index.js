@@ -729,8 +729,13 @@ return view.extend({
 			}
 			var style = E('style', {}, `
 				.myupdate-page{max-width:1440px;margin:0 auto;padding-bottom:18px}
-				.myupdate-hero{position:static!important;display:flex;align-items:center;gap:14px;margin:2px 0 10px;padding:12px 16px;border:1px solid var(--border-color-medium,#d7dee7);border-radius:12px;background:linear-gradient(115deg,var(--background-color-high,#fff),var(--background-color,#f5f7fa))}
-				.myupdate-hero-mark{display:flex;align-items:center;justify-content:center;flex:0 0 58px;height:58px;border-radius:14px;background:var(--primary-color,#2563eb);color:#fff;font-size:17px;font-weight:800;letter-spacing:.04em;box-shadow:0 5px 16px rgba(37,99,235,.18)}
+				.myupdate-hero-link{display:block;margin:2px 0 10px;color:inherit;text-decoration:none;border-radius:14px;outline-offset:3px}
+				.myupdate-hero-link:focus-visible{outline:2px solid var(--primary-color,#2563eb)}
+				.myupdate-hero-link:not(.myupdate-hero-link-disabled){cursor:pointer}
+				.myupdate-hero-link:not(.myupdate-hero-link-disabled):hover .myupdate-hero{border-color:var(--primary-color,#6aa5ef);box-shadow:0 9px 24px rgba(37,99,235,.13);filter:saturate(1.06)}
+				.myupdate-hero{position:relative!important;isolation:isolate;overflow:hidden;display:flex;align-items:center;gap:16px;margin:0;padding:14px 18px;border:1px solid var(--border-color-medium,#d7dee7);border-radius:14px;background:radial-gradient(ellipse at 92% 8%,rgba(59,130,246,.15),transparent 38%),linear-gradient(115deg,var(--background-color-high,#fff),var(--background-color,#f1f5fb));box-shadow:0 6px 18px rgba(15,23,42,.06);transition:border-color .18s ease,box-shadow .18s ease,filter .18s ease}
+				.myupdate-hero:after{position:absolute;z-index:-1;right:5%;top:-60px;width:210px;height:210px;border:1px solid rgba(59,130,246,.12);border-radius:50%;box-shadow:0 0 0 22px rgba(59,130,246,.035),0 0 0 46px rgba(59,130,246,.025);content:"";pointer-events:none}
+				.myupdate-hero-mark{position:relative;display:flex;align-items:center;justify-content:center;flex:0 0 62px;height:62px;border:1px solid rgba(255,255,255,.28);border-radius:16px;background:linear-gradient(145deg,var(--primary-color,#2563eb),#0b4fae);color:#fff;font-size:17px;font-weight:850;letter-spacing:.05em;box-shadow:0 7px 18px rgba(37,99,235,.25),inset 0 1px 0 rgba(255,255,255,.22);text-shadow:0 1px 2px rgba(0,0,0,.16)}
 				.myupdate-hero-copy{min-width:0}
 				.myupdate-hero-eyebrow{display:block;margin-bottom:4px;color:var(--gray-color-medium,#778397);font-size:10px;font-weight:800;letter-spacing:.14em}
 				.myupdate-hero h2{margin:0;color:var(--text-color-high,#1f2937);font-size:1.65rem;font-weight:750;letter-spacing:-.025em}
@@ -964,17 +969,24 @@ return view.extend({
 
 			return E('div', { 'class': 'cbi-map myupdate-page' }, [
 				style,
-				E('div', { 'class': 'myupdate-hero' }, [
-					E('div', { 'class': 'myupdate-hero-mark', 'aria-hidden': 'true' }, 'OTA'),
-					E('div', { 'class': 'myupdate-hero-copy' }, [
-						E('span', { 'class': 'myupdate-hero-eyebrow' }, _('SYSTEM MAINTENANCE')),
-						E('h2', _('固件在线升级')),
-						E('p', { 'class': 'myupdate-hero-attribution' }, [
-						E('span', { 'class': 'myupdate-hero-tagline' }, _('一个用于管理自定义固件升级的插件')),
-						E('span', { 'class': 'myupdate-hero-author' }, '—— RodmanWang')
-					])
-					])
-				]),
+				(function() {
+					var repoUrl = String(cfg.repo_url || '').trim();
+					var validRepoUrl = /^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+(?:\.git)?\/?$/i.test(repoUrl);
+					var hero = E('div', { 'class': 'myupdate-hero' }, [
+						E('div', { 'class': 'myupdate-hero-mark', 'aria-hidden': 'true' }, 'OTA'),
+						E('div', { 'class': 'myupdate-hero-copy' }, [
+							E('span', { 'class': 'myupdate-hero-eyebrow' }, _('SYSTEM MAINTENANCE')),
+							E('h2', _('固件在线升级')),
+							E('p', { 'class': 'myupdate-hero-attribution' }, [
+								E('span', { 'class': 'myupdate-hero-tagline' }, _('一个用于管理自定义固件升级的插件')),
+								E('span', { 'class': 'myupdate-hero-author' }, '—— RodmanWang')
+							])
+						])
+					]);
+					if (validRepoUrl)
+						return E('a', { 'class': 'myupdate-hero-link', href: repoUrl.replace(/\\/$/, ''), target: '_blank', rel: 'noopener noreferrer', title: _('打开配置的 GitHub 仓库') }, [ hero ]);
+					return E('div', { 'class': 'myupdate-hero-link myupdate-hero-link-disabled' }, [ hero ]);
+				})(),
 				mapNode
 			]);
 		});
