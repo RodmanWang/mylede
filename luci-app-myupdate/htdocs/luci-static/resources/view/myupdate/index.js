@@ -987,7 +987,7 @@ return view.extend({
 						])
 					]);
 					if (validRepoUrl)
-						return E('a', { 'class': 'myupdate-hero-link', href: repoUrl.replace(/\\/$/, ''), target: '_blank', rel: 'noopener noreferrer', title: _('打开配置的 GitHub 仓库') }, [ hero ]);
+						return E('a', { 'class': 'myupdate-hero-link', href: repoUrl.replace(/\/$/, ''), target: '_blank', rel: 'noopener noreferrer', title: _('打开配置的 GitHub 仓库') }, [ hero ]);
 					return E('div', { 'class': 'myupdate-hero-link myupdate-hero-link-disabled' }, [ hero ]);
 				})(),
 				mapNode
