@@ -363,6 +363,8 @@ function start_task(action) {
 		    fs.mkdir(RUNTIME) !== true &&
 		    fs.access(RUNTIME) !== true)
 			return { ok: false, error: '无法创建 MyUpdate 运行目录：' + (fs.error() || '未知文件系统错误') };
+		if (fs.chmod(RUNTIME, 0o700) !== true)
+			return { ok: false, error: '无法设置 MyUpdate 运行目录权限：' + (fs.error() || '未知文件系统错误') };
 
 		stage = '读取任务状态';
 		let status = read_status();
