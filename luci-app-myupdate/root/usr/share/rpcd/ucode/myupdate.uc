@@ -307,7 +307,7 @@ function set_token(args) {
 
 function valid_proxy_url(value) {
 	if (!valid_string(value, 512) ||
-	    !match(value, /^(http|socks5):\/\/[^:@\/[:space:]]+:[^@\/[:space:]]+@(\[[0-9A-Fa-f:]+\]|[A-Za-z0-9.-]+):[0-9]{1,5}$/))
+	    !match(value, /^(http|socks5):\/\/[^:@\/\s]+:[^@\/\s]+@(\[[0-9A-Fa-f:]+\]|[A-Za-z0-9.-]+):[0-9]{1,5}$/))
 		return false;
 	let parts = split(value, ':');
 	let port = int(parts[length(parts) - 1]);
