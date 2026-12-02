@@ -26,6 +26,10 @@ class TaskSubmissionContractTests(unittest.TestCase):
         self.assertIn("request", SCHEDULER)
         self.assertIn("mv", SCHEDULER)
 
+    def test_ucode_status_reader_uses_core_array_index_function(self):
+        self.assertIn("index([ 'running', 'downloading', 'verifying', 'upgrading' ], status.state)", RPC)
+        self.assertNotIn(".indexOf(", RPC)
+
     def test_task_submission_reports_the_failing_stage(self):
         self.assertIn("let stage = '检查运行目录'", RPC)
         self.assertIn("stage = '创建唯一任务请求目录'", RPC)
