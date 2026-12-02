@@ -28,6 +28,17 @@ rm -f "$R/progress.json"
 trap 'rm -f "$R/task.pid" "$R/task-owner" "$R/task-action"; rmdir "$R/upgrade-commit.lock" 2>/dev/null || true; rmdir "$LOCK" 2>/dev/null || true' EXIT
 STATUS="$R/status.json"
 CFG() { uci -q get "myupdate.main.$1" 2>/dev/null || printf '%s' "$2"; }
+PROXY_ENABLED="$(CFG proxy_enabled 0)"
+if [ "$PROXY_ENABLED" = 1 ]; then
+	PROXY_URL="$(CFG proxy_url '')"
+	case "$PROXY_URL" in
+		http://*|socks5://*) ;;
+		*) write_status error '已启用代理，但代理服务器地址无效；请重新测试并保存代理设置' false false false; exit 1;;
+	esac
+	export https_proxy="$PROXY_URL"
+	export http_proxy="$PROXY_URL"
+	export all_proxy="$PROXY_URL"
+fi
 json_escape() { printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'; }
 write_status() {
 	STATE="$1"; MSG="$2"; UPDATE="${3:-false}"; READY="${4:-false}"; VERIFIED="${5:-false}"; CURRENT="${6:-${CURRENT_VERSION:-}}"; LATEST="${7:-${LATEST:-}}"
