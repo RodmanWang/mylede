@@ -165,7 +165,7 @@ return view.extend({
 		var notify = function(message, type) {
 			if (type == 'error' || type == 'success') {
 				statusText.textContent = message;
-				statusText.className = 'myupdate-status-message state-' + (type == 'error' ? 'error' : 'success');
+				statusText.className = 'myupdate-status-message state-' + (type == 'error' ? 'error' : 'checked');
 			}
 		};
 		var proxyActionRoot = null;
