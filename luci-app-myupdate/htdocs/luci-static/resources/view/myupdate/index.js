@@ -104,7 +104,7 @@ return view.extend({
 										notify(_('请先勾选“使用代理”。'), 'error');
 										return;
 									}
-									if (!/^(socks5|http):\/\/[^\s/@:]+:[^\s/@]+@(\[[0-9a-fA-F:]+\]|[A-Za-z0-9.-]+):[0-9]{1,5}$/.test(value)) {
+									if (!/^(socks5|http):\/\/[^\s\/@:]+:[^\s\/@]+@(\[[0-9a-fA-F:]+\]|[A-Za-z0-9.-]+):[0-9]{1,5}$/.test(value)) {
 										notify(_('代理地址格式错误，请按提示填写。'), 'error');
 										return;
 									}
@@ -258,11 +258,11 @@ return view.extend({
 				var raw = (widget.getValue() || '').trim();
 				var lines = raw.split(/\r?\n/).map(function(line) { return line.trim(); }).filter(Boolean);
 				var candidates = lines.filter(function(line) { return /^RW/.test(line); });
-				if (lines.length == 1 && /^RW[A-Za-z0-9+/]{54}$/.test(lines[0])) {
+				if (lines.length == 1 && /^RW[A-Za-z0-9+\/]{54}$/.test(lines[0])) {
 					notify(_('当前公钥已经是正确的 Base64 格式，无需转换。'), 'info');
 					return;
 				}
-				if (candidates.length != 1 || !/^RW[A-Za-z0-9+/]{54}$/.test(candidates[0])) {
+				if (candidates.length != 1 || !/^RW[A-Za-z0-9+\/]{54}$/.test(candidates[0])) {
 					notify(_('无法识别公钥格式。请粘贴 minisign.pub 的完整两行内容，或直接填写以 RW 开头的 56 位 Base64 公钥主体。'), 'error');
 					return;
 				}
@@ -289,7 +289,7 @@ return view.extend({
 			var paths = Array.isArray(values) ? values : keepPathValues;
 			for (var i = 0; i < paths.length; i++) {
 				var path = String(paths[i] || '').trim();
-				if (!/^\/[A-Za-z0-9._/@+-]+$/.test(path) || path == '/' || /(^|\/)\.\.?($|\/)/.test(path))
+				if (!/^\/[A-Za-z0-9._\/@+-]+$/.test(path) || path == '/' || /(^|\/)\.\.?($|\/)/.test(path))
 					return _('路径格式无效：请填写已存在的绝对文件或目录路径。');
 				if (/^\/(proc|sys|dev|tmp|rom|overlay)(\/|$)/.test(path))
 					return _('不能保留系统虚拟目录或临时目录中的路径。');
@@ -372,7 +372,7 @@ return view.extend({
 				stageKeepPaths(next, _('已删除路径；点击“保存并应用”后生效。'));
 			}, true);
 			function allowedPath(path) {
-				return /^\/[A-Za-z0-9._/@+-]+$/.test(path) && path != '/' &&
+				return /^\/[A-Za-z0-9._\/@+-]+$/.test(path) && path != '/' &&
 					!/(^|\/)\.\.?($|\/)/.test(path) &&
 					!/^\/(proc|sys|dev|tmp|rom|overlay)(\/|$)/.test(path);
 			}
@@ -987,7 +987,7 @@ return view.extend({
 						])
 					]);
 					if (validRepoUrl)
-						return E('a', { 'class': 'myupdate-hero-link', href: repoUrl.replace(/\\/$/, ''), target: '_blank', rel: 'noopener noreferrer', title: _('打开配置的 GitHub 仓库') }, [ hero ]);
+						return E('a', { 'class': 'myupdate-hero-link', href: repoUrl.replace(/\/$/, ''), target: '_blank', rel: 'noopener noreferrer', title: _('打开配置的 GitHub 仓库') }, [ hero ]);
 					return E('div', { 'class': 'myupdate-hero-link myupdate-hero-link-disabled' }, [ hero ]);
 				})(),
 				mapNode
