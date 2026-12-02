@@ -56,27 +56,10 @@ function showStatus(node, s, progressFill, progressLabel, progressPanel, actionP
 	}
 }
 
-function createInlineNotifier(node) {
-	var timer = null;
-	return function(message, type) {
-		if (timer) clearTimeout(timer);
-		node.textContent = message;
-		node.className = 'myupdate-inline-notice notice-' + (type || 'info');
-		node.style.display = '';
-		timer = setTimeout(function() {
-			node.style.display = 'none';
-			node.textContent = '';
-			timer = null;
-		}, 3000);
-	};
-}
-
 function reportTaskStart(promise, fallback, notify) {
 	return promise.then(function(result) {
 		if (!result || !result.ok)
 			notify(result && result.error ? result.error : fallback, 'error');
-		else if (result.queued)
-			notify(result.message || _('任务请求已排队，后台服务将在数秒内执行。'), 'info');
 		return result;
 	}).catch(function(error) {
 		var message = error && error.message ? error.message : String(error || fallback);
@@ -175,12 +158,16 @@ return view.extend({
 			};
 		}
 
-		var noticeNode = E('div', { 'class': 'myupdate-inline-notice', role: 'status', 'aria-live': 'polite', style: 'display:none' });
 		var uploadProgressText = document.createTextNode('');
 		var manualUploadPending = false;
 		var actionPending = false;
 		var uploadInProgress = false;
-		var notify = createInlineNotifier(noticeNode);
+		var notify = function(message, type) {
+			if (type == 'error' || type == 'success') {
+				statusText.textContent = message;
+				statusText.className = 'myupdate-status-message state-' + (type == 'error' ? 'error' : 'success');
+			}
+		};
 		var proxyActionRoot = null;
 		var proxyEnabledNow = cfg.proxy_enabled == '1';
 		var proxyReadyNow = proxyEnabledNow;
@@ -544,7 +531,6 @@ return view.extend({
 			E('div', { 'class': 'myupdate-status-heading' }, [ statusText ]),
 			E('div', { 'class': 'myupdate-status-overview' }, [
 				E('div', { 'class': 'myupdate-status-note-text' }, _('固件下载后验证 Minisign 签名、设备兼容和 SHA256。验证通过可升级，并按配置恢复，仅接受本项目生成的镜像。')),
-				noticeNode,
 				E('div', { 'class': 'myupdate-upload-progress', role: 'status', 'aria-live': 'polite' }, [ uploadProgressText ])
 			]),
 			progressPanel,
@@ -737,9 +723,6 @@ return view.extend({
 				.myupdate-status-message.state-error{background:rgba(220,38,38,.07);color:var(--error-color,#b91c1c);border-left-color:#dc2626}
 				.myupdate-status-message.state-upgrading{background:rgba(234,88,12,.08);color:var(--warning-color,#c2410c);border-left-color:#f97316}
 				.myupdate-status-overview{display:flex;flex-direction:column;align-items:flex-start;gap:6px;margin:0!important;padding:0!important;line-height:1.3}.myupdate-status-note-text{display:block;width:100%;box-sizing:border-box;overflow-wrap:anywhere;margin:0;padding:5px 8px;border:1px solid var(--border-color-low,#e7ebf0);border-radius:7px;background:var(--background-color,#fafbfc);color:var(--gray-color-medium,#687385);font-size:.88em;line-height:1.45}.myupdate-upload-progress{display:block;max-width:100%;overflow-wrap:anywhere;color:var(--text-color-high,#344054);font-size:.88em;line-height:1.4}
-				.myupdate-inline-notice{display:inline-flex;flex:0 0 auto;align-items:center;margin:0 0 0 auto;padding:2px 8px;border-radius:6px;font-size:.88em;font-weight:650;line-height:1.45;white-space:nowrap;overflow-wrap:normal;word-break:keep-all}
-				.myupdate-inline-notice.notice-info{background:var(--info-bg,#eff6ff);color:var(--info-color,#1d4ed8);border:1px solid rgba(59,130,246,.22)}
-				.myupdate-inline-notice.notice-error{background:var(--error-bg,#fef2f2);color:var(--error-color,#b91c1c);border:1px solid rgba(220,38,38,.22)}
 				.myupdate-actions{display:block;margin-top:4px;padding-top:4px;border-top:1px solid var(--border-color-low,#e6eaf0)}
 				.myupdate-actions-primary{display:flex;align-items:center;flex-wrap:nowrap;gap:8px}
 				.myupdate-actions-final{display:flex;justify-content:flex-end}
@@ -873,7 +856,6 @@ return view.extend({
 				.myupdate-hero-mark{background:linear-gradient(145deg,var(--primary-color,#2563eb),#0f5fc4);box-shadow:0 6px 16px rgba(37,99,235,.2)}
 				.myupdate-status-panel{box-shadow:0 5px 18px rgba(15,23,42,.045)}
 				.myupdate-status-message{box-shadow:inset 0 1px 0 rgba(255,255,255,.45)}
-				.myupdate-inline-notice{box-shadow:0 2px 8px rgba(15,23,42,.035)}
 				.myupdate-page input:not([type=checkbox]),.myupdate-page select,.myupdate-page textarea{border-color:var(--border-color-medium,#cbd5e1);background-color:var(--background-color-high,#fff);transition:border-color .16s ease,box-shadow .16s ease,background-color .16s ease}
 				.myupdate-page input:not([type=checkbox]):hover,.myupdate-page select:hover,.myupdate-page textarea:hover{border-color:var(--gray-color-high,#94a3b8)}
 				.myupdate-page input:not([type=checkbox]):focus,.myupdate-page select:focus,.myupdate-page textarea:focus{border-color:var(--primary-color,#2563eb);box-shadow:0 0 0 3px rgba(37,99,235,.11)}
@@ -902,16 +884,16 @@ return view.extend({
 				.myupdate-settings-heading{position:relative;padding:1px 0 8px 10px;border-bottom-color:var(--border-color-low,#e7ebf0)}
 				.myupdate-settings-heading:before{position:absolute;top:2px;bottom:10px;left:0;width:3px;border-radius:3px;background:var(--primary-color,#2563eb);content:""}
 				.myupdate-settings-heading h3{font-size:1rem;font-weight:750;letter-spacing:-.015em}
-				.myupdate-heading-top{display:flex;align-items:flex-start;justify-content:space-between;gap:18px}
+				.myupdate-heading-top{display:flex;align-items:center;justify-content:space-between;gap:18px}
 				.myupdate-heading-top>h3{flex:0 0 auto}
-				.myupdate-proxy-panel{flex:0 1 440px;min-width:280px;margin:-2px 8px 4px 18px;padding:8px 10px;border:1px solid var(--border-color-medium,#dbe5f0);border-radius:8px;background:var(--background-color,#f8fafc)}
-				.myupdate-proxy-toggle{display:inline-flex;align-items:center;gap:7px;margin:0;font-weight:700;color:var(--text-color-high,#344054);cursor:pointer}
+				.myupdate-proxy-panel{flex:0 1 440px;min-width:280px;margin:0 8px 0 18px;padding:0;border:0;border-radius:0;background:transparent}
+				.myupdate-proxy-toggle{display:inline-flex;align-items:center;gap:7px;margin:0;font-weight:600;color:var(--text-color-high,#344054);cursor:pointer}
 				.myupdate-proxy-toggle input{margin:0}
-				.myupdate-proxy-fields{margin-top:7px}
+				.myupdate-proxy-fields{margin-top:5px}
 				.myupdate-proxy-entry{display:flex;align-items:center;gap:8px}
-				.myupdate-proxy-input{flex:1 1 auto;min-width:0;width:100%;height:34px}
+				.myupdate-proxy-input{flex:1 1 auto;min-width:0;width:100%;height:30px}
 				.myupdate-proxy-test{flex:0 0 auto;white-space:nowrap}
-				.myupdate-proxy-hint{margin:5px 0 0;color:var(--gray-color-medium,#748094);font-size:.85em}
+				.myupdate-proxy-hint{margin:4px 0 0;color:var(--gray-color-medium,#748094);font-size:.82em}
 
 				.myupdate-settings-heading p{max-width:76ch}
 				.myupdate-page .cbi-value-title{font-weight:650}
