@@ -132,7 +132,9 @@ return view.extend({
 									}).then(function(saved) {
 										if (!saved || !saved.ok)
 											throw new Error(saved && saved.error ? saved.error : _('代理设置保存失败'));
-										notify(_('代理连接成功，设置已保存；检查更新和下载验证将使用该代理。'), 'success');
+										proxyReadyNow = true;
+						syncProxyActionGate();
+						notify(_('代理连接成功，设置已保存；检查更新和下载验证将使用该代理。'), 'success');
 									}).catch(function(error) {
 										notify(error && error.message ? error.message : String(error), 'error');
 									}).then(function() { this.disabled = false; }.bind(this));
@@ -141,7 +143,14 @@ return view.extend({
 						]),
 						E('p', { 'class': 'myupdate-proxy-hint' }, _('代理服务器地址，格式：[socks5|http]://user:pass@ip:port'))
 					]);
+					proxyInput.addEventListener('input', function() {
+						proxyReadyNow = false;
+						syncProxyActionGate();
+					});
 					proxyEnabled.addEventListener('change', function() {
+						proxyEnabledNow = proxyEnabled.checked;
+						proxyReadyNow = !proxyEnabled.checked;
+						syncProxyActionGate();
 						proxyFields.style.display = proxyEnabled.checked ? '' : 'none';
 						if (!proxyEnabled.checked) {
 							callSaveProxy('0', '').then(function(result) {
@@ -171,6 +180,17 @@ return view.extend({
 		var actionPending = false;
 		var uploadInProgress = false;
 		var notify = createInlineNotifier(noticeNode);
+		var proxyActionRoot = null;
+		var proxyEnabledNow = cfg.proxy_enabled == '1';
+		var proxyReadyNow = proxyEnabledNow;
+		function syncProxyActionGate() {
+			if (!proxyActionRoot) return;
+			var buttons = proxyActionRoot.querySelectorAll('.myupdate-action-check, .myupdate-action-download, .myupdate-action-upload');
+			for (var i = 0; i < buttons.length; i++) {
+				buttons[i].disabled = proxyEnabledNow && !proxyReadyNow;
+				buttons[i].title = proxyEnabledNow && !proxyReadyNow ? _('代理地址有修改，请先测试连接') : '';
+			}
+		}
 
 		addSettingsHeading('_heading_repo', _('仓库设置'), _('填写 GitHub 仓库地址；公开仓库无需 Token，私有仓库才需要访问令牌。'));
 		var repo = s.option(form.Value, 'repo_url', _('GitHub 仓库地址'));
@@ -627,6 +647,8 @@ return view.extend({
 		return m.render().then(function(mapNode) {
 			// Keep every staged CBI control inside LuCI's original form. Moving
 			// rows into a sibling status panel detaches them from form submission.
+			proxyActionRoot = mapNode;
+			syncProxyActionGate();
 			var mapForm = mapNode.tagName == 'FORM' ? mapNode : mapNode.querySelector('form');
 			var formContainer = mapForm || mapNode;
 			var firstSection = formContainer.querySelector('.cbi-section');
