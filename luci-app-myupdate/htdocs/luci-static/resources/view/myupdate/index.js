@@ -129,7 +129,7 @@ return view.extend({
 							proxyReveal.setAttribute('aria-label', proxyReveal.title);
 							proxyInput.focus();
 						}
-					}, '✱');
+					}, '●');
 					proxyInputShell.appendChild(proxyReveal);
 					var proxyFields = E('div', { 'class': 'myupdate-proxy-fields', style: proxyEnabled.checked ? '' : 'display:none' }, [
 						E('div', { 'class': 'myupdate-proxy-entry' }, [
@@ -1048,7 +1048,6 @@ return view.extend({
 				}
 				.myupdate-proxy-hint{padding-left:20px}
 				.myupdate-key-input-shell textarea{-webkit-text-security:disc}
-				.myupdate-proxy-input{-webkit-text-security:disc}
 				
 
 			`);
