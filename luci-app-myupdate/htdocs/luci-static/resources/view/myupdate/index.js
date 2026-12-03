@@ -206,16 +206,19 @@ return view.extend({
 		var proxyEnabledNow = cfg.proxy_enabled == '1';
 		var proxyReadyNow = !proxyEnabledNow;
 		function syncProxyActionGate() {
+			// Do not gate the action row on a transient proxy probe state.
+			// The backend reports connection errors when an operation actually runs.
 			if (!proxyActionRoot) return;
 			var buttons = proxyActionRoot.querySelectorAll('.myupdate-action-check, .myupdate-action-download, .myupdate-action-upload');
 			for (var i = 0; i < buttons.length; i++) {
-				var blocked = proxyEnabledNow && !proxyReadyNow;
-				buttons[i].setAttribute('data-proxy-blocked', blocked ? '1' : '0');
-				buttons[i].disabled = blocked;
-				buttons[i].title = blocked ? _('代理地址有修改，请先测试连接') : '';
+				buttons[i].removeAttribute('data-proxy-blocked');
+				buttons[i].title = '';
+				if (buttons[i].dataset.proxyDisabledByGate == '1') {
+					buttons[i].disabled = false;
+					delete buttons[i].dataset.proxyDisabledByGate;
+				}
 			}
 		}
-
 		addSettingsHeading('_heading_repo', _('仓库设置'), _('填写 GitHub 仓库地址；公开仓库无需 Token，私有仓库才需要访问令牌。'));
 		var repo = s.option(form.Value, 'repo_url', _('GitHub 仓库地址'));
 		repo.placeholder = 'https://github.com/OWNER/REPO';
@@ -763,10 +766,13 @@ return view.extend({
 			}
 			var style = E('style', {}, `
 				.myupdate-page{max-width:1440px;margin:0 auto;padding-bottom:18px}
-				.myupdate-hero-link{display:block;margin:2px 0 10px;color:inherit;text-decoration:none;border-radius:14px;outline-offset:3px}
+				.myupdate-hero-link{display:inline-flex;align-items:center;margin:0;color:inherit;text-decoration:none;border-radius:8px;outline-offset:3px}
 				.myupdate-hero-link:focus-visible{outline:2px solid var(--primary-color,#2563eb)}
+				.myupdate-hero-logo-link{flex:0 0 62px;height:62px}
+				.myupdate-hero-title-link h2{margin:0}
 				.myupdate-hero-link:not(.myupdate-hero-link-disabled){cursor:pointer}
-				.myupdate-hero-link:not(.myupdate-hero-link-disabled):hover .myupdate-hero{border-color:var(--primary-color,#6aa5ef);box-shadow:0 9px 24px rgba(37,99,235,.13);filter:saturate(1.06)}
+				.myupdate-hero-link:not(.myupdate-hero-link-disabled):hover{filter:brightness(1.08);text-decoration:underline}
+				.myupdate-hero-link-disabled{cursor:default;color:inherit;text-decoration:none}
 				.myupdate-hero{position:static!important;isolation:isolate;overflow:hidden;display:flex;align-items:center;gap:16px;margin:0;padding:14px 18px;border:1px solid var(--border-color-medium,#d7dee7);border-radius:14px;background:radial-gradient(ellipse at 92% 8%,rgba(59,130,246,.15),transparent 38%),linear-gradient(115deg,var(--background-color-high,#fff),var(--background-color,#f1f5fb));box-shadow:0 6px 18px rgba(15,23,42,.06);transition:border-color .18s ease,box-shadow .18s ease,filter .18s ease}
 				.myupdate-hero:after{position:absolute;z-index:-1;right:5%;top:-60px;width:210px;height:210px;border:1px solid rgba(59,130,246,.12);border-radius:50%;box-shadow:0 0 0 22px rgba(59,130,246,.035),0 0 0 46px rgba(59,130,246,.025);content:"";pointer-events:none}
 				.myupdate-hero-mark{position:relative;display:flex;align-items:center;justify-content:center;flex:0 0 62px;height:62px;border:1px solid rgba(255,255,255,.28);border-radius:16px;background:linear-gradient(145deg,var(--primary-color,#2563eb),#0b4fae);color:#fff;font-size:17px;font-weight:850;letter-spacing:.05em;box-shadow:0 7px 18px rgba(37,99,235,.25),inset 0 1px 0 rgba(255,255,255,.22);text-shadow:0 1px 2px rgba(0,0,0,.16)}
@@ -1014,20 +1020,22 @@ return view.extend({
 				(function() {
 					var repoUrl = String(cfg.repo_url || '').trim();
 					var validRepoUrl = /^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+(?:\.git)?\/?$/i.test(repoUrl);
+					var makeHeroLink = function(content, className) {
+						if (!validRepoUrl)
+							return E('span', { 'class': className + ' myupdate-hero-link-disabled' }, [ content ]);
+						return E('a', { 'class': className, href: repoUrl.replace(/\/$/, ''), target: '_blank', rel: 'noopener noreferrer', title: _('打开配置的 GitHub 仓库') }, [ content ]);
+					};
 					var hero = E('div', { 'class': 'myupdate-hero' }, [
-						E('div', { 'class': 'myupdate-hero-mark', 'aria-hidden': 'true' }, 'OTA'),
+						makeHeroLink(E('div', { 'class': 'myupdate-hero-mark', 'aria-hidden': 'true' }, 'OTA'), 'myupdate-hero-link myupdate-hero-logo-link'),
 						E('div', { 'class': 'myupdate-hero-copy' }, [
 							E('span', { 'class': 'myupdate-hero-eyebrow' }, _('SYSTEM MAINTENANCE')),
-							E('h2', _('固件在线升级')),
+							makeHeroLink(E('h2', _('固件在线升级')), 'myupdate-hero-link myupdate-hero-title-link'),
 							E('p', { 'class': 'myupdate-hero-attribution' }, [
 								E('span', { 'class': 'myupdate-hero-tagline' }, _('一个用于管理自定义固件升级的插件')),
 								E('span', { 'class': 'myupdate-hero-author' }, '—— RodmanWang')
 							])
 						])
 					]);
-					if (validRepoUrl)
-						return E('a', { 'class': 'myupdate-hero-link', href: repoUrl.replace(/\/$/, ''), target: '_blank', rel: 'noopener noreferrer', title: _('打开配置的 GitHub 仓库') }, [ hero ]);
-					return E('div', { 'class': 'myupdate-hero-link myupdate-hero-link-disabled' }, [ hero ]);
 				})(),
 				mapNode
 			]);
