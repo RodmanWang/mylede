@@ -317,7 +317,7 @@ function save_proxy(args) {
 	let enabled = args.enabled, proxy = args.proxy_url;
 	if (enabled != '0' && enabled != '1')
 		return { ok: false, error: '使用代理开关值无效' };
-	if (enabled == '1' && !valid_proxy_url(proxy))
+	if (enabled == '1' && proxy != '' && !valid_proxy_url(proxy))
 		return { ok: false, error: '代理地址格式错误，请使用 socks5://user:pass@ip:port 或 http://user:pass@ip:port' };
 	let c = cursor();
 	if (c.load(CONFIG) !== true)
