@@ -1023,7 +1023,7 @@ return view.extend({
 					var makeHeroLink = function(content, className) {
 						if (!validRepoUrl)
 							return E('span', { 'class': className + ' myupdate-hero-link-disabled' }, [ content ]);
-						return E('a', { 'class': className, href: repoUrl.replace(/\\/$/, ''), target: '_blank', rel: 'noopener noreferrer', title: _('打开配置的 GitHub 仓库') }, [ content ]);
+						return E('a', { 'class': className, href: repoUrl.replace(/\/$/, ''), target: '_blank', rel: 'noopener noreferrer', title: _('打开配置的 GitHub 仓库') }, [ content ]);
 					};
 					var hero = E('div', { 'class': 'myupdate-hero' }, [
 						makeHeroLink(E('div', { 'class': 'myupdate-hero-mark', 'aria-hidden': 'true' }, 'OTA'), 'myupdate-hero-link myupdate-hero-logo-link'),
