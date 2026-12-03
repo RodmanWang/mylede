@@ -79,12 +79,17 @@ return view.extend({
 		var proxyEnabledStaged = cfg.proxy_enabled == '1';
 		var proxyUrlStaged = cfg.proxy_url || '';
 		var originalMapSave = m.save;
+		var restoreAfterSave = null;
 		m.save = function() {
 			return Promise.resolve(originalMapSave.apply(this, arguments)).then(function() {
 				return callSaveProxy(proxyEnabledStaged ? '1' : '0', proxyEnabledStaged ? proxyUrlStaged : '');
 			}).then(function(result) {
 				if (!result || !result.ok)
 					throw new Error(result && result.error ? result.error : _('代理设置保存失败'));
+				// LuCI may rebuild the CBI form after saving. Reattach the custom
+				// OTA panel and the option rows moved into it so they remain visible.
+				if (restoreAfterSave)
+					restoreAfterSave();
 				return result;
 			});
 		};
@@ -725,6 +730,21 @@ return view.extend({
 				primaryActions.insertBefore(downgradeRow, actionControls);
 			}
 
+			restoreAfterSave = function() {
+				var currentForm = mapNode.tagName == 'FORM' ? mapNode : mapNode.querySelector('form');
+				var currentContainer = currentForm || mapNode;
+				if (!currentContainer.contains(statusPanel)) {
+					var section = currentContainer.querySelector('.cbi-section');
+					currentContainer.insertBefore(statusPanel, section || currentContainer.firstChild);
+				}
+				if (primaryActions && actionControls) {
+					if (modeRow && !actionControls.contains(modeRow)) actionControls.appendChild(modeRow);
+					if (timeRow && !actionControls.contains(timeRow)) actionControls.appendChild(timeRow);
+					if (downgradeRow && !primaryActions.contains(downgradeRow))
+						primaryActions.insertBefore(downgradeRow, actionControls);
+				}
+			};
+
 			var repoRow = mapNode.querySelector('.cbi-value:has(.myupdate-repo-input)');
 			var visibilityRow = mapNode.querySelector('.cbi-value:has(.myupdate-field-visibility)');
 			var tokenRow = mapNode.querySelector('.cbi-value:has(.myupdate-field-token)');
@@ -1029,7 +1049,7 @@ return view.extend({
 						makeHeroLink(E('div', { 'class': 'myupdate-hero-mark', 'aria-hidden': 'true' }, 'OTA'), 'myupdate-hero-link myupdate-hero-logo-link'),
 						E('div', { 'class': 'myupdate-hero-copy' }, [
 							E('span', { 'class': 'myupdate-hero-eyebrow' }, _('SYSTEM MAINTENANCE')),
-							makeHeroLink(E('h2', _('固件在线升级')), 'myupdate-hero-link myupdate-hero-title-link'),
+							makeHeroLink(E('h2', {}, _('固件在线升级')), 'myupdate-hero-link myupdate-hero-title-link'),
 							E('p', { 'class': 'myupdate-hero-attribution' }, [
 								E('span', { 'class': 'myupdate-hero-tagline' }, _('一个用于管理自定义固件升级的插件')),
 								E('span', { 'class': 'myupdate-hero-author' }, '—— RodmanWang')
