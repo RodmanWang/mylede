@@ -110,12 +110,11 @@ return view.extend({
 					var proxyEnabled = E('input', { type: 'checkbox', 'aria-label': _('使用代理') });
 					proxyEnabled.checked = proxyEnabledStaged;
 					var proxyInput = E('input', {
-						type: 'text', autocomplete: 'off', spellcheck: 'false',
+						type: 'password', autocomplete: 'off', spellcheck: 'false',
 						'class': 'myupdate-proxy-input',
 						placeholder: 'socks5://user:pass@ip:port'
 					});
 					proxyInput.value = proxyUrlStaged;
-					proxyInput.style.webkitTextSecurity = 'disc';
 					proxyInput.style.paddingRight = '42px';
 					var proxyInputShell = E('div', { 'class': 'myupdate-proxy-input-shell' }, [ proxyInput ]);
 					var proxyReveal = E('button', {
@@ -124,8 +123,8 @@ return view.extend({
 						click: function() {
 							var visible = proxyInput.dataset.proxyVisible == '1';
 							proxyInput.dataset.proxyVisible = visible ? '0' : '1';
-							proxyInput.style.webkitTextSecurity = visible ? 'disc' : 'none';
-							proxyReveal.textContent = visible ? '✱' : '●';
+							proxyInput.type = visible ? 'password' : 'text';
+							proxyReveal.textContent = visible ? '●' : '◉';
 							proxyReveal.title = visible ? _('显示代理地址') : _('隐藏代理地址');
 							proxyReveal.setAttribute('aria-label', proxyReveal.title);
 							proxyInput.focus();
@@ -684,7 +683,7 @@ return view.extend({
 							var visible = keyInput.dataset.pubkeyVisible == '1';
 							keyInput.dataset.pubkeyVisible = visible ? '0' : '1';
 							keyInput.style.webkitTextSecurity = visible ? 'disc' : 'none';
-							reveal.textContent = visible ? '✱' : '●';
+							reveal.textContent = visible ? '●' : '◉';
 							reveal.title = visible ? _('显示公钥') : _('隐藏公钥');
 							reveal.setAttribute('aria-label', reveal.title);
 							keyInput.setAttribute('aria-label', visible ? _('Minisign 公钥（已隐藏）') : _('Minisign 公钥（已显示）'));
@@ -1032,6 +1031,25 @@ return view.extend({
 				}
 
 				@media(prefers-reduced-motion:reduce){.myupdate-page *{transition:none!important;scroll-behavior:auto!important}}
+				/* Consistent, readable typography for all explanatory copy. */
+				.myupdate-status-note-text,
+				.myupdate-heading-copy p,
+				.myupdate-page .cbi-value-description,
+				.myupdate-proxy-hint {
+					font-family:inherit!important;
+					font-size:.92rem!important;
+					font-weight:400!important;
+					line-height:1.6!important;
+					color:var(--gray-color-medium,#697586)!important;
+					letter-spacing:normal!important;
+					white-space:normal!important;
+					display:block;
+					opacity:1;
+				}
+				.myupdate-proxy-hint{padding-left:20px}
+				.myupdate-key-input-shell textarea{-webkit-text-security:disc}
+				.myupdate-proxy-input{-webkit-text-security:disc}
+				
 
 			`);
 
