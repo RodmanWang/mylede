@@ -1031,7 +1031,7 @@ return view.extend({
 				}
 
 				@media(prefers-reduced-motion:reduce){.myupdate-page *{transition:none!important;scroll-behavior:auto!important}}
-				/* Consistent, readable typography for all explanatory copy. */
+				/* Keep explanatory copy on one line; use the available row width instead of shrinking or wrapping text. */
 				.myupdate-status-note-text,
 				.myupdate-heading-copy p,
 				.myupdate-page .cbi-value-description,
@@ -1042,11 +1042,19 @@ return view.extend({
 					line-height:1.6!important;
 					color:var(--gray-color-medium,#697586)!important;
 					letter-spacing:normal!important;
-					white-space:normal!important;
+					white-space:nowrap!important;
+					max-width:none!important;
 					display:block;
 					opacity:1;
+					overflow:visible!important;
 				}
-				.myupdate-proxy-hint{padding-left:20px}
+				/* Give heading descriptions and the proxy hint the full available row. */
+				.myupdate-heading-top:not(:has(.myupdate-proxy-panel)){grid-template-columns:minmax(0,1fr)}
+				.myupdate-heading-top:has(.myupdate-proxy-panel){grid-template-columns:minmax(0,1fr)}
+				.myupdate-heading-copy,.myupdate-heading-copy p{width:100%;max-width:none!important}
+				.myupdate-proxy-panel{grid-column:1/-1;width:100%;grid-template-columns:auto minmax(0,1fr)}
+				.myupdate-proxy-hint{width:100%;min-width:0;padding-left:20px;white-space:nowrap!important}
+				.myupdate-page .cbi-value-description{width:max-content;max-width:none!important}
 				.myupdate-key-input-shell textarea{-webkit-text-security:disc}
 				
 
