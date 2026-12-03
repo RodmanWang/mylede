@@ -93,14 +93,31 @@ return view.extend({
 					var proxyEnabled = E('input', { type: 'checkbox', 'aria-label': _('使用代理') });
 					proxyEnabled.checked = cfg.proxy_enabled == '1';
 					var proxyInput = E('input', {
-						type: 'password', autocomplete: 'off', spellcheck: 'false',
+						type: 'text', autocomplete: 'off', spellcheck: 'false',
 						'class': 'myupdate-proxy-input',
 						placeholder: 'socks5://user:pass@ip:port'
 					});
 					proxyInput.value = cfg.proxy_url || '';
+					proxyInput.style.webkitTextSecurity = 'disc';
+					proxyInput.style.paddingRight = '42px';
+					var proxyInputShell = E('div', { 'class': 'myupdate-proxy-input-shell' }, [ proxyInput ]);
+					var proxyReveal = E('button', {
+						type: 'button', 'class': 'myupdate-pubkey-reveal myupdate-proxy-reveal',
+						title: _('显示代理地址'), 'aria-label': _('显示代理地址'),
+						click: function() {
+							var visible = proxyInput.dataset.proxyVisible == '1';
+							proxyInput.dataset.proxyVisible = visible ? '0' : '1';
+							proxyInput.style.webkitTextSecurity = visible ? 'disc' : 'none';
+							proxyReveal.textContent = visible ? '✱' : '●';
+							proxyReveal.title = visible ? _('显示代理地址') : _('隐藏代理地址');
+							proxyReveal.setAttribute('aria-label', proxyReveal.title);
+							proxyInput.focus();
+						}
+					}, '✱');
+					proxyInputShell.appendChild(proxyReveal);
 					var proxyFields = E('div', { 'class': 'myupdate-proxy-fields', style: proxyEnabled.checked ? '' : 'display:none' }, [
 						E('div', { 'class': 'myupdate-proxy-entry' }, [
-							proxyInput,
+							proxyInputShell,
 							E('button', { type: 'button', 'class': 'btn cbi-button cbi-button-action myupdate-proxy-test',
 								click: function() {
 									var value = (proxyInput.value || '').trim();
@@ -956,9 +973,11 @@ return view.extend({
 				.myupdate-proxy-toggle input{margin:0}
 				.myupdate-proxy-fields{grid-column:2;grid-row:1;min-width:0;margin:0}
 				.myupdate-proxy-entry{display:flex;align-items:center;gap:8px;min-width:0}
-				.myupdate-proxy-input{flex:1 1 auto;min-width:0;width:100%;height:30px}
+				.myupdate-proxy-input-shell{position:relative;flex:1 1 auto;min-width:0;width:100%}
+				.myupdate-proxy-input{box-sizing:border-box;display:block;min-width:0;width:100%;height:30px;padding-right:42px!important}
+				.myupdate-proxy-reveal{position:absolute;top:2px;right:6px;z-index:2}
 				.myupdate-proxy-test{flex:0 0 auto;white-space:nowrap}
-				.myupdate-proxy-hint{grid-column:2;grid-row:2;min-width:0;margin:0;color:var(--gray-color-medium,#748094);font-size:.82em;line-height:1.45}
+				.myupdate-proxy-hint{grid-column:1/-1;grid-row:2;min-width:0;margin:0;padding-left:20px;color:var(--gray-color-medium,#748094);font-size:.82em;line-height:1.45;white-space:nowrap}
 				.myupdate-proxy-hint[style*="display: none"]{display:none!important}
 
 				.myupdate-settings-heading p{max-width:76ch}
@@ -996,7 +1015,7 @@ return view.extend({
 					.myupdate-proxy-panel{grid-template-columns:auto minmax(0,1fr);grid-template-rows:auto auto;column-gap:10px;row-gap:6px}
 					.myupdate-proxy-fields{grid-column:2;grid-row:1}
 					.myupdate-proxy-entry{min-width:0}
-					.myupdate-proxy-hint{grid-column:2;grid-row:2;white-space:normal}
+					.myupdate-proxy-hint{grid-column:1/-1;grid-row:2;padding-left:20px;white-space:normal}
 					.myupdate-proxy-test{min-height:34px}
 					.myupdate-proxy-test{min-height:34px}
 					.myupdate-status-note{align-items:flex-start}

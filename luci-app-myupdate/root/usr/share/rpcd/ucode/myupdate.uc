@@ -344,11 +344,19 @@ function test_proxy(args) {
 		fs.rmdir(temp_dir);
 		return { ok: false, error: '无法安全保存临时代理测试配置' };
 	}
-	let proc = fs.popen([ '/usr/libexec/myupdate/test-proxy.sh', url_file ], 'r');
-	if (proc == null) {
+	let test_script = '/usr/libexec/myupdate/test-proxy.sh';
+	if (fs.access(test_script, 'x') !== true) {
+		let reason = fs.error() || '文件不存在或没有执行权限';
 		fs.unlink(url_file);
 		fs.rmdir(temp_dir);
-		return { ok: false, error: '无法启动代理连通性测试程序' };
+		return { ok: false, error: '代理测试程序不可执行：' + reason + '（' + test_script + '）' };
+	}
+	let proc = fs.popen([ test_script, url_file ], 'r');
+	if (proc == null) {
+		let reason = fs.error() || '未知系统错误';
+		fs.unlink(url_file);
+		fs.rmdir(temp_dir);
+		return { ok: false, error: '无法启动代理连通性测试程序：' + reason };
 	}
 	let output = trim(proc.read('all') || '');
 	let code = proc.close();
