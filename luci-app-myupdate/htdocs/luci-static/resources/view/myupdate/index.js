@@ -131,7 +131,7 @@ return view.extend({
 							}, _('测试连接'))
 						])
 					]);
-					var proxyHint = E('p', { 'class': 'myupdate-proxy-hint' }, _('如直连效果不佳，可设置代理服务器进行连接。代理地址格式：[socks5|http]://user:pass@ip:port'));
+					var proxyHint = E('p', { 'class': 'myupdate-proxy-hint', style: proxyEnabled.checked ? '' : 'display:none' }, _('如直连效果不佳，可设置代理服务器进行连接。代理地址格式：[socks5|http]://user:pass@ip:port'));
 					function persistProxySetting(enabled, value) {
 						return callSaveProxy(enabled ? '1' : '0', enabled ? value : '').then(function(result) {
 							if (!result || !result.ok)
@@ -203,7 +203,7 @@ return view.extend({
 		};
 		var proxyActionRoot = null;
 		var proxyEnabledNow = cfg.proxy_enabled == '1';
-		var proxyReadyNow = proxyEnabledNow;
+		var proxyReadyNow = !proxyEnabledNow;
 		function syncProxyActionGate() {
 			if (!proxyActionRoot) return;
 			var buttons = proxyActionRoot.querySelectorAll('.myupdate-action-check, .myupdate-action-download, .myupdate-action-upload');
