@@ -1,0 +1,504 @@
+'use strict';
+
+import * as fs from 'fs';
+import * as uci from 'uci';
+
+const CONFIG = 'myupdate';
+const TOKEN = '/etc/myupdate/token';
+const STATUS = '/tmp/myupdate/status.json';
+const RUNTIME = '/tmp/myupdate';
+const REQUEST = RUNTIME + '/request';
+const LOCK = RUNTIME + '/task.lock';
+
+function cursor() { return uci.cursor(); }
+function idle_status(message) {
+	return {
+		state: 'idle', message: message || '尚未检查更新', current_version: '', latest_version: '',
+		update_available: false, image_ready: false, image_verified: false, busy: false, updated_at: ''
+	};
+}
+function process_alive(pid) {
+	return type(pid) == 'string' && match(pid, /^[0-9]+$/) && fs.access('/proc/' + pid) === true;
+}
+function process_is_upgrade_process(pid) {
+	if (!process_alive(pid))
+		return false;
+	let comm = trim(fs.readfile('/proc/' + pid + '/comm') || '');
+	let cmdline = fs.readfile('/proc/' + pid + '/cmdline') || '';
+	return comm == 'sysupgrade' || match(cmdline, /sysupgrade/) || match(cmdline, /task\.sh/);
+}
+function clear_stale_runtime() {
+	fs.unlink(RUNTIME + '/task.pid');
+	fs.unlink(RUNTIME + '/task-owner');
+	fs.unlink(RUNTIME + '/task-action');
+	fs.unlink(RUNTIME + '/cancel');
+	fs.unlink(RUNTIME + '/progress.json');
+	fs.unlink(RUNTIME + '/progress.tmp');
+	fs.rmdir(LOCK);
+}
+function read_status() {
+	let raw = fs.readfile(STATUS);
+	let status = idle_status();
+	if (raw != null && raw != '') {
+		try { status = json(raw); }
+		catch (e) { status = { state: 'error', message: '状态文件无法解析', busy: false }; }
+	}
+	let action = trim(fs.readfile(RUNTIME + '/task-action') || status.action || '');
+	let owner = trim(fs.readfile(RUNTIME + '/task-owner') || '');
+	let pid = trim(fs.readfile(RUNTIME + '/task.pid') || '');
+	let scheduler_pid = trim(fs.readfile(RUNTIME + '/scheduler.pid') || '');
+	let scheduler_alive = process_alive(scheduler_pid);
+
+	// A request is published before the scheduler acquires the task lock.
+	// During that window (and while the scheduler claims / dispatches it),
+	// expose the queued action instead of returning a stale idle status.
+	let pending_action = trim(fs.readfile(REQUEST + '/action') ||
+		fs.readfile(RUNTIME + '/dispatch/action') || '');
+	if (pending_action != '' && status.busy !== true) {
+		let labels = {
+			check: '检查更新', download: '下载并验证固件',
+			upload: '验证手动上传的固件', upgrade: '执行固件升级'
+		};
+		status.state = 'queued';
+		status.action = pending_action;
+		status.message = (labels[pending_action] || '任务') + '已排队，等待后台服务接管';
+		status.busy = true;
+	}
+	if (fs.access(LOCK) === true) {
+		if (!scheduler_alive && action != 'upgrade' && status.state != 'upgrading') {
+			fs.writefile(RUNTIME + '/cancel', 'scheduler stopped\n');
+			fs.unlink(RUNTIME + '/progress.json');
+			status.state = 'cancelled';
+			status.message = 'MyUpdate 后台服务已停止；任务正在取消或等待服务重新启动';
+			status.busy = false;
+			return status;
+		}
+		let owner_alive = process_alive(owner);
+		let task_alive = process_alive(pid);
+		// A live upgrade PID is always protected, including sysupgrade after exec.
+		if (action == 'upgrade' && task_alive)
+			return status;
+		// Old package versions did not persist PIDs. Only reclaim their lock
+		// when no busy state remains; never guess that a live task is stale.
+		// Do not reclaim a lock merely because both task PID files are absent.
+		// task.sh removes task.pid/task-owner before rmdir(lock) in its EXIT trap;
+		// a concurrent status poll in that tiny completion window must preserve
+		// the terminal status (checked/current/downloaded/error/cancelled).
+		// scheduler.sh is the sole authority for recovering genuinely stale locks.
+		if ((owner != '' && !owner_alive && !task_alive) ||
+		    (owner == '' && pid != '' && !task_alive)) {
+			// Reclaim only the stale runtime lock. Never delete STATUS here:
+			// the last Release/manifest/download stage is essential diagnostics,
+			// and may already contain a successful terminal result.
+			clear_stale_runtime();
+			status.state = 'error';
+			status.message = '后台任务进程已退出；最后阶段：' + (status.message || '未知阶段');
+			status.busy = false;
+			return status;
+		}
+		if (owner != '' && !owner_alive && task_alive) {
+			fs.writefile(RUNTIME + '/cancel', 'orphaned task\n');
+			return status;
+		}
+	}
+	else if (status.state == 'upgrading' && process_is_upgrade_process(pid)) {
+		// The scheduler may exit after task.sh execs sysupgrade. Preserve the
+		// upgrading state while the task/sysupgrade process is still alive.
+		status.busy = true;
+		return status;
+	}
+	else if (pending_action == '' && (status.busy === true || index([ 'running', 'downloading', 'verifying', 'upgrading' ], status.state) >= 0)) {
+		// Preserve the last task stage when the task process ended without a final status.
+		fs.unlink(RUNTIME + '/progress.json');
+		status.state = 'error';
+		status.message = '任务进程已结束，但未收到完成状态；最后阶段：' + (status.message || '未知阶段');
+		status.busy = false;
+		return status;
+	}
+	let progress_raw = fs.readfile(RUNTIME + '/progress.json');
+	if (progress_raw != null && progress_raw != '') {
+		try {
+			let progress = json(progress_raw);
+			status.download_percent = progress.percent ?? 0;
+			status.downloaded_bytes = progress.downloaded_bytes ?? 0;
+			status.total_bytes = progress.total_bytes ?? 0;
+			status.download_phase = progress.phase ?? '';
+		} catch (e) {}
+	}
+	return status;
+}
+function get_config() {
+	let c = cursor(), out = {};
+	// rpcd may keep the ucode module alive across calls. Explicitly reload the
+	// committed UCI file so the LuCI page never renders a stale cached value.
+	if (c.load(CONFIG) !== true)
+		return { config_error: '无法重新加载 MyUpdate 配置：' + (uci.error() || '未知 UCI 错误') };
+	for (let key in [ 'repo_url', 'repo_owner', 'repo_name', 'repo_visibility', 'release_channel', 'upgrade_mode',
+		'check_interval', 'auto_upgrade_time', 'minisign_public_key', 'allow_downgrade', 'proxy_enabled', 'proxy_url' ])
+		out[key] = c.get(CONFIG, 'main', key) ?? '';
+	out.allow_downgrade = c.get(CONFIG, 'main', 'allow_downgrade') ?? '0';
+	out.proxy_enabled = c.get(CONFIG, 'main', 'proxy_enabled') ?? '0';
+	out.proxy_url = c.get(CONFIG, 'main', 'proxy_url') ?? '';
+
+	// Return UCI lists as an array for LuCI DynamicList. Convert the legacy
+	// newline-delimited scalar to the same shape so existing settings migrate
+	// naturally when the user next saves the form.
+	let keep_paths = c.get(CONFIG, 'main', 'custom_keep_paths');
+	out.custom_keep_paths = [];
+	if (type(keep_paths) == 'array')
+		out.custom_keep_paths = keep_paths;
+	else if (type(keep_paths) == 'string')
+		for (let path in split(keep_paths, '\n'))
+			if (path != '') out.custom_keep_paths[length(out.custom_keep_paths)] = path;
+
+	if (!out.repo_url && out.repo_owner && out.repo_name)
+		out.repo_url = 'https://github.com/' + out.repo_owner + '/' + out.repo_name;
+	out.token_configured = !!trim(fs.readfile(TOKEN) || '');
+	return out;
+}
+function valid_string(v, max) {
+	return type(v) == 'string' && length(v) <= max && index(v, '\n') < 0 && index(v, '\r') < 0;
+}
+function safe_missing_keep_path(path) {
+	let parts = split(path, '/'), current = '';
+	// Missing targets are harmless: the backup preparation script skips them.
+	// Still reject any existing symlink or non-directory parent component.
+	for (let i = 1; i < length(parts) - 1; i++) {
+		current += '/' + parts[i];
+		let parent = fs.lstat(current);
+		if (parent == null) return true;
+		if (parent.type != 'directory' || fs.realpath(current) != current) return false;
+	}
+	return true;
+}
+function current_keep_path_set(c) {
+	let raw = c.get(CONFIG, 'main', 'custom_keep_paths');
+	let paths = type(raw) == 'array' ? raw : (type(raw) == 'string' ? split(raw, '\n') : []);
+	let existing = {};
+	for (let path in paths)
+		if (path != '') existing[path] = true;
+	return existing;
+}
+function parse_keep_paths(value, existing) {
+	if (type(value) != 'string' || length(value) > 8192 || index(value, '\r') >= 0)
+		return null;
+	let paths = [], seen = {};
+	for (let path in split(value, '\n')) {
+		if (path == '') continue;
+		if (!match(path, /^\/[A-Za-z0-9._/@+-]+$/) || path == '/' ||
+		    match(path, /(^|\/)\.\.?($|\/)/))
+			return null;
+		for (let prefix in [ '/proc', '/sys', '/dev', '/tmp', '/rom', '/overlay' ])
+			if (path == prefix || substr(path, 0, length(prefix) + 1) == prefix + '/')
+				return null;
+		// Existing entries must remain removable even if the target has
+		// disappeared or changed type since it was first added. New entries
+		// still receive the full filesystem and symlink validation.
+		if (!(path in existing)) {
+			let info = fs.lstat(path);
+			if (info == null) {
+				if (!safe_missing_keep_path(path)) return null;
+			}
+			else {
+				let resolved = fs.realpath(path);
+				if ((info.type != 'file' && info.type != 'directory') || resolved != path) return null;
+			}
+		}
+		if (seen[path]) return null;
+		seen[path] = true;
+		paths[length(paths)] = path;
+	}
+	return paths;
+}
+function blocked_keep_path(path) {
+	for (let prefix in [ '/proc', '/sys', '/dev', '/tmp', '/rom', '/overlay' ])
+		if (path == prefix || substr(path, 0, length(prefix) + 1) == prefix + '/') return true;
+	return false;
+}
+function valid_browser_directory(path) {
+	if (type(path) != 'string' || length(path) > 512 || substr(path, 0, 1) != '/' ||
+	    index(path, '\n') >= 0 || index(path, '\r') >= 0 || index(path, '\\') >= 0 ||
+	    index(path, '\t') >= 0 || index(path, '\0') >= 0 || blocked_keep_path(path))
+		return false;
+	if (path != '/') {
+		if (substr(path, 1, 1) == '/' || substr(path, length(path) - 1, 1) == '/')
+			return false;
+		let first = true;
+		for (let part in split(path, '/')) {
+			if (first) { first = false; continue; }
+			if (part == '' || part == '.' || part == '..') return false;
+		}
+	}
+	let resolved = fs.realpath(path), info = fs.lstat(path);
+	return resolved == path && info != null && info.type == 'directory';
+}
+function list_keep_paths(path) {
+	if (!valid_browser_directory(path)) return { ok: false, error: '目录不存在、不可访问或包含不允许的路径组件' };
+	let names = fs.lsdir(path);
+	if (names == null) return { ok: false, error: '无法读取目录：' + (fs.error() || '权限不足或目录不可访问') };
+	let entries = [], truncated = length(names) > 300;
+	for (let name in names) {
+		if (length(entries) >= 300) break;
+		if (name == '.' || name == '..' || index(name, '/') >= 0 || index(name, '\n') >= 0 || index(name, '\r') >= 0)
+			continue;
+		let child = path == '/' ? '/' + name : path + '/' + name;
+		let info = fs.lstat(child);
+		if (info == null || (info.type != 'directory' && info.type != 'file' && info.type != 'symlink')) continue;
+		let canonical = fs.realpath(child) == child, blocked = blocked_keep_path(child);
+		entries[length(entries)] = {
+			name: name, path: child, type: info.type,
+			can_open: info.type == 'directory' && canonical && !blocked,
+			can_add: (info.type == 'directory' || info.type == 'file') && canonical && !blocked && match(child, /^\/[A-Za-z0-9._/@+-]+$/)
+		};
+	}
+	return { ok: true, path: path, entries: entries, truncated: truncated };
+}
+function save_config(args) {
+	let allowed = { repo_url: 200, repo_owner: 100, repo_name: 100, repo_visibility: 10, release_channel: 10,
+		upgrade_mode: 10, check_interval: 6, auto_upgrade_time: 5, minisign_public_key: 256, allow_downgrade: 1 };
+	let c = cursor();
+	for (let key, max in allowed) {
+		if (!(key in args)) continue;
+		let value = args[key];
+		if (!valid_string(value, max)) return { ok: false, error: '配置字段格式错误：' + key };
+		if (key == 'repo_url' && value == '') {
+			c.delete(CONFIG, 'main', key);
+			continue;
+		}
+		c.set(CONFIG, 'main', key, value);
+	}
+	if ('allow_downgrade' in args && args.allow_downgrade != '0' && args.allow_downgrade != '1')
+		return { ok: false, error: '允许降级设置无效，只能为 0 或 1' };
+	if ('custom_keep_paths' in args) {
+		let paths = parse_keep_paths(args.custom_keep_paths, current_keep_path_set(c));
+		if (paths == null)
+			return { ok: false, error: '自定义保留路径格式无效：请使用绝对路径，每行一条，不要填写根目录或虚拟文件系统路径' };
+		// An array value is serialized by UCI as repeated `list` entries.
+		// An empty string removes the option when the user clears the field.
+		c.set(CONFIG, 'main', 'custom_keep_paths', length(paths) ? paths : '');
+	}
+	let visibility = args.repo_visibility ?? c.get(CONFIG, 'main', 'repo_visibility');
+	let channel = args.release_channel ?? c.get(CONFIG, 'main', 'release_channel');
+	let mode = args.upgrade_mode ?? c.get(CONFIG, 'main', 'upgrade_mode');
+	let interval = int(args.check_interval ?? c.get(CONFIG, 'main', 'check_interval'));
+	let auto_time = args.auto_upgrade_time ?? c.get(CONFIG, 'main', 'auto_upgrade_time') ?? '03:30';
+	if (visibility != 'public' && visibility != 'private') return { ok: false, error: '仓库可见性无效' };
+	if (channel != 'stable') return { ok: false, error: '更新通道无效' };
+	if (!valid_string(auto_time, 5) || !match(auto_time, /^([01][0-9]|2[0-3]):[0-5][0-9]$/))
+		return { ok: false, error: '自动升级时间必须为 HH:MM（24 小时制）' };
+	c.set(CONFIG, 'main', 'auto_upgrade_time', auto_time);
+	if (mode != 'manual' && mode != 'notify' && mode != 'auto') return { ok: false, error: '检查模式无效' };
+	if (isNaN(interval) || interval < 900 || interval > 604800) return { ok: false, error: '检查间隔必须为 900 至 604800 秒' };
+	if (c.commit(CONFIG) !== true) {
+		let reason = uci.error() || '未知 UCI 错误';
+		return { ok: false, error: '保存配置失败：' + reason };
+	}
+	return { ok: true };
+}
+function set_token(args) {
+	let token = args.token;
+	if (!valid_string(token, 512) || token == '')
+		return { ok: false, error: 'Token 内容为空或包含不允许的换行字符' };
+	fs.mkdir('/etc/myupdate', 0o700);
+	if (fs.writefile(TOKEN, token + '\n') == null) return { ok: false, error: '无法写入 Token' };
+	fs.chmod(TOKEN, 0o600);
+	return { ok: true };
+}
+
+function valid_proxy_url(value) {
+	if (!valid_string(value, 512) ||
+	    !match(value, /^(http|socks5):\/\/[^:@\/\s]+:[^@\/\s]+@(\[[0-9A-Fa-f:]+\]|[A-Za-z0-9.-]+):[0-9]{1,5}$/))
+		return false;
+	let parts = split(value, ':');
+	let port = int(parts[length(parts) - 1]);
+	return port >= 1 && port <= 65535;
+}
+function save_proxy(args) {
+	let enabled = args.enabled, proxy = args.proxy_url;
+	if (enabled != '0' && enabled != '1')
+		return { ok: false, error: '使用代理开关值无效' };
+	if (enabled == '1' && !valid_proxy_url(proxy))
+		return { ok: false, error: '代理地址格式错误，请使用 socks5://user:pass@ip:port 或 http://user:pass@ip:port' };
+	let c = cursor();
+	if (c.load(CONFIG) !== true)
+		return { ok: false, error: '无法读取 MyUpdate 配置：' + (uci.error() || '未知 UCI 错误') };
+	c.set(CONFIG, 'main', 'proxy_enabled', enabled);
+	c.set(CONFIG, 'main', 'proxy_url', enabled == '1' ? proxy : '');
+	if (c.commit(CONFIG) !== true)
+		return { ok: false, error: '代理配置保存失败：' + (uci.error() || '未知 UCI 错误') };
+	return { ok: true };
+}
+function test_proxy(args) {
+	let proxy = args.proxy_url;
+	if (!valid_proxy_url(proxy))
+		return { ok: false, error: '代理地址格式错误，请使用 socks5://user:pass@ip:port 或 http://user:pass@ip:port' };
+	if (fs.access(RUNTIME) !== true && fs.mkdir(RUNTIME) !== true && fs.access(RUNTIME) !== true)
+		return { ok: false, error: '无法创建代理测试目录' };
+	fs.chmod(RUNTIME, 0o700);
+	let temp_dir = fs.mkdtemp(RUNTIME + '/proxy-test.XXXXXX');
+	if (temp_dir == null)
+		return { ok: false, error: '无法创建临时代理测试目录' };
+	let url_file = temp_dir + '/url';
+	if (fs.writefile(url_file, proxy + '\\n') == null || fs.chmod(url_file, 0o600) !== true) {
+		fs.unlink(url_file);
+		fs.rmdir(temp_dir);
+		return { ok: false, error: '无法安全保存临时代理测试配置' };
+	}
+	let proc = fs.popen([ '/usr/libexec/myupdate/test-proxy.sh', url_file ], 'r');
+	if (proc == null) {
+		fs.unlink(url_file);
+		fs.rmdir(temp_dir);
+		return { ok: false, error: '无法启动代理连通性测试程序' };
+	}
+	let output = trim(proc.read('all') || '');
+	let code = proc.close();
+	fs.unlink(url_file);
+	fs.rmdir(temp_dir);
+	if (code != 0)
+		return { ok: false, error: output || '代理连接失败，请检查地址、认证信息和代理服务状态' };
+	return { ok: true, message: '代理连接成功，GitHub API 可正常访问' };
+}
+
+function cleanup_task_request(temp_dir, action_file) {
+	try {
+		if (action_file != null) fs.unlink(action_file);
+		if (temp_dir != null) fs.rmdir(temp_dir);
+	}
+	catch (e) {}
+}
+function remove_queued_request() {
+	if (fs.access(REQUEST) === true) {
+		fs.unlink(REQUEST + '/action');
+		fs.rmdir(REQUEST);
+	}
+}
+function stop_task() {
+	let status = read_status();
+	let active_action = trim(fs.readfile(RUNTIME + '/task-action') ||
+		fs.readfile(RUNTIME + '/dispatch/action') ||
+		fs.readfile(REQUEST + '/action') || status.action || '');
+	if (status.state == 'upgrading')
+		return { ok: false, error: '升级任务已经进入 sysupgrade 阶段，不支持停止；请勿断电或重启设备' };
+
+	remove_queued_request();
+	if (fs.access(LOCK) !== true) {
+		fs.unlink(RUNTIME + '/dispatch/action');
+		fs.rmdir(RUNTIME + '/dispatch');
+		fs.unlink(RUNTIME + '/progress.json');
+		fs.writefile(STATUS, '{"state":"cancelled","action":"","message":"任务已停止；可以重新发起操作","busy":false}\n');
+		return { ok: true, stopped: true, message: '排队任务已取消，可以重新发起操作' };
+	}
+
+	// Serialize stop requests against the final sysupgrade commit point.
+	// If task.sh owns the gate, retry rather than racing the non-cancellable transition.
+	let gate = RUNTIME + '/upgrade-commit.lock';
+	if (fs.mkdir(gate, 0o700) !== true)
+		return { ok: false, error: '任务正在切换升级状态，请稍后重试停止操作' };
+	status = read_status();
+	if (status.state == 'upgrading') {
+		fs.rmdir(gate);
+		return { ok: false, error: '升级任务已经进入 sysupgrade 阶段，不支持停止；请勿断电或重启设备' };
+	}
+	if (fs.writefile(RUNTIME + '/cancel', 'user requested stop\n') == null) {
+		let reason = fs.error() || '未知文件系统错误';
+		fs.rmdir(gate);
+		return { ok: false, error: '无法发送停止请求：' + reason };
+	}
+	fs.chmod(RUNTIME + '/cancel', 0o600);
+	fs.rmdir(gate);
+	return { ok: true, stopping: true, message: '已发送停止请求，后台任务正在清理下载进程和临时文件；完成后即可重新操作' };
+}
+function start_task(action) {
+	if (action != 'check' && action != 'download' && action != 'upload' && action != 'upgrade')
+		return { ok: false, error: '操作无效' };
+
+	let temp_dir = null, action_file = null, error = null;
+	let stage = '检查运行目录';
+
+	try {
+		if (fs.access(RUNTIME) !== true &&
+		    fs.mkdir(RUNTIME) !== true &&
+		    fs.access(RUNTIME) !== true)
+			return { ok: false, error: '无法创建 MyUpdate 运行目录：' + (fs.error() || '未知文件系统错误') };
+		if (fs.chmod(RUNTIME, 0o700) !== true)
+			return { ok: false, error: '无法设置 MyUpdate 运行目录权限：' + (fs.error() || '未知文件系统错误') };
+
+		stage = '读取任务状态';
+		let status = read_status();
+		stage = '检查升级进程';
+		let current_pid = trim(fs.readfile(RUNTIME + '/task.pid') || '');
+		if (status.state == 'upgrading' && process_is_upgrade_process(current_pid))
+			return { ok: false, error: '升级任务仍在执行 sysupgrade，不能启动新的任务' };
+
+		stage = '检查任务锁';
+		let active = fs.access(LOCK) === true;
+		if (active) {
+			let active_action = trim(fs.readfile(RUNTIME + '/task-action') || status.action || '');
+			if (active_action == 'upgrade' || status.action == 'upgrade' || status.state == 'upgrading')
+				return { ok: false, error: '升级任务正在执行，不能中断或替换升级任务' };
+			return { ok: false, error: '已有任务正在执行（' + (active_action || '启动中') + '），请等待完成或使用“停止任务”后再操作' };
+		}
+
+		stage = '检查后台调度服务';
+		let scheduler_pid = trim(fs.readfile(RUNTIME + '/scheduler.pid') || '');
+		if (!process_alive(scheduler_pid))
+			return { ok: false, error: 'MyUpdate 后台服务未运行，请先执行 /etc/init.d/myupdate start' };
+
+		// Do not replace a request that has already been accepted into the queue.
+		stage = '检查任务队列';
+		let queued_action = trim(fs.readfile(REQUEST + '/action') || '');
+		if (queued_action != '')
+			return { ok: false, error: '已有任务（' + queued_action + '）正在排队，请等待后台服务接管或先停止任务' };
+
+
+		// mkdtemp() is provided by the target Ucode fs module. It creates a
+		// unique directory atomically; set its mode explicitly because mkdir()
+		// does not accept a mode argument in this API.
+		stage = '创建唯一任务请求目录';
+		temp_dir = fs.mkdtemp(RUNTIME + '/request.XXXXXX');
+		if (temp_dir == null)
+			return { ok: false, error: '无法创建任务请求目录：' + (fs.error() || '未知文件系统错误') };
+		if (fs.chmod(temp_dir, 0o700) !== true)
+			error = '无法设置任务请求目录权限：' + (fs.error() || '未知文件系统错误');
+
+		stage = '写入任务请求';
+		action_file = temp_dir + '/action';
+		if (error == null && fs.writefile(action_file, action + '\n') == null)
+			error = '无法写入任务请求：' + (fs.error() || '未知文件系统错误');
+		else if (error == null && fs.chmod(action_file, 0o600) !== true)
+			error = '无法设置任务请求权限：' + (fs.error() || '未知文件系统错误');
+		else if (error == null) {
+			stage = '原子发布任务请求';
+			if (fs.rename(temp_dir, REQUEST) !== true)
+				error = '任务队列已被占用或无法发布请求：' + (fs.error() || '未知文件系统错误');
+		}
+		if (error == null) {
+			temp_dir = null;
+			action_file = null;
+			return { ok: true, queued: true, message: '任务请求已排队，后台服务将在数秒内执行' };
+		}
+	}
+	catch (e) {
+		error = '提交任务请求时发生 Ucode 异常（阶段：' + stage + '）：' + e;
+	}
+
+	cleanup_task_request(temp_dir, action_file);
+	return { ok: false, error: error || '提交任务请求失败' };
+}
+return { myupdate: {
+	get_status: { call: function() { return read_status(); } },
+	get_config: { call: function() { return get_config(); } },
+	list_keep_paths: { args: { path: 'String' }, call: function(request) { return list_keep_paths(request.args.path); } },
+	save_config: { args: { repo_url: 'String', repo_owner: 'String', repo_name: 'String', repo_visibility: 'String', release_channel: 'String',
+		upgrade_mode: 'String', check_interval: 'String', auto_upgrade_time: 'String', minisign_public_key: 'String', allow_downgrade: 'String',
+		custom_keep_paths: 'String' },
+		call: function(request) { return save_config(request.args); } },
+	set_token: { args: { token: 'String' }, call: function(request) { return set_token(request.args); } },
+	save_proxy: { args: { enabled: 'String', proxy_url: 'String' }, call: function(request) { return save_proxy(request.args); } },
+	test_proxy: { args: { proxy_url: 'String' }, call: function(request) { return test_proxy(request.args); } },
+	start_check: { call: function() { return start_task('check'); } },
+	start_download: { call: function() { return start_task('download'); } },
+	start_upload: { call: function() { return start_task('upload'); } },
+	start_upgrade: { call: function() { return start_task('upgrade'); } },
+	stop_task: { call: function() { return stop_task(); } }
+} };

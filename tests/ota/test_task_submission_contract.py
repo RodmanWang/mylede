@@ -1,0 +1,101 @@
+from pathlib import Path
+import unittest
+
+ROOT = Path(__file__).resolve().parents[2]
+PLUGIN = ROOT / "luci-app-myupdate"
+RPC = (PLUGIN / "root/usr/share/rpcd/ucode/myupdate.uc").read_text()
+TASK = (PLUGIN / "root/usr/libexec/myupdate/task.sh").read_text()
+SCHEDULER = (PLUGIN / "root/usr/libexec/myupdate/scheduler.sh").read_text()
+VIEW = (PLUGIN / "htdocs/luci-static/resources/view/myupdate/index.js").read_text()
+
+
+class TaskSubmissionContractTests(unittest.TestCase):
+    def test_luci_actions_use_native_rpcd_ucode_methods(self):
+        for method in ("start_check", "start_download", "start_upload",
+                       "start_upgrade", "stop_task"):
+            self.assertIn("method: '%s'" % method, VIEW)
+            self.assertIn("%s: {" % method, RPC)
+
+    def test_task_submission_uses_documented_unique_temp_directory(self):
+        self.assertIn("fs.mkdtemp(RUNTIME + '/request.XXXXXX')", RPC)
+        self.assertIn("fs.chmod(RUNTIME, 0o700)", RPC)
+        self.assertIn("fs.chmod(temp_dir, 0o700)", RPC)
+        self.assertIn("fs.chmod(action_file, 0o600)", RPC)
+        self.assertIn("fs.rename(temp_dir, REQUEST)", RPC)
+        self.assertNotIn("fs.mkdir(candidate", RPC)
+        self.assertIn("request", SCHEDULER)
+        self.assertIn("mv", SCHEDULER)
+
+    def test_ucode_status_reader_uses_core_array_index_function(self):
+        self.assertIn("index([ 'running', 'downloading', 'verifying', 'upgrading' ], status.state)", RPC)
+        self.assertNotIn(".indexOf(", RPC)
+
+    def test_task_submission_reports_the_failing_stage(self):
+        self.assertIn("let stage = '检查运行目录'", RPC)
+        self.assertIn("stage = '创建唯一任务请求目录'", RPC)
+        self.assertIn("stage = '原子发布任务请求'", RPC)
+        self.assertIn("Ucode 异常（阶段：' + stage + '）", RPC)
+
+    def test_scheduler_serializes_tasks_with_a_lock(self):
+        self.assertIn('mkdir "$R/task.lock"', SCHEDULER)
+        self.assertIn("recover_stale_task()", SCHEDULER)
+        self.assertIn("task.pid", SCHEDULER)
+
+    def test_stop_is_cooperative_until_sysupgrade_commit(self):
+        stop = RPC[RPC.index("function stop_task()"):RPC.index("function start_task(")]
+        self.assertIn("status.state == 'upgrading'", stop)
+        self.assertNotIn("active_action == 'upgrade' ||", stop)
+        self.assertIn("RUNTIME + '/cancel'", stop)
+        self.assertIn("upgrade-commit.lock", stop)
+        self.assertIn("cancel_if_requested()", TASK)
+        self.assertIn("upgrade-commit.lock", TASK)
+
+    def test_upgrade_preflight_rechecks_cancellation_before_commit(self):
+        self.assertIn("cancel_if_requested", TASK)
+        self.assertIn("sysupgrade -T", TASK)
+        self.assertIn("check-partition-layout.sh", TASK)
+        self.assertLess(TASK.rindex("cancel_if_requested"),
+                        TASK.index("write_status upgrading"))
+
+    def test_public_repository_is_default_and_token_is_private_only(self):
+        self.assertIn("visibility.default = 'public'", VIEW)
+        self.assertIn("token.depends('repo_visibility', 'private')", VIEW)
+        self.assertIn("repo_visibility", RPC)
+        self.assertIn('VIS="$(CFG repo_visibility public)"', TASK)
+
+    def test_public_api_requests_do_not_attach_a_token(self):
+        api = (PLUGIN / "root/usr/libexec/myupdate/github-api.sh").read_text()
+        self.assertIn('if [ "$VISIBILITY" = private ]; then', api)
+        self.assertIn('Authorization: Bearer', api)
+
+    def test_cancelled_status_uses_real_newlines(self):
+        self.assertIn("任务已停止；可以重新发起操作", RPC)
+        self.assertNotIn("busy\\\\n", RPC)
+        self.assertNotIn("user requested stop\\\\n", RPC)
+
+    def test_orphaned_upgrade_process_blocks_new_tasks_and_preserves_upgrade_status(self):
+        self.assertIn("function process_is_upgrade_process(pid)", RPC)
+        self.assertIn("fs.readfile('/proc/' + pid + '/comm')", RPC)
+        self.assertIn("process_is_upgrade_process(pid)", RPC)
+        self.assertIn("match(cmdline, /sysupgrade/)", RPC)
+        self.assertIn("process_is_upgrade_process(current_pid)", RPC)
+        self.assertIn("升级任务仍在执行 sysupgrade", RPC)
+
+    def test_signal_after_stop_request_writes_cancelled_terminal_status(self):
+        self.assertIn("handle_signal()", TASK)
+        self.assertIn("trap 'handle_signal' HUP INT TERM", TASK)
+        self.assertIn("cancel_if_requested", TASK)
+        self.assertIn("write_status cancelled '任务已停止'", TASK)
+
+    def test_shell_backend_does_not_reference_removed_json_prefix(self):
+        self.assertFalse((PLUGIN / "root/usr/libexec/myupdate/control.sh").exists())
+        self.assertNotIn("JSON_PREFIX", RPC + TASK)
+
+    def test_original_luci_layout_remains_in_place(self):
+        for marker in ("myupdate-hero", "myupdate-status-panel",
+                       "myupdate-actions-primary", "myupdate-settings-heading"):
+            self.assertIn(marker, VIEW)
+
+
+if __name__ == "__main__":
+    unittest.main()
