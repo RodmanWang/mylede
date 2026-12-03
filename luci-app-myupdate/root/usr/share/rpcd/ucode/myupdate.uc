@@ -339,7 +339,7 @@ function test_proxy(args) {
 	if (temp_dir == null)
 		return { ok: false, error: '无法创建临时代理测试目录' };
 	let url_file = temp_dir + '/url';
-	if (fs.writefile(url_file, proxy + '\\n') == null || fs.chmod(url_file, 0o600) !== true) {
+	if (fs.writefile(url_file, proxy + '\n') == null || fs.chmod(url_file, 0o600) !== true) {
 		fs.unlink(url_file);
 		fs.rmdir(temp_dir);
 		return { ok: false, error: '无法安全保存临时代理测试配置' };
