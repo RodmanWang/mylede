@@ -1056,6 +1056,7 @@ return view.extend({
 							])
 						])
 					]);
+					return hero;
 				})(),
 				mapNode
 			]);
