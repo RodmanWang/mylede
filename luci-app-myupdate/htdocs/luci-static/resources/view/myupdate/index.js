@@ -1046,10 +1046,10 @@ return view.extend({
 						return E('a', { 'class': className, href: repoUrl.replace(/\/$/, ''), target: '_blank', rel: 'noopener noreferrer', title: _('打开配置的 GitHub 仓库') }, [ content ]);
 					};
 					var hero = E('div', { 'class': 'myupdate-hero' }, [
-						makeHeroLink(E('div', { 'class': 'myupdate-hero-mark', 'aria-hidden': 'true' }, 'OTA'), 'myupdate-hero-link myupdate-hero-logo-link'),
+						makeHeroLink(E('div', { 'class': 'myupdate-hero-mark', 'aria-hidden': 'true' }, [ 'OTA' ]), 'myupdate-hero-link myupdate-hero-logo-link'),
 						E('div', { 'class': 'myupdate-hero-copy' }, [
 							E('span', { 'class': 'myupdate-hero-eyebrow' }, _('SYSTEM MAINTENANCE')),
-							makeHeroLink(E('h2', {}, _('固件在线升级')), 'myupdate-hero-link myupdate-hero-title-link'),
+							makeHeroLink(E('h2', {}, [ _('固件在线升级') ]), 'myupdate-hero-link myupdate-hero-title-link'),
 							E('p', { 'class': 'myupdate-hero-attribution' }, [
 								E('span', { 'class': 'myupdate-hero-tagline' }, _('一个用于管理自定义固件升级的插件')),
 								E('span', { 'class': 'myupdate-hero-author' }, '—— RodmanWang')
