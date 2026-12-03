@@ -351,7 +351,9 @@ function test_proxy(args) {
 		fs.rmdir(temp_dir);
 		return { ok: false, error: '代理测试程序不可执行：' + reason + '（' + test_script + '）' };
 	}
-	let proc = fs.popen([ test_script, url_file ], 'r');
+	// ucode fs.popen() takes a command string, not an argv array.
+	// url_file is generated under the fixed runtime directory by mkdtemp().
+	let proc = fs.popen(test_script + " '" + url_file + "'", 'r');
 	if (proc == null) {
 		let reason = fs.error() || '未知系统错误';
 		fs.unlink(url_file);

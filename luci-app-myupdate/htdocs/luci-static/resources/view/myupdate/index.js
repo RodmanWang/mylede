@@ -76,6 +76,18 @@ return view.extend({
 		var cfg = data[0] || {}, status = data[1] || {};
 		var m = new form.Map('myupdate');
 		var s = m.section(form.NamedSection, 'main', 'myupdate');
+		var proxyEnabledStaged = cfg.proxy_enabled == '1';
+		var proxyUrlStaged = cfg.proxy_url || '';
+		var originalMapSave = m.save;
+		m.save = function() {
+			return Promise.resolve(originalMapSave.apply(this, arguments)).then(function() {
+				return callSaveProxy(proxyEnabledStaged ? '1' : '0', proxyEnabledStaged ? proxyUrlStaged : '');
+			}).then(function(result) {
+				if (!result || !result.ok)
+					throw new Error(result && result.error ? result.error : _('代理设置保存失败'));
+				return result;
+			});
+		};
 		s.addremove = false;
 
 		function addSettingsHeading(id, title, description) {
@@ -91,13 +103,13 @@ return view.extend({
 				var proxyPanel = null;
 				if (id == '_heading_verify') {
 					var proxyEnabled = E('input', { type: 'checkbox', 'aria-label': _('使用代理') });
-					proxyEnabled.checked = cfg.proxy_enabled == '1';
+					proxyEnabled.checked = proxyEnabledStaged;
 					var proxyInput = E('input', {
 						type: 'text', autocomplete: 'off', spellcheck: 'false',
 						'class': 'myupdate-proxy-input',
 						placeholder: 'socks5://user:pass@ip:port'
 					});
-					proxyInput.value = cfg.proxy_url || '';
+					proxyInput.value = proxyUrlStaged;
 					proxyInput.style.webkitTextSecurity = 'disc';
 					proxyInput.style.paddingRight = '42px';
 					var proxyInputShell = E('div', { 'class': 'myupdate-proxy-input-shell' }, [ proxyInput ]);
@@ -134,13 +146,14 @@ return view.extend({
 									callTestProxy(value).then(function(result) {
 										if (!result || !result.ok)
 											throw new Error(result && result.error ? result.error : _('代理连接测试失败'));
-										return callSaveProxy('1', value);
+										proxyUrlStaged = value;
+										return { ok: true };
 									}).then(function(saved) {
 										if (!saved || !saved.ok)
 											throw new Error(saved && saved.error ? saved.error : _('代理设置保存失败'));
 										proxyReadyNow = true;
 										syncProxyActionGate();
-										notify(_('代理连接成功，设置已保存；检查更新和下载验证将使用该代理。'), 'success');
+										notify(_('代理连接成功；请点击“保存并应用”保存设置。'), 'success');
 									}).catch(function(error) {
 										notify(error && error.message ? error.message : String(error), 'error');
 									}).then(function() { button.disabled = false; });
@@ -149,51 +162,22 @@ return view.extend({
 						])
 					]);
 					var proxyHint = E('p', { 'class': 'myupdate-proxy-hint', style: proxyEnabled.checked ? '' : 'display:none' }, _('如直连效果不佳，可设置代理服务器进行连接。代理地址格式：[socks5|http]://user:pass@ip:port'));
-					function persistProxySetting(enabled, value) {
-						return callSaveProxy(enabled ? '1' : '0', enabled ? value : '').then(function(result) {
-							if (!result || !result.ok)
-								throw new Error(result && result.error ? result.error : _('代理设置保存失败'));
-							return result;
-						});
-					}
 					proxyInput.addEventListener('input', function() {
+						proxyUrlStaged = (proxyInput.value || '').trim();
 						proxyReadyNow = false;
 						syncProxyActionGate();
 					});
 					proxyInput.addEventListener('change', function() {
-						if (!proxyEnabled.checked) return;
-						var value = (proxyInput.value || '').trim();
-						if (value && !/^(socks5|http):\/\/[^\s\/@:]+:[^\s\/@]+@(\[[0-9a-fA-F:]+\]|[A-Za-z0-9.-]+):[0-9]{1,5}$/.test(value)) {
-							notify(_('代理地址格式错误，请按提示填写。'), 'error');
-							return;
-						}
-						persistProxySetting(true, value).then(function() {
-							notify(_('代理设置已保存；请测试连接后使用。'), 'success');
-						}).catch(function(error) {
-							notify(error.message || String(error), 'error');
-						});
+						proxyUrlStaged = (proxyInput.value || '').trim();
 					});
 					proxyEnabled.addEventListener('change', function() {
-						var enabled = proxyEnabled.checked;
-						proxyEnabledNow = enabled;
-						proxyReadyNow = !enabled;
+						proxyEnabledStaged = proxyEnabled.checked;
+						proxyEnabledNow = proxyEnabledStaged;
+						proxyReadyNow = !proxyEnabledStaged;
 						syncProxyActionGate();
-						proxyFields.style.display = enabled ? '' : 'none';
-						proxyHint.style.display = enabled ? '' : 'none';
-						persistProxySetting(enabled, enabled ? (proxyInput.value || '').trim() : '').then(function() {
-							if (enabled)
-								notify(_('已保存代理开关；请填写地址并测试连接后使用。'), 'success');
-							else
-								notify(_('已关闭代理，后续联网操作将直连。'), 'success');
-						}).catch(function(error) {
-							proxyEnabled.checked = !enabled;
-							proxyEnabledNow = !enabled;
-							proxyReadyNow = !enabled;
-							proxyFields.style.display = proxyEnabled.checked ? '' : 'none';
-							proxyHint.style.display = proxyEnabled.checked ? '' : 'none';
-							syncProxyActionGate();
-							notify(error.message || String(error), 'error');
-						});
+						proxyFields.style.display = proxyEnabledStaged ? '' : 'none';
+						proxyHint.style.display = proxyEnabledStaged ? '' : 'none';
+						notify(_('代理设置尚未保存；请点击“保存并应用”生效。'), 'info');
 					});
 					proxyPanel = E('div', { 'class': 'myupdate-proxy-panel' }, [
 						E('label', { 'class': 'myupdate-proxy-toggle' }, [ proxyEnabled, E('span', {}, _('使用代理')) ]),
