@@ -83,7 +83,11 @@ return view.extend({
 			heading.cfgvalue = function() { return ''; };
 			heading.renderWidget = function() {
 				var titleNode = E('h3', {}, title);
-				var topChildren = [ titleNode ];
+				var headingCopy = E('div', { 'class': 'myupdate-heading-copy' }, [
+					titleNode,
+					E('p', {}, description)
+				]);
+				var topChildren = [ headingCopy ];
 				var proxyPanel = null;
 				if (id == '_heading_verify') {
 					var proxyEnabled = E('input', { type: 'checkbox', 'aria-label': _('使用代理') });
@@ -108,7 +112,8 @@ return view.extend({
 										notify(_('代理地址格式错误，请按提示填写。'), 'error');
 										return;
 									}
-									this.disabled = true;
+									var button = this;
+									button.disabled = true;
 									callTestProxy(value).then(function(result) {
 										if (!result || !result.ok)
 											throw new Error(result && result.error ? result.error : _('代理连接测试失败'));
@@ -117,43 +122,71 @@ return view.extend({
 										if (!saved || !saved.ok)
 											throw new Error(saved && saved.error ? saved.error : _('代理设置保存失败'));
 										proxyReadyNow = true;
-						syncProxyActionGate();
-						notify(_('代理连接成功，设置已保存；检查更新和下载验证将使用该代理。'), 'success');
+										syncProxyActionGate();
+										notify(_('代理连接成功，设置已保存；检查更新和下载验证将使用该代理。'), 'success');
 									}).catch(function(error) {
 										notify(error && error.message ? error.message : String(error), 'error');
-									}).then(function() { this.disabled = false; }.bind(this));
+									}).then(function() { button.disabled = false; });
 								}
 							}, _('测试连接'))
-						]),
-						E('p', { 'class': 'myupdate-proxy-hint' }, _('如直连效果不佳，可设置代理服务器进行连接。代理地址格式：[socks5|http]://user:pass@ip:port'))
+						])
 					]);
+					var proxyHint = E('p', { 'class': 'myupdate-proxy-hint' }, _('如直连效果不佳，可设置代理服务器进行连接。代理地址格式：[socks5|http]://user:pass@ip:port'));
+					function persistProxySetting(enabled, value) {
+						return callSaveProxy(enabled ? '1' : '0', enabled ? value : '').then(function(result) {
+							if (!result || !result.ok)
+								throw new Error(result && result.error ? result.error : _('代理设置保存失败'));
+							return result;
+						});
+					}
 					proxyInput.addEventListener('input', function() {
 						proxyReadyNow = false;
 						syncProxyActionGate();
 					});
-					proxyEnabled.addEventListener('change', function() {
-						proxyEnabledNow = proxyEnabled.checked;
-						proxyReadyNow = !proxyEnabled.checked;
-						syncProxyActionGate();
-						proxyFields.style.display = proxyEnabled.checked ? '' : 'none';
-						if (!proxyEnabled.checked) {
-							callSaveProxy('0', '').then(function(result) {
-								if (!result || !result.ok)
-									notify(result && result.error ? result.error : _('关闭代理失败'), 'error');
-								else
-									notify(_('已关闭代理，后续联网操作将直连。'), 'info');
-							}).catch(function(error) { notify(error.message || String(error), 'error'); });
+					proxyInput.addEventListener('change', function() {
+						if (!proxyEnabled.checked) return;
+						var value = (proxyInput.value || '').trim();
+						if (value && !/^(socks5|http):\/\/[^\s\/@:]+:[^\s\/@]+@(\[[0-9a-fA-F:]+\]|[A-Za-z0-9.-]+):[0-9]{1,5}$/.test(value)) {
+							notify(_('代理地址格式错误，请按提示填写。'), 'error');
+							return;
 						}
+						persistProxySetting(true, value).then(function() {
+							notify(_('代理设置已保存；请测试连接后使用。'), 'success');
+						}).catch(function(error) {
+							notify(error.message || String(error), 'error');
+						});
+					});
+					proxyEnabled.addEventListener('change', function() {
+						var enabled = proxyEnabled.checked;
+						proxyEnabledNow = enabled;
+						proxyReadyNow = !enabled;
+						syncProxyActionGate();
+						proxyFields.style.display = enabled ? '' : 'none';
+						proxyHint.style.display = enabled ? '' : 'none';
+						persistProxySetting(enabled, enabled ? (proxyInput.value || '').trim() : '').then(function() {
+							if (enabled)
+								notify(_('已保存代理开关；请填写地址并测试连接后使用。'), 'success');
+							else
+								notify(_('已关闭代理，后续联网操作将直连。'), 'success');
+						}).catch(function(error) {
+							proxyEnabled.checked = !enabled;
+							proxyEnabledNow = !enabled;
+							proxyReadyNow = !enabled;
+							proxyFields.style.display = proxyEnabled.checked ? '' : 'none';
+							proxyHint.style.display = proxyEnabled.checked ? '' : 'none';
+							syncProxyActionGate();
+							notify(error.message || String(error), 'error');
+						});
 					});
 					proxyPanel = E('div', { 'class': 'myupdate-proxy-panel' }, [
 						E('label', { 'class': 'myupdate-proxy-toggle' }, [ proxyEnabled, E('span', {}, _('使用代理')) ]),
-						proxyFields
+						proxyFields,
+						proxyHint
 					]);
 					topChildren.push(proxyPanel);
 				}
 				return E('div', { 'class': 'myupdate-settings-heading' }, [
-					E('div', { 'class': 'myupdate-heading-top' }, topChildren),
-					E('p', {}, description)
+					E('div', { 'class': 'myupdate-heading-top' }, topChildren)
 				]);
 			};
 		}
@@ -914,17 +947,19 @@ return view.extend({
 				.myupdate-page .cbi-section{background:var(--background-color-high,#fff);border-color:var(--border-color-medium,#d8e0e9);border-radius:10px}
 				.myupdate-settings-heading{position:relative;padding:1px 0 8px 10px;border-bottom-color:var(--border-color-low,#e7ebf0)}
 				.myupdate-settings-heading:before{position:absolute;top:2px;bottom:10px;left:0;width:3px;border-radius:3px;background:var(--primary-color,#2563eb);content:""}
-				.myupdate-settings-heading h3{font-size:1rem;font-weight:750;letter-spacing:-.015em}
-				.myupdate-heading-top{display:flex;align-items:center;justify-content:flex-start;gap:18px;min-width:0;min-height:32px}
-				.myupdate-heading-top>h3{flex:0 0 auto;margin:0;line-height:32px}
-				.myupdate-proxy-panel{display:flex;flex:1 1 auto;align-items:center;gap:12px;min-width:0;margin:0;padding:0;border:0;border-radius:0;background:transparent}
-				.myupdate-proxy-toggle{display:inline-flex;flex:0 0 auto;align-items:center;gap:7px;margin:0;font-weight:600;color:var(--text-color-high,#344054);cursor:pointer;white-space:nowrap}
+				.myupdate-settings-heading h3{margin:0 0 5px;font-size:1rem;font-weight:750;letter-spacing:-.015em}
+				.myupdate-heading-top{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.08fr);align-items:start;gap:18px;min-width:0}
+				.myupdate-heading-copy{min-width:0}
+				.myupdate-heading-copy p{max-width:76ch;margin:0;color:var(--gray-color-medium,#748094);font-size:.88em;line-height:1.45}
+				.myupdate-proxy-panel{display:grid;grid-template-columns:auto minmax(0,1fr);grid-template-rows:32px auto;align-items:center;column-gap:12px;row-gap:5px;min-width:0;margin:0;padding:0;border:0;border-radius:0;background:transparent}
+				.myupdate-proxy-toggle{grid-column:1;grid-row:1;display:inline-flex;align-items:center;gap:7px;margin:0;font-weight:600;color:var(--text-color-high,#344054);cursor:pointer;white-space:nowrap}
 				.myupdate-proxy-toggle input{margin:0}
-				.myupdate-proxy-fields{display:flex;flex:1 1 auto;align-items:center;gap:10px;min-width:0;margin:0}
-				.myupdate-proxy-entry{display:flex;flex:1 1 420px;align-items:center;gap:8px;min-width:260px}
+				.myupdate-proxy-fields{grid-column:2;grid-row:1;min-width:0;margin:0}
+				.myupdate-proxy-entry{display:flex;align-items:center;gap:8px;min-width:0}
 				.myupdate-proxy-input{flex:1 1 auto;min-width:0;width:100%;height:30px}
 				.myupdate-proxy-test{flex:0 0 auto;white-space:nowrap}
-				.myupdate-proxy-hint{flex:0 1 auto;min-width:0;margin:0;color:var(--gray-color-medium,#748094);font-size:.82em;white-space:nowrap}
+				.myupdate-proxy-hint{grid-column:2;grid-row:2;min-width:0;margin:0;color:var(--gray-color-medium,#748094);font-size:.82em;line-height:1.45}
+				.myupdate-proxy-hint[style*="display: none"]{display:none!important}
 
 				.myupdate-settings-heading p{max-width:76ch}
 				.myupdate-page .cbi-value-title{font-weight:650}
@@ -956,12 +991,13 @@ return view.extend({
 				.myupdate-page button:focus-visible,.myupdate-page input:focus-visible,.myupdate-page select:focus-visible,.myupdate-page textarea:focus-visible{outline:2px solid var(--primary-color,#2563eb);outline-offset:2px}
 				@media(max-width:767px){
 					.myupdate-settings-heading{padding-left:9px}
-					.myupdate-heading-top{display:flex;align-items:center;gap:12px;min-height:32px}
-					.myupdate-heading-top>h3{line-height:32px}
-					.myupdate-proxy-panel{flex:1 1 auto;min-width:0;margin:0}
-					.myupdate-proxy-fields{flex-wrap:wrap}
-					.myupdate-proxy-entry{flex:1 1 100%;min-width:0}
-					.myupdate-proxy-hint{display:none}
+					.myupdate-heading-top{display:block}
+					.myupdate-heading-copy{margin-bottom:8px}
+					.myupdate-proxy-panel{grid-template-columns:auto minmax(0,1fr);grid-template-rows:auto auto;column-gap:10px;row-gap:6px}
+					.myupdate-proxy-fields{grid-column:2;grid-row:1}
+					.myupdate-proxy-entry{min-width:0}
+					.myupdate-proxy-hint{grid-column:2;grid-row:2;white-space:normal}
+					.myupdate-proxy-test{min-height:34px}
 					.myupdate-proxy-test{min-height:34px}
 					.myupdate-status-note{align-items:flex-start}
 				}
