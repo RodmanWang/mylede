@@ -141,10 +141,10 @@ jobs:
           import sys
           tags_path, releases_path = sys.argv[1:]
           with open(releases_path, encoding="utf-8") as f:
-              release_tags = {line.rstrip("\\n") for line in f if line.rstrip("\\n")}
+              release_tags = {line.rstrip("\n") for line in f if line.rstrip("\n")}
           with open(tags_path, encoding="utf-8") as f:
               for line in f:
-                  tag = line.rstrip("\\n")
+                  tag = line.rstrip("\n")
                   if tag.startswith("mylede-v") and tag not in release_tags:
                       print(tag)
           PY
