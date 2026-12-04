@@ -217,10 +217,12 @@ jobs:
             echo "- 保留天数：$KEEP_DAYS 天"
             echo "- 最少保留数量：$KEEP_COUNT 条"
             echo "- 删除正式版本发布：$RELEASE_DELETED 个"
-            echo "- 优先清理无对应 Release 的孤立固件标签：$ORPHAN_TAG_DELETED 个"\n            echo "- 删除过期 Release 对应 Git 标签：$TAG_DELETED 个"
+            echo "- 优先清理无对应 Release 的孤立固件标签：$ORPHAN_TAG_DELETED 个"
+            echo "- 删除过期 Release 对应 Git 标签：$TAG_DELETED 个"
             echo "- 删除全部工作流的已完成运行记录：$RUN_DELETED 条"
             echo '- 保留工具链缓存版本、预发布版本、当前清理任务及尚未完成的工作流运行记录。'
-            echo '- 清理顺序：先删除已无对应 Release 的 mylede-v* 孤立标签，再按保留策略删除过期 Release 及其标签。'\n            echo '- toolchain-cache 等非固件标签不会被孤立标签清理步骤处理。'
+            echo '- 清理顺序：先删除已无对应 Release 的 mylede-v* 孤立标签，再按保留策略删除过期 Release 及其标签。'
+            echo '- toolchain-cache 等非固件标签不会被孤立标签清理步骤处理。'
           } >> "$GITHUB_STEP_SUMMARY"
 
   archive-closed-prs:
