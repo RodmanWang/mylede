@@ -95,6 +95,7 @@ return view.extend({
 		};
 		s.addremove = false;
 
+		var proxyPanelForLayout = null;
 		function addSettingsHeading(id, title, description) {
 			var heading = s.option(form.DummyValue, id, title);
 			heading.cfgvalue = function() { return ''; };
@@ -188,7 +189,7 @@ return view.extend({
 						proxyFields,
 						proxyHint
 					]);
-					topChildren.push(proxyPanel);
+					proxyPanelForLayout = proxyPanel;
 				}
 				return E('div', { 'class': 'myupdate-settings-heading' }, [
 					E('div', { 'class': 'myupdate-heading-top' }, topChildren)
@@ -308,7 +309,7 @@ return view.extend({
 		var originalAutoTimeRender = autoTime.renderWidget;
 		autoTime.renderWidget = function() { return E('div', { 'class': 'myupdate-field-time' }, [ originalAutoTimeRender.apply(this, arguments) ]); };
 
-		addSettingsHeading('_heading_verify', _('签名验证'), _('配置项目对应的 Minisign 公钥；只有签名、设备兼容性和 SHA256 校验通过才允许升级。'));
+		addSettingsHeading('_heading_verify', _('签名验证'), _('配置项目对应的 Minisign 公钥'));
 		var pubkey = s.option(form.TextValue, 'minisign_public_key', _('Minisign 公钥'));
 		pubkey.rows = 2;
 		pubkey.monospace = true;
@@ -791,6 +792,25 @@ return view.extend({
 				visibilityRow.style.gridRow = '1';
 				tokenRow.style.gridColumn = '3';
 				tokenRow.style.gridRow = '1';
+
+				// Place verification heading and proxy controls in the second row of
+				// the repository grid: verification on the left, proxy under Token.
+				var verifyHeadingRow = Array.prototype.find.call(mapNode.querySelectorAll('.cbi-value'), function(row) {
+					var heading = row.querySelector('.myupdate-settings-heading h3');
+					return heading && heading.textContent.trim() == _('签名验证');
+				});
+				if (verifyHeadingRow) {
+					verifyHeadingRow.classList.add('myupdate-verify-grid-cell');
+					verifyHeadingRow.style.gridColumn = '1';
+					verifyHeadingRow.style.gridRow = '2';
+					repoGrid.appendChild(verifyHeadingRow);
+				}
+				if (proxyPanelForLayout) {
+					proxyPanelForLayout.classList.add('myupdate-proxy-grid-cell');
+					proxyPanelForLayout.style.gridColumn = '2 / 4';
+					proxyPanelForLayout.style.gridRow = '2';
+					repoGrid.appendChild(proxyPanelForLayout);
+				}
 			}
 
 			var visibilitySelect = mapNode.querySelector('.myupdate-field-visibility select');
@@ -1017,6 +1037,13 @@ return view.extend({
 				.myupdate-heading-copy{min-width:0}
 				.myupdate-heading-copy p{max-width:76ch;margin:0;color:var(--gray-color-medium,#748094);font-size:.88em;line-height:1.45}
 				.myupdate-proxy-panel{display:grid;grid-template-columns:auto minmax(0,1fr);grid-template-rows:32px auto;align-items:center;column-gap:12px;row-gap:5px;min-width:0;margin:0;padding:0;border:0;border-radius:0;background:transparent}
+				.myupdate-proxy-grid-cell{grid-column:2/4;grid-row:2;align-self:start;min-width:0;margin:0!important;padding:0 0 6px!important;border-bottom:1px solid var(--border-color-low,#edf0f4)}
+				.myupdate-proxy-grid-cell .myupdate-proxy-panel{width:100%;grid-template-columns:auto minmax(0,1fr);column-gap:12px}
+				.myupdate-verify-grid-cell{grid-column:1;grid-row:2;align-self:start;min-width:0;margin:0!important;padding:0 0 6px!important;border-bottom:1px solid var(--border-color-low,#edf0f4)}
+				.myupdate-verify-grid-cell .myupdate-heading-top{display:block!important}
+				.myupdate-verify-grid-cell .myupdate-settings-heading{border:0!important}
+				.myupdate-proxy-grid-cell .myupdate-proxy-input-shell{flex:1 1 260px;max-width:340px}
+				.myupdate-proxy-grid-cell .myupdate-proxy-test{flex:0 0 auto;padding-left:10px;padding-right:10px}
 				.myupdate-proxy-toggle{grid-column:1;grid-row:1;display:inline-flex;align-items:center;gap:7px;margin:0;font-weight:600;color:var(--text-color-high,#344054);cursor:pointer;white-space:nowrap}
 				.myupdate-proxy-toggle input{margin:0}
 				.myupdate-proxy-fields{grid-column:2;grid-row:1;min-width:0;margin:0}
@@ -1076,6 +1103,9 @@ return view.extend({
 				.myupdate-page button:focus-visible,.myupdate-page input:focus-visible,.myupdate-page select:focus-visible,.myupdate-page textarea:focus-visible{outline:2px solid var(--primary-color,#2563eb);outline-offset:2px}
 				@media(max-width:767px){
 					.myupdate-settings-heading{padding-left:9px}
+					.myupdate-verify-grid-cell{grid-column:1/-1!important;grid-row:auto!important}
+					.myupdate-proxy-grid-cell{grid-column:1/-1!important;grid-row:auto!important}
+					.myupdate-proxy-grid-cell .myupdate-proxy-panel{grid-template-columns:auto minmax(0,1fr);column-gap:10px}
 					.myupdate-heading-top{display:block}
 					.myupdate-heading-copy{margin-bottom:8px}
 					.myupdate-proxy-panel{grid-template-columns:auto minmax(0,1fr);grid-template-rows:auto auto;column-gap:10px;row-gap:6px}
