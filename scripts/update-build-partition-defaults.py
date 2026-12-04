@@ -115,10 +115,10 @@ def main() -> None:
     ]
     field_updates.append((
         re.compile(
-            r"(^      lan_ip:\\n"
-            r"        description: )[^\\n]*"
-            r"(\\n        type: string\\n"
-            r"        required: false\\n"
+            r"(^      lan_ip:\n"
+            r"        description: )[^\n]*"
+            r"(\n        type: string\n"
+            r"        required: false\n"
             r"        default: ')[^']+(')",
             re.MULTILINE,
         ),
