@@ -2,7 +2,7 @@ name: 清理仓库历史与记录
 
 on:
   schedule:
-    - cron: "0 5 * * *"
+    - cron: "15 21 * * *"
       timezone: "Asia/Shanghai"
 
   workflow_dispatch:
