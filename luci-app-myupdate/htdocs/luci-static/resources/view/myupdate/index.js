@@ -992,6 +992,12 @@ return view.extend({
 				.myupdate-settings-heading p{max-width:76ch}
 				.myupdate-page .cbi-value-title{font-weight:650}
 				.myupdate-page .cbi-value-description{line-height:1.45}
+				/* Keep all explanatory/helper copy visually subordinate to field labels. */
+				.myupdate-page .cbi-value-description,
+				.myupdate-page .myupdate-settings-heading p,
+				.myupdate-page .myupdate-heading-copy p,
+				.myupdate-page .myupdate-proxy-hint,
+				.myupdate-page .myupdate-path-hint{font-size:calc(1em - .5px)}
 				.myupdate-page input:not([type=checkbox]),.myupdate-page select,.myupdate-page textarea{border-radius:7px;box-shadow:0 1px 2px rgba(15,23,42,.035)}
 				.myupdate-page input::placeholder,.myupdate-page textarea::placeholder{color:var(--gray-color-medium,#8993a3);opacity:.85}
 				.myupdate-page input:disabled,.myupdate-page select:disabled,.myupdate-page textarea:disabled{background:var(--background-color,#f3f5f8);opacity:.72;cursor:not-allowed}
