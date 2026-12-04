@@ -11,7 +11,6 @@ WORKFLOW = ROOT / ".github/workflows/manual-history-reset.yml"
 class HistoryResetReleaseTagTests(unittest.TestCase):
     def test_orphan_firmware_tags_are_removed_before_release_retention(self):
         source = WORKFLOW.read_text(encoding="utf-8")
-        release_inventory = 'gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq \'[]?.tag_name\''
         tag_inventory = 'gh api --paginate "repos/$GITHUB_REPOSITORY/git/matching-refs/tags"'
         orphan_match = 'if tag.startswith("mylede-v") and tag not in release_tags:'
         orphan_delete = 'done < "$RUNNER_TEMP/orphan-release-tags.txt"'
