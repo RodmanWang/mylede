@@ -316,7 +316,7 @@ return view.extend({
 		var originalAutoTimeRender = autoTime.renderWidget;
 		autoTime.renderWidget = function() { return E('div', { 'class': 'myupdate-field-time' }, [ originalAutoTimeRender.apply(this, arguments) ]); };
 
-		addSettingsHeading('_heading_verify', _('签名验证'), _('配置项目对应的 Minisign 公钥'));
+		addSettingsHeading('_heading_verify', _('签名验证'), _('升级前验证 Minisign 签名、设备兼容性和 SHA256；全部通过后才允许升级。'));
 		var pubkey = s.option(form.TextValue, 'minisign_public_key', _('Minisign 公钥'));
 		pubkey.rows = 2;
 		pubkey.monospace = true;
@@ -1361,6 +1361,48 @@ return view.extend({
 					.myupdate-repo-grid>.myupdate-proxy-grid-cell,.myupdate-repo-grid>.myupdate-verify-grid-cell{grid-column:1/-1!important;grid-row:auto!important}
 					.myupdate-proxy-panel{grid-template-columns:max-content minmax(0,1fr)!important;grid-template-rows:auto auto!important}
 					.myupdate-proxy-input-shell{min-width:0!important}
+					.myupdate-proxy-hint{white-space:normal!important}
+				}
+
+
+				/* Final prompt typography: one shared size for every helper copy.
+				 * Keep the update-status banner and its note intentionally unchanged. */
+				.myupdate-page .cbi-value-description,
+				.myupdate-page .myupdate-settings-heading p,
+				.myupdate-page .myupdate-heading-copy p,
+				.myupdate-page .myupdate-proxy-hint,
+				.myupdate-page .myupdate-path-hint,
+				.myupdate-page .myupdate-hero p {
+					font-family:inherit!important;
+					font-size:.82em!important;
+					font-weight:400!important;
+					line-height:1.45!important;
+				}
+				/* Center the proxy label against the address input and test button. */
+				.myupdate-proxy-panel{grid-template-rows:30px auto!important;align-items:center!important}
+				.myupdate-proxy-toggle{
+					display:inline-flex!important;
+					align-items:center!important;
+					align-self:center!important;
+					min-height:30px!important;
+					margin:0!important;
+					line-height:1.45!important;
+				}
+				.myupdate-proxy-toggle input{align-self:center!important;margin:0 6px 0 0!important}
+				/* Keep both descriptions on one baseline without wrapping the proxy hint. */
+				.myupdate-verify-grid-cell .myupdate-settings-heading p{
+					margin:0!important;
+					line-height:1.45!important;
+					white-space:nowrap!important;
+				}
+				.myupdate-proxy-hint{
+					margin:0!important;
+					padding:0!important;
+					line-height:1.45!important;
+					white-space:nowrap!important;
+				}
+				@media(max-width:767px){
+					.myupdate-verify-grid-cell .myupdate-settings-heading p,
 					.myupdate-proxy-hint{white-space:normal!important}
 				}
 
