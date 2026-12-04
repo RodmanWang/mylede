@@ -33,6 +33,25 @@ def main() -> None:
     if layout.get("uses_boot_part") is not True:
         raise SystemExit("Manifest does not declare x86 boot-part; refusing to update defaults")
 
+    lan = manifest.get("lan_address") or {}
+    lan_ip = lan.get("address")
+    upstream_lan_ip = lan.get("upstream_default")
+    try:
+        import ipaddress
+        parsed_lan = ipaddress.IPv4Address(lan_ip)
+        parsed_upstream = ipaddress.IPv4Address(upstream_lan_ip)
+    except (ipaddress.AddressValueError, TypeError) as exc:
+        raise SystemExit(f"Manifest LAN address is invalid: {exc}") from exc
+    private = tuple(ipaddress.ip_network(item) for item in (
+        "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"
+    ))
+    if not any(parsed_lan in network for network in private):
+        raise SystemExit("Manifest LAN address is not RFC1918 private IPv4")
+    if not any(parsed_upstream in network for network in private):
+        raise SystemExit("Manifest upstream LAN default is not RFC1918 private IPv4")
+    if parsed_lan.packed[-1] in (0, 255):
+        raise SystemExit("Manifest LAN address cannot use .0 or .255 host address")
+
     state = {
         "schema_version": 1,
         "kernel_partsize_mib": fields["kernel_partsize_mib"],
@@ -47,6 +66,18 @@ def main() -> None:
     }
     state_path.write_text(
         json.dumps(state, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
+    lan_state_path = state_path.with_name("last-successful-lan-address.json")
+    lan_state = {
+        "schema_version": 1,
+        "lan_ip": str(parsed_lan),
+        "upstream_default": str(parsed_upstream),
+        "manifest_tag": manifest.get("tag"),
+        "manifest_version": manifest.get("version"),
+        "manifest_schema_version": manifest.get("schema_version"),
+    }
+    lan_state_path.write_text(
+        json.dumps(lan_state, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
     )
 
     workflow = workflow_path.read_text(encoding="utf-8")
@@ -82,6 +113,22 @@ def main() -> None:
             ),
         ),
     ]
+    field_updates.append((
+        re.compile(
+            r"(^      lan_ip:\\n"
+            r"        description: )[^\\n]*"
+            r"(\\n        type: string\\n"
+            r"        required: false\\n"
+            r"        default: ')[^']+(')",
+            re.MULTILINE,
+        ),
+        (
+            "自定义 LAN 地址（仅 RFC1918 私有 IPv4 有效；上游源码默认为 "
+            + str(parsed_upstream)
+            + "；上次成功 Manifest 记录）",
+            str(parsed_lan),
+        ),
+    ))
     for pattern, (description, default_value) in field_updates:
         def replace_field(match: re.Match[str]) -> str:
             return (
