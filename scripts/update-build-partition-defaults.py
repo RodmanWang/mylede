@@ -120,22 +120,24 @@ def main() -> None:
             ),
         ),
     ]
-    field_updates.append((
-        re.compile(
-            r"(^      lan_ip:\n"
-            r"        description: )[^\n]*"
-            r"(\n        type: string\n"
-            r"        required: false\n"
-            r"        default: ')[^']+(')",
-            re.MULTILINE,
-        ),
-        (
-            "自定义 LAN 地址（仅 RFC1918 私有 IPv4 有效；上游源码默认为 "
-            + str(parsed_upstream)
-            + "；上次成功 Manifest 记录）",
-            str(parsed_lan),
-        ),
-    ))
+    lan_field_pattern = re.compile(
+        r"(^      lan_ip:\n"
+        r"        description: )[^\n]*"
+        r"(\n        type: string\n"
+        r"        required: false\n"
+        r"        default: ')[^']+(')",
+        re.MULTILINE,
+    )
+    if lan_field_pattern.search(workflow):
+        field_updates.append((
+            lan_field_pattern,
+            (
+                "自定义 LAN 地址（仅 RFC1918 私有 IPv4 有效；上游源码默认为 "
+                + str(parsed_upstream)
+                + "；上次成功 Manifest 记录）",
+                str(parsed_lan),
+            ),
+        ))
     for pattern, (description, default_value) in field_updates:
         def replace_field(match: re.Match[str]) -> str:
             return (
