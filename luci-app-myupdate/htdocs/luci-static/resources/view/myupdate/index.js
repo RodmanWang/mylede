@@ -902,6 +902,9 @@ return view.extend({
 				.myupdate-page .cbi-value:has(.myupdate-settings-heading) .cbi-value-field{margin:0!important;padding:0!important}
 				.myupdate-settings-heading{margin:0!important;padding:0 0 3px!important;min-height:0!important}
 				.myupdate-settings-heading .myupdate-heading-top{gap:10px!important}
+				/* Align the proxy helper baseline with the verification description. */
+				.myupdate-proxy-panel{grid-template-rows:30px auto!important;row-gap:0!important}
+				.myupdate-proxy-hint{margin-top:-7px!important}
 				.myupdate-page .cbi-value:has(.myupdate-key-input-row){display:block;width:100%;margin:0!important;padding:2px 0 4px!important;min-height:0!important}
 				.myupdate-page .cbi-value:has(.myupdate-key-input-row) .cbi-value-title{display:block;float:none;width:auto;padding:0 0 5px;text-align:left}
 				.myupdate-page .cbi-value:has(.myupdate-key-input-row) .cbi-value-field{display:block;width:100%;margin:0;padding:0}
