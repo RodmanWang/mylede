@@ -125,7 +125,7 @@ return view.extend({
 							var visible = proxyInput.dataset.proxyVisible == '1';
 							proxyInput.dataset.proxyVisible = visible ? '0' : '1';
 							proxyInput.type = visible ? 'password' : 'text';
-							proxyReveal.textContent = visible ? '✱' : '◉';
+							proxyReveal.textContent = '✱';
 							proxyReveal.title = visible ? _('显示代理地址') : _('隐藏代理地址');
 							proxyReveal.setAttribute('aria-label', proxyReveal.title);
 							proxyInput.focus();
@@ -274,7 +274,7 @@ return view.extend({
 						var visible = tokenInput.dataset.tokenVisible == '1';
 						tokenInput.dataset.tokenVisible = visible ? '0' : '1';
 						tokenInput.type = visible ? 'password' : 'text';
-						tokenReveal.textContent = visible ? '✱' : '◉';
+						tokenReveal.textContent = '✱';
 						tokenReveal.title = visible ? _('显示 GitHub Token') : _('隐藏 GitHub Token');
 						tokenReveal.setAttribute('aria-label', tokenReveal.title);
 						tokenInput.setAttribute('aria-label', visible ? _('GitHub Token（已隐藏）') : _('GitHub Token（已显示）'));
@@ -711,7 +711,7 @@ return view.extend({
 							var visible = keyInput.dataset.pubkeyVisible == '1';
 							keyInput.dataset.pubkeyVisible = visible ? '0' : '1';
 							keyInput.style.webkitTextSecurity = visible ? 'disc' : 'none';
-							reveal.textContent = visible ? '●' : '◉';
+							reveal.textContent = '✱';
 							reveal.title = visible ? _('显示公钥') : _('隐藏公钥');
 							reveal.setAttribute('aria-label', reveal.title);
 							keyInput.setAttribute('aria-label', visible ? _('Minisign 公钥（已隐藏）') : _('Minisign 公钥（已显示）'));
@@ -1184,6 +1184,106 @@ return view.extend({
 					.myupdate-proxy-hint{grid-column:1/-1!important;grid-row:2!important;white-space:normal!important}
 				}
 				
+
+				/* Final layout correction: restore breathing room beside the LuCI blue heading rail. */
+				.myupdate-settings-heading{
+					box-sizing:border-box!important;
+					padding-left:14px!important;
+				}
+				.myupdate-settings-heading:before{left:0!important}
+				.myupdate-verify-grid-cell .myupdate-settings-heading{
+					padding-left:14px!important;
+				}
+				/* Remove the legacy fixed 471px Token sizing; let the grid allocate real width. */
+				.myupdate-repo-grid{
+					grid-template-columns:minmax(0,1fr) 110px minmax(320px,1fr)!important;
+					width:100%!important;min-width:0!important;max-width:100%!important;
+					box-sizing:border-box!important;
+				}
+				.myupdate-repo-grid>.cbi-value:has(.myupdate-field-token){
+					grid-column:3!important;grid-row:1!important;
+					width:100%!important;min-width:0!important;max-width:none!important;
+					flex:initial!important;box-sizing:border-box!important;
+				}
+				.myupdate-repo-grid>.cbi-value:has(.myupdate-field-token) .cbi-value-field,
+				.myupdate-repo-grid>.cbi-value:has(.myupdate-field-token) .myupdate-field-token,
+				.myupdate-repo-grid>.cbi-value:has(.myupdate-field-token) .myupdate-token-input-shell,
+				.myupdate-repo-grid>.cbi-value:has(.myupdate-field-token) .myupdate-field-token input{
+					width:100%!important;min-width:0!important;max-width:100%!important;
+					box-sizing:border-box!important;
+				}
+				.myupdate-token-input-shell{position:relative!important;width:100%!important;min-width:0!important}
+				.myupdate-token-input-shell .myupdate-pubkey-reveal{
+					position:absolute!important;top:50%!important;right:7px!important;
+					transform:translateY(-50%)!important;
+				}
+				.myupdate-token-input-shell>button:not(.myupdate-pubkey-reveal){display:none!important}
+				/* Keep the proxy label, full-width address field and test button on one line. */
+				.myupdate-repo-grid>.myupdate-proxy-grid-cell{
+					grid-column:2/4!important;grid-row:2!important;
+					align-self:start!important;min-width:0!important;
+					padding-left:0!important;
+				}
+				.myupdate-repo-grid>.myupdate-verify-grid-cell{
+					grid-column:1!important;grid-row:2!important;min-width:0!important;
+				}
+				.myupdate-proxy-panel{
+					display:grid!important;
+					grid-template-columns:max-content minmax(0,1fr)!important;
+					grid-template-rows:30px auto!important;
+					align-items:center!important;
+					column-gap:12px!important;row-gap:0!important;
+					width:100%!important;min-width:0!important;
+				}
+				.myupdate-proxy-toggle{
+					grid-column:1!important;grid-row:1!important;
+					display:inline-flex!important;align-items:center!important;
+					align-self:center!important;white-space:nowrap!important;
+				}
+				.myupdate-proxy-fields{
+					grid-column:2!important;grid-row:1!important;
+					width:100%!important;min-width:0!important;
+				}
+				.myupdate-proxy-entry{
+					display:flex!important;align-items:center!important;
+					gap:9px!important;width:100%!important;min-width:0!important;
+				}
+				.myupdate-proxy-input-shell{
+					position:relative!important;flex:1 1 0!important;
+					width:auto!important;max-width:none!important;min-width:220px!important;
+				}
+				.myupdate-proxy-input{
+					width:100%!important;min-width:0!important;box-sizing:border-box!important;
+					padding-right:42px!important;
+				}
+				.myupdate-proxy-test{flex:0 0 auto!important;white-space:nowrap!important}
+				.myupdate-proxy-hint{
+					grid-column:1/-1!important;grid-row:2!important;
+					margin:0!important;padding:0!important;
+					line-height:1.45!important;white-space:nowrap!important;
+				}
+				/* One identical star control for Minisign, Token and proxy; only field masking differs. */
+				.myupdate-pubkey-reveal,.myupdate-proxy-reveal{
+					width:27px!important;height:27px!important;
+					font-family:inherit!important;font-size:14px!important;
+					line-height:1!important;text-align:center!important;
+				}
+				@media(max-width:1000px){
+					.myupdate-repo-grid{grid-template-columns:minmax(0,1fr) 110px!important}
+					.myupdate-repo-grid>.cbi-value:has(.myupdate-field-token){
+						grid-column:1/-1!important;grid-row:auto!important;
+						width:100%!important;min-width:0!important;
+					}
+					.myupdate-repo-grid>.myupdate-proxy-grid-cell{grid-column:1/-1!important;grid-row:auto!important}
+				}
+				@media(max-width:767px){
+					.myupdate-repo-grid{grid-template-columns:minmax(0,1fr)!important}
+					.myupdate-repo-grid>.myupdate-proxy-grid-cell,
+					.myupdate-repo-grid>.myupdate-verify-grid-cell{grid-column:1/-1!important;grid-row:auto!important}
+					.myupdate-proxy-panel{grid-template-columns:max-content minmax(0,1fr)!important;grid-template-rows:auto auto!important}
+					.myupdate-proxy-input-shell{flex:1 1 0!important;min-width:0!important}
+					.myupdate-proxy-hint{white-space:normal!important}
+				}
 
 			`);
 
