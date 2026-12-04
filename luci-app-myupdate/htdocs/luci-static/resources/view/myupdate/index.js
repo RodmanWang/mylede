@@ -1046,7 +1046,7 @@ return view.extend({
 				.myupdate-page .myupdate-path-hint,
 				.myupdate-page .myupdate-hero p{
 					font-family:inherit!important;
-					font-size:calc(1rem - .5px)!important;
+					font-size:.82em!important;
 					font-weight:400!important;
 				}
 				.myupdate-page input:not([type=checkbox]),.myupdate-page select,.myupdate-page textarea{border-radius:7px;box-shadow:0 1px 2px rgba(15,23,42,.035)}
