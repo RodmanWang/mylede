@@ -33,9 +33,16 @@ def main() -> None:
     if layout.get("uses_boot_part") is not True:
         raise SystemExit("Manifest does not declare x86 boot-part; refusing to update defaults")
 
-    lan = manifest.get("lan_address") or {}
-    lan_ip = lan.get("address")
-    upstream_lan_ip = lan.get("upstream_default")
+    lan = manifest.get("lan_address")
+    if lan is None:
+        # Keep previously published schema-v2 manifests usable. New builds
+        # always include lan_address from the pinned upstream source.
+        lan_ip = upstream_lan_ip = "192.168.1.1"
+    elif isinstance(lan, dict):
+        lan_ip = lan.get("address")
+        upstream_lan_ip = lan.get("upstream_default")
+    else:
+        raise SystemExit("Manifest LAN address metadata is malformed")
     try:
         import ipaddress
         parsed_lan = ipaddress.IPv4Address(lan_ip)
