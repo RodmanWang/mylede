@@ -261,6 +261,13 @@ return view.extend({
 			var inputWidget = originalTokenRender.apply(this, arguments);
 			var tokenInput = inputWidget.tagName == 'INPUT' ? inputWidget :
 				(inputWidget.querySelector ? inputWidget.querySelector('input') : null);
+			// Keep exactly one reveal control: remove any button supplied by a
+			// LuCI/theme password widget before adding our unified star button.
+			if (inputWidget.querySelectorAll) {
+				var existingRevealButtons = inputWidget.querySelectorAll('button');
+				for (var i = existingRevealButtons.length - 1; i >= 0; i--)
+					existingRevealButtons[i].remove();
+			}
 			var tokenShell = E('div', { 'class': 'myupdate-token-input-shell' }, [ inputWidget ]);
 			if (tokenInput) {
 				tokenInput.style.paddingRight = '42px';
@@ -1282,6 +1289,78 @@ return view.extend({
 					.myupdate-repo-grid>.myupdate-verify-grid-cell{grid-column:1/-1!important;grid-row:auto!important}
 					.myupdate-proxy-panel{grid-template-columns:max-content minmax(0,1fr)!important;grid-template-rows:auto auto!important}
 					.myupdate-proxy-input-shell{flex:1 1 0!important;min-width:0!important}
+					.myupdate-proxy-hint{white-space:normal!important}
+				}
+
+				/* Preserve the original full-width Token column; only proxy controls flex. */
+				.myupdate-repo-grid{
+					grid-template-columns:515px 110px 471px!important;
+					width:1124px!important;min-width:1124px!important;max-width:none!important;
+					justify-content:start!important;box-sizing:border-box!important;
+				}
+				.myupdate-repo-grid>.cbi-value:has(.myupdate-field-token){
+					grid-column:3!important;grid-row:1!important;
+					width:471px!important;min-width:471px!important;max-width:471px!important;
+				}
+				.myupdate-repo-grid>.cbi-value:has(.myupdate-field-token) .cbi-value-field,
+				.myupdate-repo-grid>.cbi-value:has(.myupdate-field-token) .myupdate-field-token,
+				.myupdate-repo-grid>.cbi-value:has(.myupdate-field-token) .myupdate-token-input-shell,
+				.myupdate-repo-grid>.cbi-value:has(.myupdate-field-token) .myupdate-field-token input{
+					width:471px!important;min-width:471px!important;max-width:471px!important;
+					box-sizing:border-box!important;
+				}
+				.myupdate-token-input-shell{position:relative!important;display:block!important;width:471px!important;min-width:471px!important;max-width:471px!important}
+				.myupdate-token-input-shell input{width:471px!important;min-width:471px!important;max-width:471px!important;box-sizing:border-box!important;padding-right:42px!important}
+				.myupdate-token-input-shell>button{display:none!important}
+				.myupdate-token-input-shell>.myupdate-pubkey-reveal{display:inline-flex!important;position:absolute!important;top:50%!important;right:7px!important;transform:translateY(-50%)!important}
+				/* The proxy hint has no separator line; match the verification title/description rhythm. */
+				.myupdate-repo-grid>.myupdate-proxy-grid-cell{
+					border:0!important;box-shadow:none!important;
+					padding:0!important;margin:0!important;
+				}
+				.myupdate-repo-grid>.myupdate-verify-grid-cell{
+					border:0!important;box-shadow:none!important;
+					padding:0!important;margin:0!important;
+				}
+				.myupdate-proxy-panel{
+					display:grid!important;
+					grid-template-columns:max-content minmax(0,1fr)!important;
+					grid-template-rows:auto auto!important;
+					align-items:start!important;align-content:start!important;
+					column-gap:12px!important;row-gap:0!important;
+					width:100%!important;min-width:0!important;
+				}
+				.myupdate-proxy-toggle{
+					grid-column:1!important;grid-row:1!important;
+					align-self:start!important;margin:0!important;
+					min-height:1.2em!important;line-height:1.2!important;
+				}
+				.myupdate-proxy-fields{grid-column:2!important;grid-row:1!important;min-width:0!important;width:100%!important}
+				.myupdate-proxy-entry{display:flex!important;align-items:center!important;gap:9px!important;width:100%!important;min-width:0!important}
+				.myupdate-proxy-input-shell{position:relative!important;flex:1 1 0!important;width:auto!important;max-width:none!important;min-width:220px!important}
+				.myupdate-proxy-test{flex:0 0 auto!important;white-space:nowrap!important}
+				.myupdate-proxy-hint{
+					grid-column:1/-1!important;grid-row:2!important;
+					margin:5px 0 0!important;padding:0!important;
+					line-height:1.45!important;white-space:nowrap!important;
+				}
+				.myupdate-verify-grid-cell .myupdate-settings-heading{padding-top:0!important}
+				.myupdate-verify-grid-cell .myupdate-settings-heading h3{margin:0 0 5px!important;line-height:1.2!important}
+				.myupdate-verify-grid-cell .myupdate-settings-heading p{margin:0!important;line-height:1.45!important}
+				@media(max-width:1000px){
+					.myupdate-repo-grid{grid-template-columns:minmax(0,1fr) 110px!important;width:100%!important;min-width:0!important;max-width:100%!important}
+					.myupdate-repo-grid>.cbi-value:has(.myupdate-field-token){grid-column:1/-1!important;grid-row:auto!important;width:100%!important;min-width:0!important;max-width:100%!important}
+					.myupdate-repo-grid>.cbi-value:has(.myupdate-field-token) .cbi-value-field,
+					.myupdate-repo-grid>.cbi-value:has(.myupdate-field-token) .myupdate-field-token,
+					.myupdate-repo-grid>.cbi-value:has(.myupdate-field-token) .myupdate-token-input-shell,
+					.myupdate-repo-grid>.cbi-value:has(.myupdate-field-token) .myupdate-field-token input{width:100%!important;min-width:0!important;max-width:100%!important}
+					.myupdate-token-input-shell,.myupdate-token-input-shell input{width:100%!important;min-width:0!important;max-width:100%!important}
+				}
+				@media(max-width:767px){
+					.myupdate-repo-grid{grid-template-columns:minmax(0,1fr)!important}
+					.myupdate-repo-grid>.myupdate-proxy-grid-cell,.myupdate-repo-grid>.myupdate-verify-grid-cell{grid-column:1/-1!important;grid-row:auto!important}
+					.myupdate-proxy-panel{grid-template-columns:max-content minmax(0,1fr)!important;grid-template-rows:auto auto!important}
+					.myupdate-proxy-input-shell{min-width:0!important}
 					.myupdate-proxy-hint{white-space:normal!important}
 				}
 
