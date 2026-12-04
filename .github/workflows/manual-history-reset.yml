@@ -132,6 +132,36 @@ jobs:
           [[ "$KEEP_DAYS" =~ ^[1-9][0-9]*$ ]] || { echo '::error::保留天数必须是正整数。'; exit 1; }
           [[ "$KEEP_COUNT" =~ ^[1-9][0-9]*$ ]] || { echo '::error::保留数量必须是正整数。'; exit 1; }
           CUTOFF="$(date -u -d "$KEEP_DAYS days ago" +%s)"
+
+          # First reconcile firmware version tags with the current GitHub Releases.
+          # If a Release was manually deleted, remove its now-orphaned mylede-v* tag.
+          # Other repository tags (for example toolchain-cache) are intentionally untouched.
+          gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name' \
+            | sort -u > "$RUNNER_TEMP/existing-release-tags.txt"
+          gh api --paginate "repos/$GITHUB_REPOSITORY/git/matching-refs/tags" --jq '.[].ref | sub("^refs/tags/"; "")' \
+            | sort -u > "$RUNNER_TEMP/all-tag-names.txt"
+
+          python3 - "$RUNNER_TEMP/all-tag-names.txt" "$RUNNER_TEMP/existing-release-tags.txt" <<'PY' > "$RUNNER_TEMP/orphan-release-tags.txt"
+          import sys
+          tags_path, releases_path = sys.argv[1:]
+          with open(releases_path, encoding="utf-8") as f:
+              release_tags = {line.rstrip("\n") for line in f if line.rstrip("\n")}
+          with open(tags_path, encoding="utf-8") as f:
+              for line in f:
+                  tag = line.rstrip("\n")
+                  if tag.startswith("mylede-v") and tag not in release_tags:
+                      print(tag)
+          PY
+
+          ORPHAN_TAG_DELETED=0
+          while IFS= read -r tag; do
+            [[ -n "$tag" ]] || continue
+            encoded_ref="$(python3 -c 'import sys, urllib.parse; print(urllib.parse.quote("tags/" + sys.argv[1], safe=""))' "$tag")"
+            gh api --method DELETE "repos/$GITHUB_REPOSITORY/git/refs/$encoded_ref"
+            ORPHAN_TAG_DELETED=$((ORPHAN_TAG_DELETED + 1))
+            echo "已删除没有对应 GitHub Release 的孤立固件 tag：$tag"
+          done < "$RUNNER_TEMP/orphan-release-tags.txt"
+
           gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | [.tag_name, (.published_at // ""), (.prerelease | tostring)] | @tsv' > "$RUNNER_TEMP/all-releases.tsv"
           python3 - "$RUNNER_TEMP/all-releases.tsv" "$CUTOFF" "$KEEP_COUNT" <<'PY' > "$RUNNER_TEMP/old-release-tags.txt"
           import datetime, sys
