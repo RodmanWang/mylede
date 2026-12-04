@@ -52,7 +52,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
-      contents: read
+      contents: write
       actions: read
     outputs:
       lede_commit: ${{ steps.detect.outputs.lede_commit }}
@@ -71,7 +71,7 @@ jobs:
         uses: actions/checkout@v7
         with:
           fetch-depth: 0
-          persist-credentials: false
+          persist-credentials: true
 
       - name: 读取上次成功发布 Manifest 的分区默认值
         id: last_partition_defaults
@@ -406,6 +406,53 @@ jobs:
           echo "lede_ref=$LEDE_REF" >> "$GITHUB_OUTPUT"
 
           echo "fingerprint=$FINGERPRINT" >> "$GITHUB_OUTPUT"
+
+      - name: 立即保存本次手动 LAN 地址为下次默认值
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+        env:
+          LAN_IP: ${{ steps.detect.outputs.lan_ip }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          python3 - "$LAN_IP" .github/workflows/build.yml <<'PY'
+          import re, sys
+          from pathlib import Path
+
+          address, workflow_path = sys.argv[1], Path(sys.argv[2])
+          workflow = workflow_path.read_text(encoding="utf-8")
+          pattern = re.compile(
+              r"(^      lan_ip:\\n"
+              r"        description: )[^\\n]*"
+              r"(\\n        type: string\\n"
+              r"        required: false\\n"
+              r"        default: ')[^']+(')",
+              re.MULTILINE,
+          )
+          description = (
+              "自定义 LAN 地址（仅 RFC1918 私有 IPv4 有效；"
+              "上游源码默认值见本次 Actions 预检日志；手动输入后立即保存为下次默认值）"
+          )
+          updated, count = pattern.subn(
+              lambda m: m.group(1) + description + m.group(2) + address + m.group(3),
+              workflow,
+              count=1,
+          )
+          if count != 1:
+              raise SystemExit("无法唯一更新 workflow_dispatch 的 LAN 地址默认值")
+          workflow_path.write_text(updated, encoding="utf-8")
+          PY
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add .github/workflows/build.yml
+          if ! git diff --cached --quiet; then
+            git commit -m "ci(build): remember manually selected LAN address"
+            git fetch origin main
+            git rebase origin/main
+            git push origin HEAD:main
+            echo "已立即保存 LAN 地址 $LAN_IP，作为下次手动运行的默认值。"
+          else
+            echo "LAN 地址 $LAN_IP 已是当前默认值，无需更新。"
+          fi
 
       - name: 打包不可变源码锁定清单和 minisign 源码归档
         env:
@@ -1861,6 +1908,8 @@ jobs:
           git add build-config/last-successful-lan-address.json
           if ! git diff --cached --quiet; then
             git commit -m "ci(build): remember last successful firmware partition layout"
+            git fetch origin main
+            git rebase origin/main
             git push origin "HEAD:${GITHUB_REF}"
           else
             echo "本次分区值与持久化默认值相同，无需提交更新。"
