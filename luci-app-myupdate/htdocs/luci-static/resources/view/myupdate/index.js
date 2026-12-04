@@ -124,12 +124,12 @@ return view.extend({
 							var visible = proxyInput.dataset.proxyVisible == '1';
 							proxyInput.dataset.proxyVisible = visible ? '0' : '1';
 							proxyInput.type = visible ? 'password' : 'text';
-							proxyReveal.textContent = visible ? '●' : '◉';
+							proxyReveal.textContent = visible ? '✱' : '◉';
 							proxyReveal.title = visible ? _('显示代理地址') : _('隐藏代理地址');
 							proxyReveal.setAttribute('aria-label', proxyReveal.title);
 							proxyInput.focus();
 						}
-					}, '●');
+					}, '✱');
 					proxyInputShell.appendChild(proxyReveal);
 					var proxyFields = E('div', { 'class': 'myupdate-proxy-fields', style: proxyEnabled.checked ? '' : 'display:none' }, [
 						E('div', { 'class': 'myupdate-proxy-entry' }, [
@@ -256,7 +256,34 @@ return view.extend({
 		token.description = _('私有仓库需填写 Token，建议仅授予该 Token 对目标仓库的只读权限。');
 		token.cfgvalue = function() { return ''; };
 		var originalTokenRender = token.renderWidget;
-		token.renderWidget = function() { return E('div', { 'class': 'myupdate-field-token' }, [ originalTokenRender.apply(this, arguments) ]); };
+		token.renderWidget = function() {
+			var inputWidget = originalTokenRender.apply(this, arguments);
+			var tokenInput = inputWidget.tagName == 'INPUT' ? inputWidget :
+				(inputWidget.querySelector ? inputWidget.querySelector('input') : null);
+			var tokenShell = E('div', { 'class': 'myupdate-token-input-shell' }, [ inputWidget ]);
+			if (tokenInput) {
+				tokenInput.style.paddingRight = '42px';
+				tokenInput.setAttribute('aria-label', _('GitHub Token（已隐藏）'));
+				var tokenReveal = E('button', {
+					type: 'button',
+					'class': 'myupdate-pubkey-reveal',
+					title: _('显示 GitHub Token'),
+					'aria-label': _('显示 GitHub Token'),
+					click: function() {
+						var visible = tokenInput.dataset.tokenVisible == '1';
+						tokenInput.dataset.tokenVisible = visible ? '0' : '1';
+						tokenInput.type = visible ? 'password' : 'text';
+						tokenReveal.textContent = visible ? '✱' : '◉';
+						tokenReveal.title = visible ? _('显示 GitHub Token') : _('隐藏 GitHub Token');
+						tokenReveal.setAttribute('aria-label', tokenReveal.title);
+						tokenInput.setAttribute('aria-label', visible ? _('GitHub Token（已隐藏）') : _('GitHub Token（已显示）'));
+						tokenInput.focus();
+					}
+				}, '✱');
+				tokenShell.appendChild(tokenReveal);
+			}
+			return E('div', { 'class': 'myupdate-field-token' }, [ tokenShell ]);
+		};
 		token.write = function(section_id, value) {
 			if (!value) return Promise.resolve();
 			return callToken(value).then(function(result) {
@@ -862,11 +889,20 @@ return view.extend({
 				.myupdate-key-input-row{display:flex;align-items:center;gap:10px;width:min(100%,620px);max-width:680px}
 				.myupdate-key-input{flex:0 1 560px;max-width:560px;min-width:0}
 				.myupdate-key-input-shell{position:relative;width:100%;max-width:560px}
+				.myupdate-token-input-shell{position:relative;display:block;width:100%;min-width:0}
+				.myupdate-token-input-shell input{box-sizing:border-box;width:100%;padding-right:42px!important}
+				.myupdate-token-input-shell .myupdate-pubkey-reveal{top:50%;right:7px;transform:translateY(-50%)}
 				.myupdate-key-input-shell textarea{box-sizing:border-box;width:100%;min-height:3.6em!important;height:3.6em!important;max-width:560px;padding-right:42px!important;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-all;resize:vertical}
 				.myupdate-pubkey-reveal{position:absolute;top:7px;right:7px;z-index:2;display:inline-flex;align-items:center;justify-content:center;width:27px;height:27px;padding:0;border:1px solid var(--border-color-medium,#d8e0e9);border-radius:6px;background:var(--background-color-high,#fff);color:var(--text-color-medium,#64748b);font-size:14px;line-height:1;cursor:pointer}
 				.myupdate-pubkey-reveal:hover{color:var(--primary-color,#2563eb);border-color:var(--primary-color,#2563eb)}
 				.myupdate-key-convert{display:flex;align-items:center;align-self:center;flex:0 0 auto}
-				.myupdate-page .cbi-value:has(.myupdate-key-input-row){display:block;width:100%;padding-top:4px}
+
+				/* Keep the verification heading tight to the public-key field; no empty spacer row. */
+				.myupdate-page .cbi-value:has(.myupdate-settings-heading){margin:0!important;padding:2px 0 3px!important;min-height:0!important}
+				.myupdate-page .cbi-value:has(.myupdate-settings-heading) .cbi-value-field{margin:0!important;padding:0!important}
+				.myupdate-settings-heading{margin:0!important;padding:0 0 3px!important;min-height:0!important}
+				.myupdate-settings-heading .myupdate-heading-top{gap:10px!important}
+				.myupdate-page .cbi-value:has(.myupdate-key-input-row){display:block;width:100%;margin:0!important;padding:2px 0 4px!important;min-height:0!important}
 				.myupdate-page .cbi-value:has(.myupdate-key-input-row) .cbi-value-title{display:block;float:none;width:auto;padding:0 0 5px;text-align:left}
 				.myupdate-page .cbi-value:has(.myupdate-key-input-row) .cbi-value-field{display:block;width:100%;margin:0;padding:0}
 				.myupdate-repo-input{display:block;width:100%;max-width:none}
@@ -998,6 +1034,18 @@ return view.extend({
 				.myupdate-page .myupdate-heading-copy p,
 				.myupdate-page .myupdate-proxy-hint,
 				.myupdate-page .myupdate-path-hint{font-size:calc(1em - .5px)}
+				/* All helper/prompt copy uses one typeface and one fixed size.
+				 * The status banner and its explanatory note are intentionally excluded. */
+				.myupdate-page .cbi-value-description,
+				.myupdate-page .myupdate-settings-heading p,
+				.myupdate-page .myupdate-heading-copy p,
+				.myupdate-page .myupdate-proxy-hint,
+				.myupdate-page .myupdate-path-hint,
+				.myupdate-page .myupdate-hero p{
+					font-family:inherit!important;
+					font-size:calc(1rem - .5px)!important;
+					font-weight:400!important;
+				}
 				.myupdate-page input:not([type=checkbox]),.myupdate-page select,.myupdate-page textarea{border-radius:7px;box-shadow:0 1px 2px rgba(15,23,42,.035)}
 				.myupdate-page input::placeholder,.myupdate-page textarea::placeholder{color:var(--gray-color-medium,#8993a3);opacity:.85}
 				.myupdate-page input:disabled,.myupdate-page select:disabled,.myupdate-page textarea:disabled{background:var(--background-color,#f3f5f8);opacity:.72;cursor:not-allowed}
