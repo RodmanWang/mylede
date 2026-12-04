@@ -95,6 +95,7 @@ return view.extend({
 		};
 		s.addremove = false;
 
+		var proxyPanelForLayout = null;
 		function addSettingsHeading(id, title, description) {
 			var heading = s.option(form.DummyValue, id, title);
 			heading.cfgvalue = function() { return ''; };
@@ -124,12 +125,12 @@ return view.extend({
 							var visible = proxyInput.dataset.proxyVisible == '1';
 							proxyInput.dataset.proxyVisible = visible ? '0' : '1';
 							proxyInput.type = visible ? 'password' : 'text';
-							proxyReveal.textContent = visible ? '●' : '◉';
+							proxyReveal.textContent = visible ? '✱' : '◉';
 							proxyReveal.title = visible ? _('显示代理地址') : _('隐藏代理地址');
 							proxyReveal.setAttribute('aria-label', proxyReveal.title);
 							proxyInput.focus();
 						}
-					}, '●');
+					}, '✱');
 					proxyInputShell.appendChild(proxyReveal);
 					var proxyFields = E('div', { 'class': 'myupdate-proxy-fields', style: proxyEnabled.checked ? '' : 'display:none' }, [
 						E('div', { 'class': 'myupdate-proxy-entry' }, [
@@ -188,7 +189,7 @@ return view.extend({
 						proxyFields,
 						proxyHint
 					]);
-					topChildren.push(proxyPanel);
+					proxyPanelForLayout = proxyPanel;
 				}
 				return E('div', { 'class': 'myupdate-settings-heading' }, [
 					E('div', { 'class': 'myupdate-heading-top' }, topChildren)
@@ -256,7 +257,34 @@ return view.extend({
 		token.description = _('私有仓库需填写 Token，建议仅授予该 Token 对目标仓库的只读权限。');
 		token.cfgvalue = function() { return ''; };
 		var originalTokenRender = token.renderWidget;
-		token.renderWidget = function() { return E('div', { 'class': 'myupdate-field-token' }, [ originalTokenRender.apply(this, arguments) ]); };
+		token.renderWidget = function() {
+			var inputWidget = originalTokenRender.apply(this, arguments);
+			var tokenInput = inputWidget.tagName == 'INPUT' ? inputWidget :
+				(inputWidget.querySelector ? inputWidget.querySelector('input') : null);
+			var tokenShell = E('div', { 'class': 'myupdate-token-input-shell' }, [ inputWidget ]);
+			if (tokenInput) {
+				tokenInput.style.paddingRight = '42px';
+				tokenInput.setAttribute('aria-label', _('GitHub Token（已隐藏）'));
+				var tokenReveal = E('button', {
+					type: 'button',
+					'class': 'myupdate-pubkey-reveal',
+					title: _('显示 GitHub Token'),
+					'aria-label': _('显示 GitHub Token'),
+					click: function() {
+						var visible = tokenInput.dataset.tokenVisible == '1';
+						tokenInput.dataset.tokenVisible = visible ? '0' : '1';
+						tokenInput.type = visible ? 'password' : 'text';
+						tokenReveal.textContent = visible ? '✱' : '◉';
+						tokenReveal.title = visible ? _('显示 GitHub Token') : _('隐藏 GitHub Token');
+						tokenReveal.setAttribute('aria-label', tokenReveal.title);
+						tokenInput.setAttribute('aria-label', visible ? _('GitHub Token（已隐藏）') : _('GitHub Token（已显示）'));
+						tokenInput.focus();
+					}
+				}, '✱');
+				tokenShell.appendChild(tokenReveal);
+			}
+			return E('div', { 'class': 'myupdate-field-token' }, [ tokenShell ]);
+		};
 		token.write = function(section_id, value) {
 			if (!value) return Promise.resolve();
 			return callToken(value).then(function(result) {
@@ -281,7 +309,7 @@ return view.extend({
 		var originalAutoTimeRender = autoTime.renderWidget;
 		autoTime.renderWidget = function() { return E('div', { 'class': 'myupdate-field-time' }, [ originalAutoTimeRender.apply(this, arguments) ]); };
 
-		addSettingsHeading('_heading_verify', _('签名验证'), _('配置项目对应的 Minisign 公钥；只有签名、设备兼容性和 SHA256 校验通过才允许升级。'));
+		addSettingsHeading('_heading_verify', _('签名验证'), _('配置项目对应的 Minisign 公钥'));
 		var pubkey = s.option(form.TextValue, 'minisign_public_key', _('Minisign 公钥'));
 		pubkey.rows = 2;
 		pubkey.monospace = true;
@@ -764,6 +792,25 @@ return view.extend({
 				visibilityRow.style.gridRow = '1';
 				tokenRow.style.gridColumn = '3';
 				tokenRow.style.gridRow = '1';
+
+				// Place verification heading and proxy controls in the second row of
+				// the repository grid: verification on the left, proxy under Token.
+				var verifyHeadingRow = Array.prototype.find.call(mapNode.querySelectorAll('.cbi-value'), function(row) {
+					var heading = row.querySelector('.myupdate-settings-heading h3');
+					return heading && heading.textContent.trim() == _('签名验证');
+				});
+				if (verifyHeadingRow) {
+					verifyHeadingRow.classList.add('myupdate-verify-grid-cell');
+					verifyHeadingRow.style.gridColumn = '1';
+					verifyHeadingRow.style.gridRow = '2';
+					repoGrid.appendChild(verifyHeadingRow);
+				}
+				if (proxyPanelForLayout) {
+					proxyPanelForLayout.classList.add('myupdate-proxy-grid-cell');
+					proxyPanelForLayout.style.gridColumn = '2 / 4';
+					proxyPanelForLayout.style.gridRow = '2';
+					repoGrid.appendChild(proxyPanelForLayout);
+				}
 			}
 
 			var visibilitySelect = mapNode.querySelector('.myupdate-field-visibility select');
@@ -862,11 +909,23 @@ return view.extend({
 				.myupdate-key-input-row{display:flex;align-items:center;gap:10px;width:min(100%,620px);max-width:680px}
 				.myupdate-key-input{flex:0 1 560px;max-width:560px;min-width:0}
 				.myupdate-key-input-shell{position:relative;width:100%;max-width:560px}
+				.myupdate-token-input-shell{position:relative;display:block;width:100%;min-width:0}
+				.myupdate-token-input-shell input{box-sizing:border-box;width:100%;padding-right:42px!important}
+				.myupdate-token-input-shell .myupdate-pubkey-reveal{top:50%;right:7px;transform:translateY(-50%)}
 				.myupdate-key-input-shell textarea{box-sizing:border-box;width:100%;min-height:3.6em!important;height:3.6em!important;max-width:560px;padding-right:42px!important;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-all;resize:vertical}
 				.myupdate-pubkey-reveal{position:absolute;top:7px;right:7px;z-index:2;display:inline-flex;align-items:center;justify-content:center;width:27px;height:27px;padding:0;border:1px solid var(--border-color-medium,#d8e0e9);border-radius:6px;background:var(--background-color-high,#fff);color:var(--text-color-medium,#64748b);font-size:14px;line-height:1;cursor:pointer}
 				.myupdate-pubkey-reveal:hover{color:var(--primary-color,#2563eb);border-color:var(--primary-color,#2563eb)}
 				.myupdate-key-convert{display:flex;align-items:center;align-self:center;flex:0 0 auto}
-				.myupdate-page .cbi-value:has(.myupdate-key-input-row){display:block;width:100%;padding-top:4px}
+
+				/* Keep the verification heading tight to the public-key field; no empty spacer row. */
+				.myupdate-page .cbi-value:has(.myupdate-settings-heading){margin:0!important;padding:2px 0 3px!important;min-height:0!important}
+				.myupdate-page .cbi-value:has(.myupdate-settings-heading) .cbi-value-field{margin:0!important;padding:0!important}
+				.myupdate-settings-heading{margin:0!important;padding:0 0 3px!important;min-height:0!important}
+				.myupdate-settings-heading .myupdate-heading-top{gap:10px!important}
+				/* Align the proxy helper baseline with the verification description. */
+				.myupdate-proxy-panel{grid-template-rows:30px auto!important;row-gap:0!important}
+				.myupdate-proxy-hint{margin-top:-7px!important}
+				.myupdate-page .cbi-value:has(.myupdate-key-input-row){display:block;width:100%;margin:0!important;padding:2px 0 4px!important;min-height:0!important}
 				.myupdate-page .cbi-value:has(.myupdate-key-input-row) .cbi-value-title{display:block;float:none;width:auto;padding:0 0 5px;text-align:left}
 				.myupdate-page .cbi-value:has(.myupdate-key-input-row) .cbi-value-field{display:block;width:100%;margin:0;padding:0}
 				.myupdate-repo-input{display:block;width:100%;max-width:none}
@@ -978,6 +1037,13 @@ return view.extend({
 				.myupdate-heading-copy{min-width:0}
 				.myupdate-heading-copy p{max-width:76ch;margin:0;color:var(--gray-color-medium,#748094);font-size:.88em;line-height:1.45}
 				.myupdate-proxy-panel{display:grid;grid-template-columns:auto minmax(0,1fr);grid-template-rows:32px auto;align-items:center;column-gap:12px;row-gap:5px;min-width:0;margin:0;padding:0;border:0;border-radius:0;background:transparent}
+				.myupdate-proxy-grid-cell{grid-column:2/4;grid-row:2;align-self:start;min-width:0;margin:0!important;padding:0 0 6px!important;border-bottom:1px solid var(--border-color-low,#edf0f4)}
+				.myupdate-proxy-grid-cell .myupdate-proxy-panel{width:100%;grid-template-columns:auto minmax(0,1fr);column-gap:12px}
+				.myupdate-verify-grid-cell{grid-column:1;grid-row:2;align-self:start;min-width:0;margin:0!important;padding:0 0 6px!important;border-bottom:1px solid var(--border-color-low,#edf0f4)}
+				.myupdate-verify-grid-cell .myupdate-heading-top{display:block!important}
+				.myupdate-verify-grid-cell .myupdate-settings-heading{border:0!important}
+				.myupdate-proxy-grid-cell .myupdate-proxy-input-shell{flex:1 1 260px;max-width:340px}
+				.myupdate-proxy-grid-cell .myupdate-proxy-test{flex:0 0 auto;padding-left:10px;padding-right:10px}
 				.myupdate-proxy-toggle{grid-column:1;grid-row:1;display:inline-flex;align-items:center;gap:7px;margin:0;font-weight:600;color:var(--text-color-high,#344054);cursor:pointer;white-space:nowrap}
 				.myupdate-proxy-toggle input{margin:0}
 				.myupdate-proxy-fields{grid-column:2;grid-row:1;min-width:0;margin:0}
@@ -992,6 +1058,24 @@ return view.extend({
 				.myupdate-settings-heading p{max-width:76ch}
 				.myupdate-page .cbi-value-title{font-weight:650}
 				.myupdate-page .cbi-value-description{line-height:1.45}
+				/* Keep all explanatory/helper copy visually subordinate to field labels. */
+				.myupdate-page .cbi-value-description,
+				.myupdate-page .myupdate-settings-heading p,
+				.myupdate-page .myupdate-heading-copy p,
+				.myupdate-page .myupdate-proxy-hint,
+				.myupdate-page .myupdate-path-hint{font-size:calc(1em - .5px)}
+				/* All helper/prompt copy uses one typeface and one fixed size.
+				 * The status banner and its explanatory note are intentionally excluded. */
+				.myupdate-page .cbi-value-description,
+				.myupdate-page .myupdate-settings-heading p,
+				.myupdate-page .myupdate-heading-copy p,
+				.myupdate-page .myupdate-proxy-hint,
+				.myupdate-page .myupdate-path-hint,
+				.myupdate-page .myupdate-hero p{
+					font-family:inherit!important;
+					font-size:.82em!important;
+					font-weight:400!important;
+				}
 				.myupdate-page input:not([type=checkbox]),.myupdate-page select,.myupdate-page textarea{border-radius:7px;box-shadow:0 1px 2px rgba(15,23,42,.035)}
 				.myupdate-page input::placeholder,.myupdate-page textarea::placeholder{color:var(--gray-color-medium,#8993a3);opacity:.85}
 				.myupdate-page input:disabled,.myupdate-page select:disabled,.myupdate-page textarea:disabled{background:var(--background-color,#f3f5f8);opacity:.72;cursor:not-allowed}
@@ -1019,6 +1103,9 @@ return view.extend({
 				.myupdate-page button:focus-visible,.myupdate-page input:focus-visible,.myupdate-page select:focus-visible,.myupdate-page textarea:focus-visible{outline:2px solid var(--primary-color,#2563eb);outline-offset:2px}
 				@media(max-width:767px){
 					.myupdate-settings-heading{padding-left:9px}
+					.myupdate-verify-grid-cell{grid-column:1/-1!important;grid-row:auto!important}
+					.myupdate-proxy-grid-cell{grid-column:1/-1!important;grid-row:auto!important}
+					.myupdate-proxy-grid-cell .myupdate-proxy-panel{grid-template-columns:auto minmax(0,1fr);column-gap:10px}
 					.myupdate-heading-top{display:block}
 					.myupdate-heading-copy{margin-bottom:8px}
 					.myupdate-proxy-panel{grid-template-columns:auto minmax(0,1fr);grid-template-rows:auto auto;column-gap:10px;row-gap:6px}
@@ -1056,6 +1143,46 @@ return view.extend({
 				.myupdate-proxy-hint{width:100%;min-width:0;padding-left:20px;white-space:nowrap!important}
 				.myupdate-page .cbi-value-description{width:max-content;max-width:none!important}
 				.myupdate-key-input-shell textarea{-webkit-text-security:disc}
+				/* Keep the proxy controls on the same horizontal row as the verification heading. */
+				.myupdate-repo-grid>.myupdate-proxy-grid-cell{
+					grid-column:2/4!important;
+					grid-row:2!important;
+					align-self:start!important;
+					min-width:0!important;
+				}
+				.myupdate-repo-grid>.myupdate-verify-grid-cell{
+					grid-column:1!important;
+					grid-row:2!important;
+				}
+				.myupdate-proxy-panel{
+					display:grid!important;
+					grid-template-columns:max-content minmax(0,1fr)!important;
+					grid-template-rows:25px auto!important;
+					align-items:center!important;
+					column-gap:10px!important;
+					row-gap:0!important;
+					width:100%!important;
+				}
+				.myupdate-proxy-toggle{grid-column:1!important;grid-row:1!important;white-space:nowrap!important}
+				.myupdate-proxy-fields{grid-column:2!important;grid-row:1!important;min-width:0!important;width:100%!important}
+				.myupdate-proxy-entry{display:flex!important;align-items:center!important;gap:7px!important;min-width:0!important;width:100%!important}
+				.myupdate-proxy-input-shell{flex:0 1 250px!important;width:250px!important;max-width:250px!important;min-width:120px!important}
+				.myupdate-proxy-input{width:100%!important;min-width:0!important;box-sizing:border-box!important}
+				.myupdate-proxy-test{flex:0 0 auto!important;white-space:nowrap!important}
+				.myupdate-proxy-hint{
+					grid-column:1/-1!important;
+					grid-row:2!important;
+					margin:0!important;
+					padding:0 0 0 0!important;
+					line-height:1.45!important;
+					white-space:nowrap!important;
+				}
+				@media(max-width:767px){
+					.myupdate-repo-grid>.myupdate-proxy-grid-cell{grid-column:1/-1!important;grid-row:auto!important}
+					.myupdate-proxy-panel{grid-template-columns:max-content minmax(0,1fr)!important;grid-template-rows:auto auto!important}
+					.myupdate-proxy-input-shell{flex:1 1 160px!important;width:auto!important;max-width:100%!important}
+					.myupdate-proxy-hint{grid-column:1/-1!important;grid-row:2!important;white-space:normal!important}
+				}
 				
 
 			`);
