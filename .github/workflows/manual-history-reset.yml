@@ -157,7 +157,7 @@ jobs:
           while IFS= read -r tag; do
             [[ -n "$tag" ]] || continue
             encoded_ref="$(python3 -c 'import sys, urllib.parse; print(urllib.parse.quote("tags/" + sys.argv[1], safe=""))' "$tag")"
-            gh api --method DELETE "repos/$GITHUB_REPOSITORY/git/refs/$encoded_ref"
+            gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/refs/$encoded_ref"
             ORPHAN_TAG_DELETED=$((ORPHAN_TAG_DELETED + 1))
             echo "已删除没有对应 GitHub Release 的孤立固件 tag：$tag"
           done < "$RUNNER_TEMP/orphan-release-tags.txt"
