@@ -1199,6 +1199,8 @@ jobs:
               "smartdns_webui": "plugin:smartdns_webui",
               "luci_app_smartdns": "plugin:luci_app_smartdns",
               "openclash_commit": "feed:OpenClash",
+              "packages_commit": "feed:packages",
+              "luci_commit": "feed:luci",
           }
           outputs = {}
           for output_name, lock_name in expected.items():
@@ -1250,6 +1252,14 @@ jobs:
           OPENCLASH_COMMIT: ${{ steps.plugin_source_revisions.outputs.openclash_commit }}
           OPENCLASH_SOURCE_URL: ${{ steps.plugin_source_revisions.outputs.openclash_commit_url }}
           OPENCLASH_SOURCE_REF: ${{ steps.plugin_source_revisions.outputs.openclash_commit_ref }}
+          PACKAGES_COMMIT: ${{ steps.plugin_source_revisions.outputs.packages_commit }}
+          PACKAGES_SOURCE_URL: ${{ steps.plugin_source_revisions.outputs.packages_commit_url }}
+          PACKAGES_SOURCE_REF: ${{ steps.plugin_source_revisions.outputs.packages_commit_ref }}
+          LUCI_COMMIT: ${{ steps.plugin_source_revisions.outputs.luci_commit }}
+          LUCI_SOURCE_URL: ${{ steps.plugin_source_revisions.outputs.luci_commit_url }}
+          LUCI_SOURCE_REF: ${{ steps.plugin_source_revisions.outputs.luci_commit_ref }}
+          LAN_IP: ${{ needs.source_check.outputs.lan_ip }}
+          UPSTREAM_LAN_IP: ${{ needs.source_check.outputs.upstream_lan_ip }}
           MINISIGN_SOURCE_URL: ${{ steps.plugin_source_revisions.outputs.minisign_url }}
           MINISIGN_VERSION: ${{ steps.plugin_source_revisions.outputs.minisign_version }}
           MINISIGN_SHA256: ${{ steps.plugin_source_revisions.outputs.minisign_sha256 }}
@@ -1297,6 +1307,8 @@ jobs:
               'smartdns_webui': os.environ['SMARTDNS_WEBUI_COMMIT'],
               'luci_app_smartdns': os.environ['LUCI_APP_SMARTDNS_COMMIT'],
               'openclash': os.environ['OPENCLASH_COMMIT'],
+              'packages': os.environ['PACKAGES_COMMIT'],
+              'luci': os.environ['LUCI_COMMIT'],
           }
           source_repositories = {
               'lede': {'url': os.environ['LEDE_SOURCE_URL'], 'ref': os.environ['LEDE_REF'], 'commit': lede_commit},
@@ -1304,6 +1316,8 @@ jobs:
               'smartdns_webui': {'url': os.environ['SMARTDNS_WEBUI_SOURCE_URL'], 'ref': os.environ['SMARTDNS_WEBUI_SOURCE_REF'], 'commit': sources['smartdns_webui']},
               'luci_app_smartdns': {'url': os.environ['LUCI_APP_SMARTDNS_SOURCE_URL'], 'ref': os.environ['LUCI_APP_SMARTDNS_SOURCE_REF'], 'commit': sources['luci_app_smartdns']},
               'openclash': {'url': os.environ['OPENCLASH_SOURCE_URL'], 'ref': os.environ['OPENCLASH_SOURCE_REF'], 'commit': sources['openclash']},
+              'packages': {'url': os.environ['PACKAGES_SOURCE_URL'], 'ref': os.environ['PACKAGES_SOURCE_REF'], 'commit': sources['packages']},
+              'luci': {'url': os.environ['LUCI_SOURCE_URL'], 'ref': os.environ['LUCI_SOURCE_REF'], 'commit': sources['luci']},
           }
           for name, commit in sources.items():
               if not re.fullmatch(r'[0-9a-f]{40}', commit):
@@ -1333,6 +1347,10 @@ jobs:
                           'kernel_partsize': int(os.environ['UPSTREAM_KERNEL_PARTSIZE']),
                           'rootfs_partsize': int(os.environ['UPSTREAM_ROOTFS_PARTSIZE'])
                       }
+                  },
+                  'lan_address': {
+                      'address': os.environ['LAN_IP'],
+                      'upstream_default': os.environ['UPSTREAM_LAN_IP']
                   },
                   'build_target': os.environ.get('BUILD_TARGET', 'x86_64'),
                   # This workflow builds only the LEDE x86/64 target.
@@ -1563,6 +1581,7 @@ jobs:
               'source_repositories': meta['source_repositories'],
               'minisign_release': meta['minisign_release'],
               'partition_layout': meta['partition_layout'],
+              'lan_address': meta['lan_address'],
               'compatibility': {
                   'target': target,
                   'subtarget': subtarget,
@@ -1731,6 +1750,10 @@ jobs:
           [[ -n "$IMAGE" ]] || { echo '::error::发布文件中缺少固件镜像。'; exit 1; }
           META="$(cat release-input/build-meta.json)"
           LEDE_COMMIT="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["lede_commit"])' <<< "$META")"
+          PACKAGES_COMMIT="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["sources"]["packages"])' <<< "$META")"
+          LUCI_COMMIT="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["sources"]["luci"])' <<< "$META")"
+          PACKAGES_REPO="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["source_repositories"]["packages"]["url"].removeprefix("https://github.com/").removesuffix(".git"))' <<< "$META")"
+          LUCI_REPO="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["source_repositories"]["luci"]["url"].removeprefix("https://github.com/").removesuffix(".git"))' <<< "$META")"
           LEDE_REPO="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["source_repositories"]["lede"]["url"].removeprefix("https://github.com/").removesuffix(".git"))' <<< "$META")"
           SMARTDNS_REPO="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["source_repositories"]["smartdns"]["url"].removeprefix("https://github.com/").removesuffix(".git"))' <<< "$META")"
           SMARTDNS_WEBUI_REPO="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["source_repositories"]["smartdns_webui"]["url"].removeprefix("https://github.com/").removesuffix(".git"))' <<< "$META")"
@@ -1783,6 +1806,8 @@ jobs:
           ### 本次编译使用的源码版本
 
           - LEDE: [${LEDE_COMMIT:0:7}](https://github.com/${LEDE_REPO}/commit/${LEDE_COMMIT})
+          - Packages: [${PACKAGES_COMMIT:0:7}](https://github.com/${PACKAGES_REPO}/commit/${PACKAGES_COMMIT})
+          - LuCI: [${LUCI_COMMIT:0:7}](https://github.com/${LUCI_REPO}/commit/${LUCI_COMMIT})
           - SmartDNS: [${SMARTDNS_COMMIT:0:7}](https://github.com/${SMARTDNS_REPO}/commit/${SMARTDNS_COMMIT})
           - SmartDNS WebUI: [${SMARTDNS_WEBUI_COMMIT:0:7}](https://github.com/${SMARTDNS_WEBUI_REPO}/commit/${SMARTDNS_WEBUI_COMMIT})
           - LuCI App SmartDNS: [${LUCI_APP_SMARTDNS_COMMIT:0:7}](https://github.com/${LUCI_APP_SMARTDNS_REPO}/commit/${LUCI_APP_SMARTDNS_COMMIT})
@@ -1820,7 +1845,7 @@ jobs:
             release-input/manifest.json minisign/Makefile minisign/versions.mk
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add build-config/last-successful-partition-layout.json .github/workflows/build.yml minisign/Makefile minisign/versions.mk
+          git add build-config/last-successful-partition-layout.json build-config/last-successful-lan-address.json .github/workflows/build.yml minisign/Makefile minisign/versions.mk
           if ! git diff --cached --quiet; then
             git commit -m "ci(build): remember last successful firmware partition layout"
             git push origin "HEAD:${GITHUB_REF}"
