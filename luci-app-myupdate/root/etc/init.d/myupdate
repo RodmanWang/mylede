@@ -1,0 +1,53 @@
+#!/bin/sh /etc/rc.common
+START=95
+STOP=10
+USE_PROCD=1
+
+stop_service() {
+	R=/tmp/myupdate
+	[ -d "$R/task.lock" ] || return 0
+	ACTION="$(cat "$R/task-action" 2>/dev/null || true)"
+	STATE="$(jsonfilter -i "$R/status.json" -e '@.state' 2>/dev/null || true)"
+	[ "$ACTION" != upgrade ] && [ "$STATE" != upgrading ] || {
+		logger -t myupdate "升级任务正在执行，停止服务请求不会中断刷写"
+		return 0
+	}
+	# Ask the task and all download workers to exit cooperatively before
+	# procd stops the resident scheduler.
+	touch "$R/cancel"
+	PID="$(cat "$R/task.pid" 2>/dev/null || true)"
+	case "$PID" in
+		''|*[!0-9]*) ;;
+		*)
+			i=0
+			while kill -0 "$PID" 2>/dev/null && [ "$i" -lt 12 ]; do
+				sleep 1
+				i=$((i + 1))
+			done
+			if kill -0 "$PID" 2>/dev/null; then
+				kill -TERM "$PID" 2>/dev/null || true
+			fi
+			;;
+	esac
+	i=0
+	while [ -d "$R/task.lock" ] && [ "$i" -lt 5 ]; do
+		sleep 1
+		i=$((i + 1))
+	done
+}
+
+start_service() {
+	[ -x /usr/libexec/myupdate/scheduler.sh ] || return 1
+	mkdir -p /tmp/myupdate
+	chmod 700 /tmp/myupdate
+	procd_open_instance
+	procd_set_param command /usr/libexec/myupdate/scheduler.sh
+	procd_set_param respawn 3600 5 5
+	procd_set_param stdout 1
+	procd_set_param stderr 1
+	procd_close_instance
+}
+
+service_triggers() {
+	procd_add_reload_trigger myupdate
+}
