@@ -950,7 +950,8 @@ return view.extend({
 				.myupdate-file-browser{display:block;width:100%;max-width:none;box-sizing:border-box;margin-top:8px;padding:10px;border:1px solid var(--border-color-medium,#d8dee7);border-radius:8px;background:var(--background-color,#fafbfc)}
 				.myupdate-browser-toolbar{display:flex;align-items:center;gap:10px;padding-bottom:8px;border-bottom:1px solid var(--border-color-low,#e6eaf0);font-size:.9em}
 				.myupdate-browser-path{min-width:0;overflow-wrap:anywhere;font-family:monospace;color:var(--text-color-high,#344054)}
-				.myupdate-browser-list{max-height:320px;overflow:auto}
+				/* Keep the embedded file browser compact so the page action buttons remain in view. */
+				.myupdate-browser-list{max-height:270px;overflow:auto;overscroll-behavior:contain}
 				.myupdate-browser-entry{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:7px 3px;border-bottom:1px solid var(--border-color-low,#edf0f4)}
 				.myupdate-browser-name{display:inline-flex;align-items:center;gap:8px;min-width:0;overflow-wrap:anywhere;text-align:left}
 				.myupdate-browser-directory{border:0;background:transparent;color:var(--link-color,#1769aa);cursor:pointer;padding:4px 0;font-weight:600}
