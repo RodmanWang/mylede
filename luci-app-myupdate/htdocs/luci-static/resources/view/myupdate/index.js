@@ -1143,6 +1143,46 @@ return view.extend({
 				.myupdate-proxy-hint{width:100%;min-width:0;padding-left:20px;white-space:nowrap!important}
 				.myupdate-page .cbi-value-description{width:max-content;max-width:none!important}
 				.myupdate-key-input-shell textarea{-webkit-text-security:disc}
+				/* Keep the proxy controls on the same horizontal row as the verification heading. */
+				.myupdate-repo-grid>.myupdate-proxy-grid-cell{
+					grid-column:2/4!important;
+					grid-row:2!important;
+					align-self:start!important;
+					min-width:0!important;
+				}
+				.myupdate-repo-grid>.myupdate-verify-grid-cell{
+					grid-column:1!important;
+					grid-row:2!important;
+				}
+				.myupdate-proxy-panel{
+					display:grid!important;
+					grid-template-columns:max-content minmax(0,1fr)!important;
+					grid-template-rows:25px auto!important;
+					align-items:center!important;
+					column-gap:10px!important;
+					row-gap:0!important;
+					width:100%!important;
+				}
+				.myupdate-proxy-toggle{grid-column:1!important;grid-row:1!important;white-space:nowrap!important}
+				.myupdate-proxy-fields{grid-column:2!important;grid-row:1!important;min-width:0!important;width:100%!important}
+				.myupdate-proxy-entry{display:flex!important;align-items:center!important;gap:7px!important;min-width:0!important;width:100%!important}
+				.myupdate-proxy-input-shell{flex:0 1 250px!important;width:250px!important;max-width:250px!important;min-width:120px!important}
+				.myupdate-proxy-input{width:100%!important;min-width:0!important;box-sizing:border-box!important}
+				.myupdate-proxy-test{flex:0 0 auto!important;white-space:nowrap!important}
+				.myupdate-proxy-hint{
+					grid-column:1/-1!important;
+					grid-row:2!important;
+					margin:0!important;
+					padding:0 0 0 0!important;
+					line-height:1.45!important;
+					white-space:nowrap!important;
+				}
+				@media(max-width:767px){
+					.myupdate-repo-grid>.myupdate-proxy-grid-cell{grid-column:1/-1!important;grid-row:auto!important}
+					.myupdate-proxy-panel{grid-template-columns:max-content minmax(0,1fr)!important;grid-template-rows:auto auto!important}
+					.myupdate-proxy-input-shell{flex:1 1 160px!important;width:auto!important;max-width:100%!important}
+					.myupdate-proxy-hint{grid-column:1/-1!important;grid-row:2!important;white-space:normal!important}
+				}
 				
 
 			`);
