@@ -1031,31 +1031,9 @@ return view.extend({
 				}
 
 				@media(prefers-reduced-motion:reduce){.myupdate-page *{transition:none!important;scroll-behavior:auto!important}}
-				/* Keep explanatory copy on one line; use the available row width instead of shrinking or wrapping text. */
-				.myupdate-status-note-text,
-				.myupdate-heading-copy p,
-				.myupdate-page .cbi-value-description,
-				.myupdate-proxy-hint {
-					font-family:inherit!important;
-					font-size:.92rem!important;
-					font-weight:400!important;
-					line-height:1.6!important;
-					color:var(--gray-color-medium,#697586)!important;
-					letter-spacing:normal!important;
-					white-space:nowrap!important;
-					max-width:none!important;
-					display:block;
-					opacity:1;
-					overflow:visible!important;
-				}
-				/* Give heading descriptions and the proxy hint the full available row. */
-				.myupdate-heading-top:not(:has(.myupdate-proxy-panel)){grid-template-columns:minmax(0,1fr)}
-				.myupdate-heading-top:has(.myupdate-proxy-panel){grid-template-columns:minmax(0,1fr)}
-				.myupdate-heading-copy,.myupdate-heading-copy p{width:100%;max-width:none!important}
-				.myupdate-proxy-panel{grid-column:1/-1;width:100%;grid-template-columns:auto minmax(0,1fr)}
-				.myupdate-proxy-hint{width:100%;min-width:0;padding-left:20px;white-space:nowrap!important}
-				.myupdate-page .cbi-value-description{width:max-content;max-width:none!important}
+				/* Preserve Minisign public-key masking while retaining the original settings layout. */
 				.myupdate-key-input-shell textarea{-webkit-text-security:disc}
+
 				
 
 			`);
