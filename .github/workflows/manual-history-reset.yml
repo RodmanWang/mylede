@@ -222,6 +222,7 @@ jobs:
             echo "- 保留天数：$KEEP_DAYS 天"
             echo "- 最少保留数量：$KEEP_COUNT 条"
             echo "- 删除正式版本发布：$RELEASE_DELETED 个"
+            echo "- 优先清理无对应 Release 的孤立固件标签：$ORPHAN_TAG_DELETED 个"
             echo "- 删除对应 Git 标签：$TAG_DELETED 个"
             echo "- 删除全部工作流的已完成运行记录：$RUN_DELETED 条"
             echo '- 保留工具链缓存版本、预发布版本、当前清理任务及尚未完成的工作流运行记录。'
