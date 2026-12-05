@@ -146,12 +146,35 @@ jsonfilter -i "$REL" -e '@.body' > "$R/release-body" 2>/dev/null || {
 	write_status error '无法读取 Release 中的 OTA 元数据' "$UPDATE" false false
 	exit 1
 }
-sh "$LIBEXEC_DIR/extract-release-metadata.sh" "$R/release-body" "$R/manifest.json" "$R/manifest.minisig" || {
-	write_status error 'Release 缺少有效的 OTA Manifest 或签名元数据' "$UPDATE" false false
-	exit 1
-}
+if sh "$LIBEXEC_DIR/extract-release-metadata.sh" "$R/release-body" "$R/manifest.json" "$R/manifest.minisig"; then
+	write_status running 'Release 内嵌元数据已获取，正在验证签名和设备兼容性' false false false
+else
+	# Backward compatibility for Releases published before metadata was moved
+	# into the hidden Release-body block.
+	MANIFEST_ID=''; SIGNATURE_ID=''
+	while IFS= read -r name && IFS= read -r id <&3; do
+		case "$id" in ''|*[!0-9]*) continue;; esac
+		[ "$name" = manifest.json ] && MANIFEST_ID="$id"
+		[ "$name" = manifest.minisig ] && SIGNATURE_ID="$id"
+	done < "$NAMES_FILE" 3< "$IDS_FILE"
+	[ -n "$MANIFEST_ID" ] && [ -n "$SIGNATURE_ID" ] || {
+		write_status error 'Release 缺少有效的 OTA Manifest 或签名元数据' "$UPDATE" false false
+		exit 1
+	}
+	write_status running '旧版 Release 元数据已定位，正在下载 Manifest 和签名' false false false
+	"$LIBEXEC_DIR/github-download-asset.sh" "$OWNER" "$REPO" "$VIS" "$MANIFEST_ID" "$R/manifest.json" &
+	MANIFEST_PID=$!
+	"$LIBEXEC_DIR/github-download-asset.sh" "$OWNER" "$REPO" "$VIS" "$SIGNATURE_ID" "$R/manifest.minisig" &
+	SIGNATURE_PID=$!
+	MANIFEST_OK=0; SIGNATURE_OK=0
+	if wait "$MANIFEST_PID"; then MANIFEST_OK=1; fi
+	if wait "$SIGNATURE_PID"; then SIGNATURE_OK=1; fi
+	cancel_if_requested
+	[ "$MANIFEST_OK" -eq 1 ] || { write_status error 'Manifest 下载失败' "$UPDATE" false false; exit 1; }
+	[ "$SIGNATURE_OK" -eq 1 ] || { write_status error 'Manifest 签名下载失败' "$UPDATE" false false; exit 1; }
+	write_status running '旧版 Manifest 与签名已下载，正在验证签名和设备兼容性' false false false
+fi
 cancel_if_requested
-write_status running 'Release 元数据已获取，正在验证签名和设备兼容性' false false false
 "$LIBEXEC_DIR/verify-manifest.sh" "$R/manifest.json" "$R/manifest.minisig" "$TAG" "$CHANNEL" || { write_status error 'Manifest 验签或设备兼容性检查失败' "$UPDATE" false false; exit 1; }
 cancel_if_requested
 VERSION="$(sed -n '1p' "$R/verified-manifest.txt")"
