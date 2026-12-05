@@ -52,8 +52,8 @@ MANIFEST_B64="$(printf '%s\n' '{"fixture":"manifest"}' | base64 | tr -d '\n')"
 SIGNATURE_B64="$(printf '%s\n' 'fixture-signature' | base64 | tr -d '\n')"
 cat > "$TMP/libexec/github-api.sh" <<EOF
 #!/bin/sh
-[ "\${MYUPDATE_TEST_DELAY:-0}" = 0 ] || sleep "$MYUPDATE_TEST_DELAY"
-printf '%s\\n' '{"tag_name":"v2.0.0","body":"<!-- MYLEDE_OTA_METADATA_V1\\nmanifest.json.base64:$MANIFEST_B64\\nmanifest.minisig.base64:$SIGNATURE_B64\\n-->","assets":[{"name":"firmware.bin","id":103}]}' > "$MYUPDATE_RUNTIME_DIR/release.json"
+[ "\${MYUPDATE_TEST_DELAY:-0}" = 0 ] || sleep "\$MYUPDATE_TEST_DELAY"
+printf '%s\\n' '{"tag_name":"v2.0.0","body":"<!-- MYLEDE_OTA_METADATA_V1\\nmanifest.json.base64:$MANIFEST_B64\\nmanifest.minisig.base64:$SIGNATURE_B64\\n-->","assets":[{"name":"firmware.bin","id":103}]}' > "\$MYUPDATE_RUNTIME_DIR/release.json"
 EOF
 
 cat > "$TMP/libexec/github-download-asset.sh" <<'EOF'
