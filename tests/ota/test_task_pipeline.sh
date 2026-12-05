@@ -48,21 +48,23 @@ case "$EXPR" in
 esac
 EOF
 
-cat > "$TMP/libexec/github-api.sh" <<'EOF'
+MANIFEST_B64="$(printf '%s\n' '{"fixture":"manifest"}' | base64 | tr -d '\n')"
+SIGNATURE_B64="$(printf '%s\n' 'fixture-signature' | base64 | tr -d '\n')"
+cat > "$TMP/libexec/github-api.sh" <<EOF
 #!/bin/sh
-[ "${MYUPDATE_TEST_DELAY:-0}" = 0 ] || sleep "$MYUPDATE_TEST_DELAY"
-printf '%s\n' '{"tag_name":"v2.0.0","assets":[{"name":"manifest.json","id":101},{"name":"manifest.minisig","id":102},{"name":"firmware.bin","id":103}]}' > "$MYUPDATE_RUNTIME_DIR/release.json"
+[ "\${MYUPDATE_TEST_DELAY:-0}" = 0 ] || sleep "$MYUPDATE_TEST_DELAY"
+printf '%s\\n' '{"tag_name":"v2.0.0","body":"<!-- MYLEDE_OTA_METADATA_V1\\nmanifest.json.base64:$MANIFEST_B64\\nmanifest.minisig.base64:$SIGNATURE_B64\\n-->","assets":[{"name":"firmware.bin","id":103}]}' > "$MYUPDATE_RUNTIME_DIR/release.json"
 EOF
 
 cat > "$TMP/libexec/github-download-asset.sh" <<'EOF'
 #!/bin/sh
 case "$4" in
-	101) printf '%s\n' '{"fixture":"manifest"}' > "$5" ;;
-	102) printf '%s\n' 'fixture-signature' > "$5" ;;
-	103) cp "$MYUPDATE_TEST_IMAGE" "$5" ;;
-	*) exit 2 ;;
+    103) cp "$MYUPDATE_TEST_IMAGE" "$5" ;;
+    *) exit 2 ;;
 esac
 EOF
+
+cp "$ROOT/luci-app-myupdate/root/usr/libexec/myupdate/extract-release-metadata.sh" "$TMP/libexec/extract-release-metadata.sh"
 
 cat > "$TMP/libexec/verify-manifest.sh" <<'EOF'
 #!/bin/sh
