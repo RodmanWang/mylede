@@ -73,6 +73,7 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: true
+          token: ${{ secrets.PERSON_TOKEN }}
 
       - name: 读取上次成功发布 Manifest 的分区默认值
         id: last_partition_defaults
@@ -414,7 +415,6 @@ jobs:
         if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
         env:
           LAN_IP: ${{ steps.detect.outputs.lan_ip }}
-          PERSON_TOKEN: ${{ secrets.PERSON_TOKEN }}
         shell: bash
         run: |
           set -Eeuo pipefail
@@ -452,8 +452,7 @@ jobs:
             git commit -m "ci(build): remember manually selected LAN address"
             git fetch origin main
             git rebase origin/main
-            AUTH_HEADER="$(printf 'x-access-token:%s' "$PERSON_TOKEN" | base64 -w0)"
-            git -c http.extraheader="AUTHORIZATION: basic $AUTH_HEADER" push origin HEAD:main
+            git push origin HEAD:main
             echo "已立即保存 LAN 地址 $LAN_IP，作为下次手动运行的默认值。"
           else
             echo "LAN 地址 $LAN_IP 已是当前默认值，无需更新。"
