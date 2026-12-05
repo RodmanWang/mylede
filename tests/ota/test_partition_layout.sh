@@ -27,11 +27,18 @@ if sh "$CHECK" 65 448; then
   exit 1
 fi
 
-# The rootfs partition is too small: reject.
-if sh "$CHECK" 64 449; then
-  echo "Undersized rootfs partition was unexpectedly accepted." >&2
+# Rootfs filesystem/partition overhead is tolerated up to 5%.
+# A 4096 MiB target accepts an installed rootfs partition of 3990 MiB.
+printf '8171520\\n' > "$DISK/sda2/size"
+sh "$CHECK" 64 4096
+
+# More than 5% below the configured rootfs target is rejected.
+printf '7966720\\n' > "$DISK/sda2/size"
+if sh "$CHECK" 64 4096; then
+  echo "Rootfs partition below the 95% minimum was unexpectedly accepted." >&2
   exit 1
 fi
+printf '917504\\n' > "$DISK/sda2/size"
 
 # Both target partitions smaller than the installed partitions are accepted.
 sh "$CHECK" 32 256
