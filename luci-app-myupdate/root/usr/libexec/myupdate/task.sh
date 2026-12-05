@@ -146,7 +146,7 @@ jsonfilter -i "$REL" -e '@.body' > "$R/release-body" 2>/dev/null || {
 	write_status error '无法读取 Release 中的 OTA 元数据' "$UPDATE" false false
 	exit 1
 }
-"$LIBEXEC_DIR/extract-release-metadata.sh" "$R/release-body" "$R/manifest.json" "$R/manifest.minisig" || {
+sh "$LIBEXEC_DIR/extract-release-metadata.sh" "$R/release-body" "$R/manifest.json" "$R/manifest.minisig" || {
 	write_status error 'Release 缺少有效的 OTA Manifest 或签名元数据' "$UPDATE" false false
 	exit 1
 }
