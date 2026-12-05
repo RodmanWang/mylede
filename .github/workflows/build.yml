@@ -542,6 +542,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           LEDE_PREFLIGHT_REPO: ${{ runner.temp }}/lede-preflight
           LEDE_COMMIT: ${{ steps.detect.outputs.lede_commit }}
+          LEDE_REF: ${{ steps.detect.outputs.lede_ref }}
           REBUILD_TOOLCHAIN: ${{ inputs.rebuild_toolchain }}
         shell: bash
         run: |
@@ -554,10 +555,11 @@ jobs:
             exit 0
           fi
 
-          # The preflight checkout is shallow. Deepen it enough to resolve the
-          # same last-change commit used by cachewrtbuild and the toolchain job.
-          # If history cannot be resolved, prefer the safe cold-toolchain path.
-          if ! git -C "$LEDE_PREFLIGHT_REPO" fetch --no-tags --deepen=200 origin "$LEDE_COMMIT"; then
+          # Match clone-pinned-lede.sh: fetch blobless history so this probe
+          # derives exactly the same path-history key as the toolchain job.
+          LEDE_BRANCH="${LEDE_REF#refs/heads/}"
+          if [[ "$(git -C "$LEDE_PREFLIGHT_REPO" rev-parse --is-shallow-repository)" == 'true' ]] \
+              && ! git -C "$LEDE_PREFLIGHT_REPO" fetch --filter=blob:none --unshallow origin "$LEDE_BRANCH"; then
             echo '::warning::无法补齐 LEDE 工具链路径历史，将运行独立工具链 Job。'
             echo "available=$AVAILABLE" >> "$GITHUB_OUTPUT"
             exit 0
