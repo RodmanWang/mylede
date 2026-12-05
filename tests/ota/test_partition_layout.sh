@@ -39,27 +39,27 @@ fi
 
 # The configured 256 MiB / 4096 MiB layout is accepted when the raw
 # partition sector counts match the requested sizes exactly.
-printf '524288\\n' > "$DISK/sda1/size"
-printf '8388608\\n' > "$DISK/sda2/size"
+printf '524288\n' > "$DISK/sda1/size"
+printf '8388608\n' > "$DISK/sda2/size"
 sh "$CHECK" 256 4096
 
 # A raw partition that is even one sector below the requested size is rejected;
 # filesystem capacity shown by df(1) is deliberately not part of this check.
-printf '524287\\n' > "$DISK/sda1/size"
+printf '524287\n' > "$DISK/sda1/size"
 if sh "$CHECK" 256 4096; then
   echo "Kernel partition below 256 MiB was unexpectedly accepted." >&2
   exit 1
 fi
-printf '524288\\n' > "$DISK/sda1/size"
-printf '8388607\\n' > "$DISK/sda2/size"
+printf '524288\n' > "$DISK/sda1/size"
+printf '8388607\n' > "$DISK/sda2/size"
 if sh "$CHECK" 256 4096; then
   echo "Rootfs partition below 4096 MiB was unexpectedly accepted." >&2
   exit 1
 fi
 
 # Both target partitions smaller than the installed partitions are accepted.
-printf '131072\\n' > "$DISK/sda1/size"
-printf '917504\\n' > "$DISK/sda2/size"
+printf '131072\n' > "$DISK/sda1/size"
+printf '917504\n' > "$DISK/sda2/size"
 sh "$CHECK" 32 256
 
 echo "x86 partition capacity checks passed."
