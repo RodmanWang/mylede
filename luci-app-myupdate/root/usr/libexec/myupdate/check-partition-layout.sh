@@ -15,17 +15,33 @@ esac
 ROOT="${MYUPDATE_ROOT:-}"
 MOUNTS="${ROOT}/proc/mounts"
 [ -r "$MOUNTS" ] || fail '无法读取 /proc/mounts，不能确认当前根分区设备'
-# LEDE x86 combined EFI images use partition 1 for boot/kernel and partition 2 for rootfs.
-ROOT_DEVICE="$(awk '$2 == "/rom" { print $1; exit }' "$MOUNTS")"
-case "$ROOT_DEVICE" in
-	/dev/*) ;;
-	*) fail "无法从 /rom 挂载记录识别根分区设备：${ROOT_DEVICE:-缺失}";;
-esac
-DEVICE_PATH="${ROOT}$ROOT_DEVICE"
-DEVICE_REAL="$(readlink -f "$DEVICE_PATH" 2>/dev/null || true)"
-[ -n "$DEVICE_REAL" ] || fail "无法解析根分区设备：$ROOT_DEVICE"
-ROOT_PART="${DEVICE_REAL##*/}"
-ROOT_SYSFS="$(readlink -f "${ROOT}/sys/class/block/$ROOT_PART" 2>/dev/null || true)"
+# Resolve /rom through mountinfo's kernel-provided major:minor device number.
+# The mount source may be the synthetic /dev/root node, whose symlink target
+# is not reliable on every x86 image. /sys/dev/block maps the device number
+# directly to the backing block device (including its partition metadata).
+MOUNTINFO="${ROOT}/proc/self/mountinfo"
+ROOT_SYSFS=''
+if [ -r "$MOUNTINFO" ]; then
+	ROOT_DEVICE_NUMBER="$(awk '$5 == "/rom" { print $3; exit }' "$MOUNTINFO")"
+	case "$ROOT_DEVICE_NUMBER" in
+		[0-9]*:[0-9]*) ;;
+		*) fail "无法从 /rom mountinfo 记录识别块设备编号：${ROOT_DEVICE_NUMBER:-缺失}";;
+	esac
+	ROOT_SYSFS="$(readlink -f "${ROOT}/sys/dev/block/$ROOT_DEVICE_NUMBER" 2>/dev/null || true)"
+	[ -n "$ROOT_SYSFS" ] || fail "无法通过 sysfs 设备编号解析 /rom 对应设备：$ROOT_DEVICE_NUMBER"
+else
+	# Compatibility fallback for systems without mountinfo.
+	ROOT_DEVICE="$(awk '$2 == "/rom" { print $1; exit }' "$MOUNTS")"
+	case "$ROOT_DEVICE" in
+		/dev/*) ;;
+		*) fail "无法从 /rom 挂载记录识别根分区设备：${ROOT_DEVICE:-缺失}";;
+	esac
+	DEVICE_PATH="${ROOT}$ROOT_DEVICE"
+	DEVICE_REAL="$(readlink -f "$DEVICE_PATH" 2>/dev/null || true)"
+	[ -n "$DEVICE_REAL" ] || fail "无法解析根分区设备：$ROOT_DEVICE"
+	ROOT_PART="${DEVICE_REAL##*/}"
+	ROOT_SYSFS="$(readlink -f "${ROOT}/sys/class/block/$ROOT_PART" 2>/dev/null || true)"
+fi
 [ -n "$ROOT_SYSFS" ] && [ -f "$ROOT_SYSFS/partition" ] || fail '根分区没有对应的 sysfs 分区信息'
 ROOT_NUMBER="$(cat "$ROOT_SYSFS/partition")"
 [ "$ROOT_NUMBER" = 2 ] || fail "当前 /rom 位于分区 $ROOT_NUMBER，而 MyLEDE x86 EFI 镜像要求根文件系统位于分区 2"
