@@ -1872,15 +1872,29 @@ jobs:
           - LuCI App SmartDNS: [${LUCI_APP_SMARTDNS_COMMIT:0:7}](https://github.com/${LUCI_APP_SMARTDNS_REPO}/commit/${LUCI_APP_SMARTDNS_COMMIT})
           - OpenClash: [${OPENCLASH_COMMIT:0:7}](https://github.com/${OPENCLASH_REPO}/commit/${OPENCLASH_COMMIT})
           EOF
-          # Publish the artifact produced by this run. Exact upstream source
-          # commits are recorded in manifest.json; a later main commit must not
-          # invalidate an already successful build. Let the Releases API target
-          # the current default-branch head without rechecking GITHUB_SHA.
+          # Keep the signed OTA metadata in an HTML comment in the Release body.
+          # GitHub's rendered page hides this block, while the Release API returns
+          # it to MyUpdate for signature verification. The only downloadable
+          # Release asset is the firmware image.
+          MANIFEST_B64="$(base64 < release-input/manifest.json | tr -d '\\n')"
+          SIGNATURE_B64="$(base64 < release-input/manifest.minisig | tr -d '\\n')"
+          [[ -n "$MANIFEST_B64" && -n "$SIGNATURE_B64" ]] || {
+            echo '::error::无法编码 OTA Manifest 或签名。'
+            exit 1
+          }
+          cat >> release-input/release-notes.md <<EOF
 
+          <!-- MYLEDE_OTA_METADATA_V1
+          manifest.json.base64:$MANIFEST_B64
+          manifest.minisig.base64:$SIGNATURE_B64
+          -->
+          EOF
+
+          # Publish only the firmware image as a downloadable Release asset.
+          # The signed manifest and signature remain available to MyUpdate via
+          # the hidden Release-body metadata block above.
           gh release create "$RELEASE_TAG" \
             "$IMAGE" \
-            release-input/manifest.json \
-            release-input/manifest.minisig \
             --repo "$GITHUB_REPOSITORY" \
             --title "MyLEDE ${RELEASE_VERSION}" \
             --notes-file release-input/release-notes.md \
