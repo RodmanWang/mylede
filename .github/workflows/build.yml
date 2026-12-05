@@ -568,9 +568,9 @@ jobs:
             fi
           fi
 
-          TOOLCHAIN_HASH="$(git -C "$LEDE_PREFLIGHT_REPO" log --pretty=tformat:%h -n1 "$LEDE_COMMIT" -- tools toolchain)"
-          if [[ ! "$TOOLCHAIN_HASH" =~ ^[0-9a-f]{7,40}$ ]]; then
-            echo '::warning::无法解析 LEDE 工具链缓存版本标识，将运行独立工具链 Job。'
+          if ! TOOLCHAIN_HASH="$(git -C "$LEDE_PREFLIGHT_REPO" log --pretty=tformat:%h -n1 "$LEDE_COMMIT" -- tools toolchain 2>/dev/null)" \
+              || [[ ! "$TOOLCHAIN_HASH" =~ ^[0-9a-f]{7,40}$ ]]; then
+            echo '::warning::无法解析 LEDE 工具链路径历史版本标识，将运行独立工具链 Job。'
             echo "available=$AVAILABLE" >> "$GITHUB_OUTPUT"
             exit 0
           fi
