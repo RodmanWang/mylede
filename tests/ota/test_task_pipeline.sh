@@ -41,7 +41,7 @@ while [ "$#" -gt 0 ]; do
 done
 case "$EXPR" in
 	*@.tag_name*) printf '%s\n' v2.0.0 ;;
-	*@.body*) cat "$MYUPDATE_RUNTIME_DIR/release-body" ;;
+	*@.body*) cat "$MYUPDATE_RUNTIME_DIR/release-body-fixture" ;;
 	*@.assets*name*) printf '%s\n' firmware.bin ;;
 	*@.assets*id*) printf '%s\n' 103 ;;
 	*@.state*) sed -n 's/.*"state":"\([^"]*\)".*/\1/p' "$FILE" ;;
@@ -55,7 +55,7 @@ SIGNATURE_B64="$(printf '%s\n' 'fixture-signature' | base64 | tr -d '\n')"
 cat > "$TMP/libexec/github-api.sh" <<EOF
 #!/bin/sh
 [ "\${MYUPDATE_TEST_DELAY:-0}" = 0 ] || sleep "\$MYUPDATE_TEST_DELAY"
-cat > "\$MYUPDATE_RUNTIME_DIR/release-body" <<BODY
+cat > "\$MYUPDATE_RUNTIME_DIR/release-body-fixture" <<BODY
 <!-- MYLEDE_OTA_METADATA_V1
 manifest.json.base64:$MANIFEST_B64
 manifest.minisig.base64:$SIGNATURE_B64
