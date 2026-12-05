@@ -40,8 +40,9 @@ while [ "$#" -gt 0 ]; do
 done
 case "$EXPR" in
 	*@.tag_name*) printf '%s\n' v2.0.0 ;;
-	*@.assets*name*) printf '%s\n' manifest.json manifest.minisig firmware.bin ;;
-	*@.assets*id*) printf '%s\n' 101 102 103 ;;
+	*@.body*) cat "$MYUPDATE_RUNTIME_DIR/release-body" ;;
+	*@.assets*name*) printf '%s\n' firmware.bin ;;
+	*@.assets*id*) printf '%s\n' 103 ;;
 	*@.state*) sed -n 's/.*"state":"\([^"]*\)".*/\1/p' "$FILE" ;;
 	*@.valid*) printf '%s\n' true ;;
 	*@.task_id*) sed -n 's/.*"task_id":"\([^"]*\)".*/\1/p' "$FILE" ;;
@@ -53,7 +54,13 @@ SIGNATURE_B64="$(printf '%s\n' 'fixture-signature' | base64 | tr -d '\n')"
 cat > "$TMP/libexec/github-api.sh" <<EOF
 #!/bin/sh
 [ "\${MYUPDATE_TEST_DELAY:-0}" = 0 ] || sleep "\$MYUPDATE_TEST_DELAY"
-printf '%s\\n' '{"tag_name":"v2.0.0","body":"<!-- MYLEDE_OTA_METADATA_V1\\nmanifest.json.base64:$MANIFEST_B64\\nmanifest.minisig.base64:$SIGNATURE_B64\\n-->","assets":[{"name":"firmware.bin","id":103}]}' > "\$MYUPDATE_RUNTIME_DIR/release.json"
+cat > "\$MYUPDATE_RUNTIME_DIR/release-body" <<BODY
+<!-- MYLEDE_OTA_METADATA_V1
+manifest.json.base64:$MANIFEST_B64
+manifest.minisig.base64:$SIGNATURE_B64
+-->
+BODY
+printf '%s\n' '{"tag_name":"v2.0.0","assets":[{"name":"firmware.bin","id":103}]}' > "\$MYUPDATE_RUNTIME_DIR/release.json"
 EOF
 
 cat > "$TMP/libexec/github-download-asset.sh" <<'EOF'
