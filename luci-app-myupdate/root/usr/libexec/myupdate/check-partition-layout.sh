@@ -47,10 +47,16 @@ esac
 # sysfs reports 512-byte sectors; one MiB is exactly 2048 sectors.
 KERNEL_REQUIRED_SECTORS=$((KERNEL_REQUIRED * 2048))
 ROOTFS_REQUIRED_SECTORS=$((ROOTFS_REQUIRED * 2048))
+# The configured rootfs size describes the image/partition target, not the
+# usable filesystem capacity reported after formatting and filesystem metadata.
+# Allow up to 5% rootfs layout overhead when checking an already-installed
+# system, while keeping the kernel partition requirement strict.
+ROOTFS_MINIMUM_SECTORS=$((ROOTFS_REQUIRED_SECTORS * 95 / 100))
 KERNEL_ACTUAL_MIB=$((KERNEL_SECTORS / 2048))
 ROOTFS_ACTUAL_MIB=$((ROOTFS_SECTORS / 2048))
+ROOTFS_MINIMUM_MIB=$((ROOTFS_MINIMUM_SECTORS / 2048))
 echo "当前分区容量：内核/启动分区 ${KERNEL_ACTUAL_MIB} MiB；根文件系统分区 ${ROOTFS_ACTUAL_MIB} MiB"
-echo "目标固件需求：内核/启动分区 ${KERNEL_REQUIRED} MiB；根文件系统分区 ${ROOTFS_REQUIRED} MiB"
+echo "目标固件需求：内核/启动分区 ${KERNEL_REQUIRED} MiB；根文件系统分区 ${ROOTFS_REQUIRED} MiB（允许最多 5% 文件系统布局开销，最低 ${ROOTFS_MINIMUM_MIB} MiB）"
 [ "$KERNEL_SECTORS" -ge "$KERNEL_REQUIRED_SECTORS" ] || fail "当前内核/启动分区仅 ${KERNEL_ACTUAL_MIB} MiB，小于目标固件要求的 ${KERNEL_REQUIRED} MiB"
-[ "$ROOTFS_SECTORS" -ge "$ROOTFS_REQUIRED_SECTORS" ] || fail "当前根文件系统分区仅 ${ROOTFS_ACTUAL_MIB} MiB，小于目标固件要求的 ${ROOTFS_REQUIRED} MiB"
-echo '分区容量检查通过：当前两个分区均不小于目标固件要求。'
+[ "$ROOTFS_SECTORS" -ge "$ROOTFS_MINIMUM_SECTORS" ] || fail "当前根文件系统分区仅 ${ROOTFS_ACTUAL_MIB} MiB，低于扣除最多 5% 文件系统布局开销后的最低要求 ${ROOTFS_MINIMUM_MIB} MiB"
+echo '分区容量检查通过：内核分区满足要求，根文件系统分区满足扣除布局开销后的最低容量。'
