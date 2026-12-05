@@ -558,11 +558,14 @@ jobs:
           # Match clone-pinned-lede.sh: fetch blobless history so this probe
           # derives exactly the same path-history key as the toolchain job.
           LEDE_BRANCH="${LEDE_REF#refs/heads/}"
-          if [[ "$(git -C "$LEDE_PREFLIGHT_REPO" rev-parse --is-shallow-repository)" == 'true' ]] \
-              && ! git -C "$LEDE_PREFLIGHT_REPO" fetch --filter=blob:none --unshallow origin "$LEDE_BRANCH"; then
-            echo '::warning::无法补齐 LEDE 工具链路径历史，将运行独立工具链 Job。'
-            echo "available=$AVAILABLE" >> "$GITHUB_OUTPUT"
-            exit 0
+          if [[ "$(git -C "$LEDE_PREFLIGHT_REPO" rev-parse --is-shallow-repository)" == 'true' ]]; then
+            if ! timeout --signal=TERM --kill-after=30s 8m \
+                git -C "$LEDE_PREFLIGHT_REPO" fetch --filter=blob:none --unshallow origin "$LEDE_BRANCH" \
+                || [[ "$(git -C "$LEDE_PREFLIGHT_REPO" rev-parse --is-shallow-repository)" == 'true' ]]; then
+              echo '::warning::补齐 LEDE 工具链路径历史失败、超时或仍为浅克隆，将运行独立工具链 Job。'
+              echo "available=$AVAILABLE" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
           fi
 
           TOOLCHAIN_HASH="$(git -C "$LEDE_PREFLIGHT_REPO" log --pretty=tformat:%h -n1 "$LEDE_COMMIT" -- tools toolchain)"
@@ -576,7 +579,7 @@ jobs:
           MIXKEY="ubuntu-24.04-x86_64-$CONFIG_HASH"
           CACHE_KEY="${MIXKEY}-cache-openwrt-${TOOLCHAIN_HASH}"
 
-          if CACHE_ENTRIES="$(gh cache list --repo "$GITHUB_REPOSITORY" --key "$CACHE_KEY" --limit 100 --json key,ref 2>/dev/null)"; then
+          if CACHE_ENTRIES="$(timeout 30s gh cache list --repo "$GITHUB_REPOSITORY" --key "$CACHE_KEY" --limit 100 --json key,ref 2>/dev/null)"; then
             if python3 - "$CACHE_ENTRIES" "$CACHE_KEY" "$GITHUB_REF" <<'PY'
           import json, sys
           entries = json.loads(sys.argv[1])
@@ -598,7 +601,7 @@ jobs:
 
           if [[ "$AVAILABLE" != 'true' ]]; then
             ASSET_NAME="toolchain-${MIXKEY}-${TOOLCHAIN_HASH}.tar.zst"
-            if gh release view toolchain-cache --repo "$GITHUB_REPOSITORY" \
+            if timeout 30s gh release view toolchain-cache --repo "$GITHUB_REPOSITORY" \
                 --json assets --jq '.assets[].name' 2>/dev/null | grep -Fxq "$ASSET_NAME"; then
               AVAILABLE=true
               echo "已找到匹配的 Release 工具链备用缓存：$ASSET_NAME"
