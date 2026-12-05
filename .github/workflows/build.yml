@@ -1876,8 +1876,8 @@ jobs:
           # GitHub's rendered page hides this block, while the Release API returns
           # it to MyUpdate for signature verification. The only downloadable
           # Release asset is the firmware image.
-          MANIFEST_B64="$(base64 < release-input/manifest.json | tr -d '\\n')"
-          SIGNATURE_B64="$(base64 < release-input/manifest.minisig | tr -d '\\n')"
+          MANIFEST_B64="$(base64 < release-input/manifest.json | tr -d '\n')"
+          SIGNATURE_B64="$(base64 < release-input/manifest.minisig | tr -d '\n')"
           [[ -n "$MANIFEST_B64" && -n "$SIGNATURE_B64" ]] || {
             echo '::error::无法编码 OTA Manifest 或签名。'
             exit 1
