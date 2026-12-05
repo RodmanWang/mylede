@@ -59,6 +59,7 @@ jobs:
       lede_ref: ${{ steps.detect.outputs.lede_ref }}
       fingerprint: ${{ steps.detect.outputs.fingerprint }}
       skip_build: ${{ steps.decision.outputs.skip_build }}
+      toolchain_cache_available: ${{ steps.toolchain_cache_probe.outputs.available }}
       last_kernel_partsize: ${{ steps.last_partition_defaults.outputs.kernel_partsize }}
       last_rootfs_partsize: ${{ steps.last_partition_defaults.outputs.rootfs_partsize }}
       last_upstream_kernel_partsize: ${{ steps.last_partition_defaults.outputs.upstream_kernel_partsize }}
@@ -534,10 +535,74 @@ jobs:
             echo '源码版本已变化，或不存在成功编译标记，需要开始编译。'
           fi
 
+      - name: 探测当前 LEDE 版本的工具链缓存
+        id: toolchain_cache_probe
+        if: steps.decision.outputs.skip_build != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LEDE_PREFLIGHT_REPO: ${{ runner.temp }}/lede-preflight
+          LEDE_COMMIT: ${{ steps.detect.outputs.lede_commit }}
+          REBUILD_TOOLCHAIN: ${{ inputs.rebuild_toolchain }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          AVAILABLE=false
+
+          if [[ "$REBUILD_TOOLCHAIN" == 'true' ]]; then
+            echo '已请求强制重建工具链，本次不复用现有缓存。'
+            echo "available=$AVAILABLE" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          # The preflight checkout is shallow. Deepen it enough to resolve the
+          # same last-change commit used by cachewrtbuild and the toolchain job.
+          # If history cannot be resolved, prefer the safe cold-toolchain path.
+          if ! git -C "$LEDE_PREFLIGHT_REPO" fetch --no-tags --deepen=200 origin "$LEDE_COMMIT"; then
+            echo '::warning::无法补齐 LEDE 工具链路径历史，将运行独立工具链 Job。'
+            echo "available=$AVAILABLE" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          TOOLCHAIN_HASH="$(git -C "$LEDE_PREFLIGHT_REPO" log --pretty=tformat:%h -n1 "$LEDE_COMMIT" -- tools toolchain)"
+          if [[ ! "$TOOLCHAIN_HASH" =~ ^[0-9a-f]{7,40}$ ]]; then
+            echo '::warning::无法解析 LEDE 工具链缓存版本标识，将运行独立工具链 Job。'
+            echo "available=$AVAILABLE" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          CONFIG_HASH="$(sha256sum scripts/04-configure.sh .github/ci/install-build-deps.sh .github/ci/build-lede-cmake-host-tool.sh | sha256sum | awk '{print $1}')"
+          MIXKEY="ubuntu-24.04-x86_64-$CONFIG_HASH"
+          CACHE_KEY="${MIXKEY}-cache-openwrt-${TOOLCHAIN_HASH}"
+
+          if CACHE_KEYS="$(gh cache list --repo "$GITHUB_REPOSITORY" --key "$CACHE_KEY" --limit 100 --json key --jq '.[].key' 2>/dev/null)"; then
+            if grep -Fxq "$CACHE_KEY" <<< "$CACHE_KEYS"; then
+              AVAILABLE=true
+              echo "已找到匹配的 Actions 工具链缓存：$CACHE_KEY"
+            fi
+          else
+            echo '::warning::无法查询 Actions 缓存列表，继续检查 Release 备用缓存。'
+          fi
+
+          if [[ "$AVAILABLE" != 'true' ]]; then
+            ASSET_NAME="toolchain-${MIXKEY}-${TOOLCHAIN_HASH}.tar.zst"
+            if gh release view toolchain-cache --repo "$GITHUB_REPOSITORY" \
+                --json assets --jq '.assets[].name' 2>/dev/null | grep -Fxq "$ASSET_NAME"; then
+              AVAILABLE=true
+              echo "已找到匹配的 Release 工具链备用缓存：$ASSET_NAME"
+            fi
+          fi
+
+          echo "available=$AVAILABLE" >> "$GITHUB_OUTPUT"
+          if [[ "$AVAILABLE" == 'true' ]]; then
+            echo '工具链缓存可用，固件 Job 将直接恢复缓存并编译。'
+          else
+            echo '未确认存在匹配缓存，将运行独立工具链 Job，避免固件 Job 内冷编译工具链。'
+          fi
+
   toolchain:
     name: 构建任务一：恢复或编译 LEDE 主机工具与交叉编译工具链
     needs: source_check
-    if: needs.source_check.outputs.skip_build != 'true'
+    if: needs.source_check.outputs.skip_build != 'true' && needs.source_check.outputs.toolchain_cache_available != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 350
     permissions:
@@ -824,7 +889,17 @@ jobs:
   firmware:
     name: 构建任务二：编译软件源、软件包、内核与固件
     needs: [source_check, toolchain]
-    if: needs.source_check.outputs.skip_build != 'true'
+    if: >-
+      always() &&
+      needs.source_check.result == 'success' &&
+      needs.source_check.outputs.skip_build != 'true' &&
+      (
+        needs.toolchain.result == 'success' ||
+        (
+          needs.toolchain.result == 'skipped' &&
+          needs.source_check.outputs.toolchain_cache_available == 'true'
+        )
+      )
     runs-on: ubuntu-24.04
     timeout-minutes: 360
     env:
