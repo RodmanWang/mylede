@@ -141,7 +141,7 @@ export MYUPDATE_TEST_SYSUPGRADE_BIN="$TMP/bin/sysupgrade"
 export MYUPDATE_TEST_SYSUPGRADE_PID="$TMP/sysupgrade.pid"
 
 run_task() {
-	MYUPDATE_TASK_ID="$2" sh "$TASK" "$1"
+	MYUPDATE_TASK_ID="$2" sh -x "$TASK" "$1" || { cat "$MYUPDATE_RUNTIME_DIR/status.json" 2>/dev/null || true; return 1; }
 }
 
 # Check: request reaches the checked terminal state with its own task ID.
