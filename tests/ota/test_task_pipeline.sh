@@ -2,6 +2,7 @@
 set -eu
 
 ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)"
+sh "$ROOT/tests/ota/test_release_metadata.sh"
 TASK="$ROOT/luci-app-myupdate/root/usr/libexec/myupdate/task.sh"
 TMP="$(mktemp -d)"
 cleanup() { rm -rf "$TMP"; }
@@ -40,29 +41,38 @@ while [ "$#" -gt 0 ]; do
 done
 case "$EXPR" in
 	*@.tag_name*) printf '%s\n' v2.0.0 ;;
-	*@.assets*name*) printf '%s\n' manifest.json manifest.minisig firmware.bin ;;
-	*@.assets*id*) printf '%s\n' 101 102 103 ;;
+	*@.body*) cat "$MYUPDATE_RUNTIME_DIR/release-body-fixture" ;;
+	*@.assets*name*) printf '%s\n' firmware.bin ;;
+	*@.assets*id*) printf '%s\n' 103 ;;
 	*@.state*) sed -n 's/.*"state":"\([^"]*\)".*/\1/p' "$FILE" ;;
 	*@.valid*) printf '%s\n' true ;;
 	*@.task_id*) sed -n 's/.*"task_id":"\([^"]*\)".*/\1/p' "$FILE" ;;
 esac
 EOF
 
-cat > "$TMP/libexec/github-api.sh" <<'EOF'
+MANIFEST_B64="$(printf '%s\n' '{"fixture":"manifest"}' | base64 | tr -d '\n')"
+SIGNATURE_B64="$(printf '%s\n' 'fixture-signature' | base64 | tr -d '\n')"
+cat > "$TMP/libexec/github-api.sh" <<EOF
 #!/bin/sh
-[ "${MYUPDATE_TEST_DELAY:-0}" = 0 ] || sleep "$MYUPDATE_TEST_DELAY"
-printf '%s\n' '{"tag_name":"v2.0.0","assets":[{"name":"manifest.json","id":101},{"name":"manifest.minisig","id":102},{"name":"firmware.bin","id":103}]}' > "$MYUPDATE_RUNTIME_DIR/release.json"
+[ "\${MYUPDATE_TEST_DELAY:-0}" = 0 ] || sleep "\$MYUPDATE_TEST_DELAY"
+cat > "\$MYUPDATE_RUNTIME_DIR/release-body-fixture" <<BODY
+<!-- MYLEDE_OTA_METADATA_V1
+manifest.json.base64:$MANIFEST_B64
+manifest.minisig.base64:$SIGNATURE_B64
+-->
+BODY
+printf '%s\n' '{"tag_name":"v2.0.0","assets":[{"name":"firmware.bin","id":103}]}' > "\$MYUPDATE_RUNTIME_DIR/release.json"
 EOF
 
 cat > "$TMP/libexec/github-download-asset.sh" <<'EOF'
 #!/bin/sh
 case "$4" in
-	101) printf '%s\n' '{"fixture":"manifest"}' > "$5" ;;
-	102) printf '%s\n' 'fixture-signature' > "$5" ;;
-	103) cp "$MYUPDATE_TEST_IMAGE" "$5" ;;
-	*) exit 2 ;;
+    103) cp "$MYUPDATE_TEST_IMAGE" "$5" ;;
+    *) exit 2 ;;
 esac
 EOF
+
+cp "$ROOT/luci-app-myupdate/root/usr/libexec/myupdate/extract-release-metadata.sh" "$TMP/libexec/extract-release-metadata.sh"
 
 cat > "$TMP/libexec/verify-manifest.sh" <<'EOF'
 #!/bin/sh
@@ -131,7 +141,7 @@ export MYUPDATE_TEST_SYSUPGRADE_BIN="$TMP/bin/sysupgrade"
 export MYUPDATE_TEST_SYSUPGRADE_PID="$TMP/sysupgrade.pid"
 
 run_task() {
-	MYUPDATE_TASK_ID="$2" sh "$TASK" "$1"
+	MYUPDATE_TASK_ID="$2" sh "$TASK" "$1" || { cat "$MYUPDATE_RUNTIME_DIR/status.json" 2>/dev/null || true; return 1; }
 }
 
 # Check: request reaches the checked terminal state with its own task ID.
