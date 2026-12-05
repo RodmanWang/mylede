@@ -585,15 +585,6 @@ jobs:
             echo '::warning::无法查询 Actions 缓存列表，继续检查 Release 备用缓存。'
           fi
 
-          if [[ "$AVAILABLE" != 'true' ]]; then
-            ASSET_NAME="toolchain-${MIXKEY}-${TOOLCHAIN_HASH}.tar.zst"
-            if gh release view toolchain-cache --repo "$GITHUB_REPOSITORY" \
-                --json assets --jq '.assets[].name' 2>/dev/null | grep -Fxq "$ASSET_NAME"; then
-              AVAILABLE=true
-              echo "已找到匹配的 Release 工具链备用缓存：$ASSET_NAME"
-            fi
-          fi
-
           echo "available=$AVAILABLE" >> "$GITHUB_OUTPUT"
           if [[ "$AVAILABLE" == 'true' ]]; then
             echo '工具链缓存可用，固件 Job 将直接恢复缓存并编译。'
