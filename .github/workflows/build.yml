@@ -576,13 +576,24 @@ jobs:
           MIXKEY="ubuntu-24.04-x86_64-$CONFIG_HASH"
           CACHE_KEY="${MIXKEY}-cache-openwrt-${TOOLCHAIN_HASH}"
 
-          if CACHE_KEYS="$(gh cache list --repo "$GITHUB_REPOSITORY" --key "$CACHE_KEY" --limit 100 --json key --jq '.[].key' 2>/dev/null)"; then
-            if grep -Fxq "$CACHE_KEY" <<< "$CACHE_KEYS"; then
+          if CACHE_ENTRIES="$(gh cache list --repo "$GITHUB_REPOSITORY" --key "$CACHE_KEY" --limit 100 --json key,ref 2>/dev/null)"; then
+            if python3 - "$CACHE_ENTRIES" "$CACHE_KEY" "$GITHUB_REF" <<'PY'
+          import json, sys
+          entries = json.loads(sys.argv[1])
+          expected_key = sys.argv[2]
+          current_ref = sys.argv[3]
+          allowed_refs = {current_ref, "refs/heads/main"}
+          raise SystemExit(0 if any(
+              item.get("key") == expected_key and item.get("ref") in allowed_refs
+              for item in entries
+          ) else 1)
+          PY
+            then
               AVAILABLE=true
-              echo "已找到匹配的 Actions 工具链缓存：$CACHE_KEY"
+              echo "已找到当前分支或默认分支可恢复的 Actions 工具链缓存：$CACHE_KEY"
             fi
           else
-            echo '::warning::无法查询 Actions 缓存列表，继续检查 Release 备用缓存。'
+            echo '::warning::无法查询 Actions 缓存列表，将运行独立工具链 Job。'
           fi
 
           echo "available=$AVAILABLE" >> "$GITHUB_OUTPUT"
