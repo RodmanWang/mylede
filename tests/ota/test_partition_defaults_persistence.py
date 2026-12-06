@@ -26,16 +26,16 @@ class PartitionDefaultsPersistenceTests(unittest.TestCase):
             "        type: string\n"
             "        required: false\n"
             "        default: '256'\n"
-            "      rootfs_partsize:\\n"
-            "        description: old rootfs hint\\n"
-            "        type: string\\n"
-            "        required: false\\n"
-            "        default: '4096'\\n"
-            "      lan_ip:\\n"
-            "        description: old LAN hint\\n"
-            "        type: string\\n"
-            "        required: false\\n"
-            "        default: '192.168.23.1'\\n",
+            "      rootfs_partsize:\n"
+            "        description: old rootfs hint\n"
+            "        type: string\n"
+            "        required: false\n"
+            "        default: '4096'\n"
+            "      lan_ip:\n"
+            "        description: old LAN hint\n"
+            "        type: string\n"
+            "        required: false\n"
+            "        default: '192.168.23.1'\n",
             encoding="utf-8",
         )
 
