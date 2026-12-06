@@ -102,6 +102,7 @@ required_package_patterns=(
     'zlib_*.ipk'
     'libsodium_*.ipk'
     'coreutils_*.ipk'
+    'coreutils-base64_*.ipk'
     'coreutils-sha256sum_*.ipk'
 )
 
