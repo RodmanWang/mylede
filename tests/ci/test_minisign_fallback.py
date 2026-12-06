@@ -31,6 +31,7 @@ class MinisignFallbackTests(unittest.TestCase):
             "PKG_VERSION:=" + current_version + "\n"
             "PKG_RELEASE:=1\n"
             "PKG_HASH:=" + current_hash + "\n"
+            "PKG_SOURCE:=minisign-$(PKG_VERSION).tar.gz\n"
             "MINISIGN_LOCK_VERSION := $(shell awk ... )\n"
             "MINISIGN_LOCK_HASH := $(shell awk ... )\n"
             "PKG_VERSION:=$(MINISIGN_LOCK_VERSION)\n"
@@ -171,6 +172,12 @@ class MinisignFallbackTests(unittest.TestCase):
             "PKG_SOURCE_URL:=https://github.com/jedisct1/minisign/archive/refs/tags/$(PKG_VERSION).tar.gz",
             makefile,
         )
+
+    def test_updater_preserves_project_prefixed_source_filename(self):
+        result, content, versions = self.run_update("0.11", INITIAL_HASH, "0.12", NEW_HASH)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("PKG_SOURCE:=minisign-$(PKG_VERSION).tar.gz", content)
+        self.assertNotIn("PKG_SOURCE:= $(PKG_VERSION).tar.gz", content)
 
     def test_makefile_uses_the_upstream_tag_archive_url(self):
         makefile = (ROOT / "minisign/Makefile").read_text(encoding="utf-8")
