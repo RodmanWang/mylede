@@ -1662,7 +1662,11 @@ jobs:
   publish:
     name: 构建任务三：签名清单并发布 GitHub 固件
     needs: [source_check, firmware]
-    if: needs.source_check.outputs.skip_build != 'true'
+    if: >-
+      always() &&
+      needs.source_check.result == 'success' &&
+      needs.firmware.result == 'success' &&
+      needs.source_check.outputs.skip_build != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
