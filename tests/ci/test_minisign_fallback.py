@@ -164,14 +164,22 @@ class MinisignFallbackTests(unittest.TestCase):
         self.assertIn("release-input/manifest.json", release_step)
         self.assertIn("release-input/manifest.minisig", release_step)
 
+    def test_download_cache_filename_is_project_prefixed(self):
+        makefile = (ROOT / "minisign" / "Makefile").read_text()
+        self.assertIn("PKG_SOURCE:=minisign-$(PKG_VERSION).tar.gz", makefile)
+        self.assertIn(
+            "PKG_SOURCE_URL:=https://github.com/jedisct1/minisign/archive/refs/tags/$(PKG_VERSION).tar.gz",
+            makefile,
+        )
+
     def test_makefile_uses_the_upstream_tag_archive_url(self):
         makefile = (ROOT / "minisign/Makefile").read_text(encoding="utf-8")
         versions = (ROOT / "minisign/versions.mk").read_text(encoding="utf-8")
         self.assertIn(
-            "PKG_SOURCE_URL:=https://github.com/jedisct1/minisign/archive/refs/tags",
+            "PKG_SOURCE_URL:=https://github.com/jedisct1/minisign/archive/refs/tags/$(PKG_VERSION).tar.gz",
             makefile,
         )
-        self.assertIn("PKG_SOURCE:=$(PKG_VERSION).tar.gz", makefile)
+        self.assertIn("PKG_SOURCE:=minisign-$(PKG_VERSION).tar.gz", makefile)
         version_match = re.search(r"(?m)^PKG_VERSION:=([^\s]+)$", versions)
         hash_match = re.search(r"(?m)^PKG_HASH:=([0-9a-f]{64})$", versions)
         self.assertIsNotNone(version_match, "versions.mk must define one literal PKG_VERSION")

@@ -20,8 +20,9 @@ PKG_VERSION:=$(MINISIGN_LOCK_VERSION)
 PKG_HASH:=$(MINISIGN_LOCK_HASH)
 endif
 
-PKG_SOURCE:=$(PKG_VERSION).tar.gz
-PKG_SOURCE_URL:=https://github.com/jedisct1/minisign/archive/refs/tags
+# Keep a project-prefixed cache filename while downloading the exact upstream tag archive.
+PKG_SOURCE:=minisign-$(PKG_VERSION).tar.gz
+PKG_SOURCE_URL:=https://github.com/jedisct1/minisign/archive/refs/tags/$(PKG_VERSION).tar.gz
 
 PKG_LICENSE:=ISC
 PKG_LICENSE_FILES:=LICENSE

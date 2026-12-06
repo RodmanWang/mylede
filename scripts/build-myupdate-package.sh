@@ -52,7 +52,7 @@ if [[ ! -f "$TOPDIR/.config" ]]; then
 fi
 
 # Select both packages as modules; defconfig will resolve their dependencies.
-for package_config in CONFIG_PACKAGE_minisign "$PACKAGE_CONFIG"; do
+for package_config in CONFIG_PACKAGE_minisign "$PACKAGE_CONFIG" CONFIG_PACKAGE_coreutils-base64 CONFIG_PACKAGE_coreutils-sha256sum; do
     sed -i \
         -e "/^${package_config}=/d" \
         -e "/^# ${package_config} is not set$/d" \
@@ -73,11 +73,20 @@ make defconfig V=s
 grep -qx 'CONFIG_PACKAGE_minisign=m' .config || fail "无法启用 minisign；请检查 libsodium 包定义及 feeds."
 grep -qx '# CONFIG_LIBSODIUM_MINIMAL is not set' .config || fail "无法关闭 libsodium minimal 模式；Minisign 需要 scrypt API。"
 grep -qx "${PACKAGE_CONFIG}=m" .config || fail "无法启用 luci-app-myupdate；请检查包定义和依赖。"
+grep -qx 'CONFIG_PACKAGE_coreutils-base64=m' .config || fail "无法启用 coreutils-base64；请检查 packages feed。"
+grep -qx 'CONFIG_PACKAGE_coreutils-sha256sum=m' .config || fail "无法启用 coreutils-sha256sum；请检查 packages feed。"
 echo "已确认配置："
 grep -E '^CONFIG_PACKAGE_(minisign|luci-app-myupdate)=m$' .config
 
 make tools/install V=s -j2
 make toolchain/install V=s -j2
+
+# Build the GNU coreutils applets required at runtime by MyUpdate. Selecting
+# the applets in .config is not enough for this standalone package workflow:
+# compile the feed package explicitly so their IPKs are exported below.
+COREUTILS_PATH="package/feeds/packages/coreutils"
+[[ -f "$TOPDIR/$COREUTILS_PATH/Makefile" ]] || fail "找不到 coreutils 包定义：$COREUTILS_PATH/Makefile"
+make "$COREUTILS_PATH/compile" V=s -j1
 
 # Rebuild libsodium without its minimal feature set before compiling Minisign.
 LIBSODIUM_PATH="package/feeds/packages/libsodium"
