@@ -145,10 +145,10 @@ done
 # Recreate the dedicated output directory so stale IPKs from earlier
 # builds cannot leak into the offline repository.
 mkdir -p "$OUTPUT_DIR"
-find "$OUTPUT_DIR" -maxdepth 1 -type f \\
-    \\( -name '*.ipk' -o -name 'Packages' -o -name 'Packages.gz' \\
-       -o -name 'install-myupdate.sh' -o -name 'SHA256SUMS' \\
-       -o -name 'myupdate-offline.tar.gz' \\) -delete
+find "$OUTPUT_DIR" -maxdepth 1 -type f \
+    \( -name '*.ipk' -o -name 'Packages' -o -name 'Packages.gz' \
+       -o -name 'install-myupdate.sh' -o -name 'SHA256SUMS' \
+       -o -name 'myupdate-offline.tar.gz' \) -delete
 
 for package in "${packages[@]}"; do
     cp -f "$package" "$OUTPUT_DIR/"
@@ -217,7 +217,7 @@ chmod 0755 "$OUTPUT_DIR/install-myupdate.sh"
 (
     cd "$OUTPUT_DIR"
     sha256sum ./*.ipk Packages Packages.gz install-myupdate.sh > SHA256SUMS
-    tar -czf "$OUTPUT_DIR/myupdate-offline.tar.gz" \\
+    tar -czf "$OUTPUT_DIR/myupdate-offline.tar.gz" \
         ./*.ipk Packages Packages.gz install-myupdate.sh SHA256SUMS
 )
 
