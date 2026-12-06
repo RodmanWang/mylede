@@ -491,10 +491,10 @@ jobs:
           address, workflow_path = sys.argv[1], Path(sys.argv[2])
           workflow = workflow_path.read_text(encoding="utf-8")
           pattern = re.compile(
-              r"(^      lan_ip:\\n"
-              r"        description: [^\\n]*\\n"
-              r"        type: string\\n"
-              r"        required: false\\n"
+              r"(^      lan_ip:\n"
+              r"        description: [^\n]*\n"
+              r"        type: string\n"
+              r"        required: false\n"
               r"        default: ')[^']+(')",
               re.MULTILINE,
           )
