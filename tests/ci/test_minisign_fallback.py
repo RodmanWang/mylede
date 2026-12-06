@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Tests for advancing the standalone Minisign fallback after successful release."""
 import json
+import re
 import subprocess
 import sys
 import tempfile
