@@ -4,14 +4,20 @@ umask 077
 
 R="${MYUPDATE_RUNTIME_DIR:-/tmp/myupdate}"
 CONFIG_DIR="${MYUPDATE_CONFIG_DIR:-/etc/myupdate}"
+SERVICE_DIR="${MYUPDATE_SERVICE_DIR:-/var/run/myupdate}"
 LAST_RUN="${MYUPDATE_LAST_RUN_FILE:-$CONFIG_DIR/last-auto-upgrade-date}"
 TASK_SCRIPT="${MYUPDATE_TASK_SCRIPT:-/usr/libexec/myupdate/task.sh}"
-mkdir -p "$R" "$CONFIG_DIR"
-chmod 700 "$R" "$CONFIG_DIR"
-IFS=' ' read -r SCHEDULER_PID _ < /proc/self/stat
-printf '%s\n' "$SCHEDULER_PID" > "$R/scheduler.pid"
-chmod 600 "$R/scheduler.pid"
-trap 'rm -f "$R/scheduler.pid"' EXIT
+ensure_runtime() {
+	# Keep the service heartbeat outside the user-clearable /tmp task directory.
+	mkdir -p "$R" "$CONFIG_DIR" "$SERVICE_DIR"
+	chmod 700 "$R" "$CONFIG_DIR" "$SERVICE_DIR"
+	IFS=' ' read -r SCHEDULER_PID _ < /proc/self/stat
+	printf '%s\n' "$SCHEDULER_PID" > "$SERVICE_DIR/scheduler.pid.tmp"
+	chmod 600 "$SERVICE_DIR/scheduler.pid.tmp"
+	mv -f "$SERVICE_DIR/scheduler.pid.tmp" "$SERVICE_DIR/scheduler.pid"
+}
+ensure_runtime
+trap 'rm -f "$SERVICE_DIR/scheduler.pid" "$SERVICE_DIR/scheduler.pid.tmp"' EXIT
 trap 'exit 143' HUP INT TERM
 
 recover_stale_task() {
@@ -142,6 +148,9 @@ wait_interval() {
 	while [ "$ELAPSED" -lt "$WAIT_SECONDS" ]; do
 		sleep 2
 		ELAPSED=$((ELAPSED + 2))
+		# Recreate volatile task state if /tmp/myupdate was cleared while
+		# this supervised scheduler remained alive.
+		ensure_runtime
 		process_manual_request
 	done
 }
@@ -193,6 +202,7 @@ run_auto_upgrade() {
 }
 
 while :; do
+	ensure_runtime
 	process_manual_request
 	MODE="$(uci -q get myupdate.main.upgrade_mode || echo manual)"
 	# The recurring check cadence is fixed at one day; only the daily run time is configurable.
