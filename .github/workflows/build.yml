@@ -79,9 +79,10 @@ jobs:
             for (const run of previous) {
               core.warning(`强制取消旧运行 #${run.run_number}（${run.status}，ID ${run.id}）`);
               try {
-                await github.rest.actions.forceCancelWorkflowRun({
-                  owner, repo, run_id: run.id
-                });
+                await github.request(
+                  'POST /repos/{owner}/{repo}/actions/runs/{run_id}/force-cancel',
+                  { owner, repo, run_id: run.id }
+                );
               } catch (error) {
                 const latest = await github.rest.actions.getWorkflowRun({
                   owner, repo, run_id: run.id
