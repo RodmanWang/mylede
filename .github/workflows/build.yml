@@ -44,7 +44,7 @@ permissions:
 
 concurrency:
   group: mylede-x86_64-staged-build
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   source_check:
