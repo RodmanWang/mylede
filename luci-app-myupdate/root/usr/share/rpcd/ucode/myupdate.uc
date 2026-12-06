@@ -7,6 +7,7 @@ const CONFIG = 'myupdate';
 const TOKEN = '/etc/myupdate/token';
 const STATUS = '/tmp/myupdate/status.json';
 const RUNTIME = '/tmp/myupdate';
+const SERVICE_RUNTIME = '/var/run/myupdate';
 const REQUEST = RUNTIME + '/request';
 const LOCK = RUNTIME + '/task.lock';
 
@@ -46,8 +47,9 @@ function read_status() {
 	let action = trim(fs.readfile(RUNTIME + '/task-action') || status.action || '');
 	let owner = trim(fs.readfile(RUNTIME + '/task-owner') || '');
 	let pid = trim(fs.readfile(RUNTIME + '/task.pid') || '');
-	let scheduler_pid = trim(fs.readfile(RUNTIME + '/scheduler.pid') || '');
+	let scheduler_pid = trim(fs.readfile(SERVICE_RUNTIME + '/scheduler.pid') || '');
 	let scheduler_alive = process_alive(scheduler_pid);
+	status.scheduler_running = scheduler_alive;
 
 	// A request is published before the scheduler acquires the task lock.
 	// During that window (and while the scheduler claims / dispatches it),
@@ -65,14 +67,6 @@ function read_status() {
 		status.busy = true;
 	}
 	if (fs.access(LOCK) === true) {
-		if (!scheduler_alive && action != 'upgrade' && status.state != 'upgrading') {
-			fs.writefile(RUNTIME + '/cancel', 'scheduler stopped\n');
-			fs.unlink(RUNTIME + '/progress.json');
-			status.state = 'cancelled';
-			status.message = 'MyUpdate 后台服务已停止；任务正在取消或等待服务重新启动';
-			status.busy = false;
-			return status;
-		}
 		let owner_alive = process_alive(owner);
 		let task_alive = process_alive(pid);
 		// A live upgrade PID is always protected, including sysupgrade after exec.
@@ -449,11 +443,8 @@ function start_task(action) {
 			return { ok: false, error: '已有任务正在执行（' + (active_action || '启动中') + '），请等待完成或使用“停止任务”后再操作' };
 		}
 
-		stage = '检查后台调度服务';
-		let scheduler_pid = trim(fs.readfile(RUNTIME + '/scheduler.pid') || '');
-		if (!process_alive(scheduler_pid))
-			return { ok: false, error: 'MyUpdate 后台服务未运行，请先执行 /etc/init.d/myupdate start' };
-
+		// Requests remain queued while procd is respawning the scheduler.
+		// The supervised scheduler consumes them after it returns.
 		// Do not replace a request that has already been accepted into the queue.
 		stage = '检查任务队列';
 		let queued_action = trim(fs.readfile(REQUEST + '/action') || '');

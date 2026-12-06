@@ -37,10 +37,11 @@ chmod 0755 "$TMP/bin/uci" "$TMP/bin/logger" "$TMP/fake-task.sh"
 export PATH="$TMP/bin:$PATH"
 export MYUPDATE_RUNTIME_DIR="$TMP/runtime"
 export MYUPDATE_CONFIG_DIR="$TMP/config"
+export MYUPDATE_SERVICE_DIR="$TMP/service"
 export MYUPDATE_LAST_RUN_FILE="$TMP/config/last-run"
 export MYUPDATE_TASK_SCRIPT="$TMP/fake-task.sh"
 export MYUPDATE_TEST_LOG="$TMP/task.log"
-mkdir -p "$MYUPDATE_RUNTIME_DIR"
+mkdir -p "$MYUPDATE_RUNTIME_DIR" "$MYUPDATE_SERVICE_DIR"
 
 sh "$SCHEDULER" &
 SCHED_PID="$!"
@@ -95,4 +96,24 @@ done
 	exit 1
 }
 
-echo "MyUpdate scheduler queue tests passed."
+# Clearing the volatile runtime directory must not erase the service
+# heartbeat or permanently strand the live scheduler.
+rm -rf "$MYUPDATE_RUNTIME_DIR"
+mkdir -p "$MYUPDATE_RUNTIME_DIR/request.tmp"
+printf '%s\n' upload > "$MYUPDATE_RUNTIME_DIR/request.tmp/action"
+mv "$MYUPDATE_RUNTIME_DIR/request.tmp" "$MYUPDATE_RUNTIME_DIR/request"
+attempt=0
+while [ "$attempt" -lt 8 ] && [ "$(wc -l < "$MYUPDATE_TEST_LOG" | tr -d ' ')" -lt 4 ]; do
+	sleep 1
+	attempt=$((attempt + 1))
+done
+[ "$(cat "$MYUPDATE_TEST_LOG")" = "$(printf 'check\ndownload\nupload\nupload')" ] || {
+	echo "scheduler did not recover after runtime directory deletion" >&2
+	exit 1
+}
+[ -s "$MYUPDATE_SERVICE_DIR/scheduler.pid" ] || {
+	echo "scheduler heartbeat was lost with the runtime directory" >&2
+	exit 1
+}
+
+echo "MyUpdate scheduler queue and runtime recovery tests passed."
