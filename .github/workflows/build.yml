@@ -844,10 +844,11 @@ jobs:
           import os
           import signal
           import time
+          import sys
           from pathlib import Path
 
-          root = int(os.environ.get("BUILD_PID_OVERRIDE", __import__("sys").argv[1]))
-          pgid = int(__import__("sys").argv[2])
+          root = int(sys.argv[1])
+          pgid = int(sys.argv[2])
 
           def read_process(pid):
               try:
@@ -1474,10 +1475,11 @@ jobs:
           import os
           import signal
           import time
+          import sys
           from pathlib import Path
 
-          root = int(os.environ.get("BUILD_PID_OVERRIDE", __import__("sys").argv[1]))
-          pgid = int(__import__("sys").argv[2])
+          root = int(sys.argv[1])
+          pgid = int(sys.argv[2])
 
           def read_process(pid):
               try:
