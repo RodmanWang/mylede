@@ -170,9 +170,9 @@ class MinisignFallbackTests(unittest.TestCase):
         self.assertIn("PKG_SOURCE:=minisign-$(PKG_VERSION).tar.gz", makefile)
         self.assertIn(
             "PKG_SOURCE_URL:=https://github.com/jedisct1/minisign/archive/refs/tags",
-        self.assertIn("PKG_SOURCE_URL_FILE:=$(PKG_VERSION).tar.gz", makefile)
             makefile,
         )
+        self.assertIn("PKG_SOURCE_URL_FILE:=$(PKG_VERSION).tar.gz", makefile)
 
     def test_updater_preserves_project_prefixed_source_filename(self):
         result, content, versions = self.run_update("0.11", INITIAL_HASH, "0.12", NEW_HASH)
@@ -185,11 +185,11 @@ class MinisignFallbackTests(unittest.TestCase):
         versions = (ROOT / "minisign/versions.mk").read_text(encoding="utf-8")
         self.assertIn(
             "PKG_SOURCE_URL:=https://github.com/jedisct1/minisign/archive/refs/tags",
-        self.assertIn("PKG_SOURCE_URL_FILE:=$(PKG_VERSION).tar.gz", makefile)
             makefile,
         )
+        self.assertIn("PKG_SOURCE_URL_FILE:=$(PKG_VERSION).tar.gz", makefile)
         self.assertIn("PKG_SOURCE:=minisign-$(PKG_VERSION).tar.gz", makefile)
-        version_match = re.search(r"(?m)^PKG_VERSION:=([^\s]+)$", versions)
+        version_match = re.search(r"(?m)^PKG_VERSION:=([^\\s]+)$", versions)
         hash_match = re.search(r"(?m)^PKG_HASH:=([0-9a-f]{64})$", versions)
         self.assertIsNotNone(version_match, "versions.mk must define one literal PKG_VERSION")
         self.assertIsNotNone(hash_match, "versions.mk must define one SHA-256 PKG_HASH")
