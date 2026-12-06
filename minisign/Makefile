@@ -7,10 +7,10 @@ MINISIGN_LOCK_FILE ?= /home/ubuntu/source-revisions.tsv
 MINISIGN_LOCK_VERSION := $(shell awk -F '\t' '$$1 == "MINISIGN_RELEASE" { print $$3; exit }' "$(MINISIGN_LOCK_FILE)" 2>/dev/null)
 MINISIGN_LOCK_HASH := $(shell awk -F '\t' '$$1 == "MINISIGN_RELEASE" { print $$4; exit }' "$(MINISIGN_LOCK_FILE)" 2>/dev/null)
 
-PKG_VERSION:=0.12
+PKG_VERSION:=2.0.0
 PKG_RELEASE:=1
 # Fallback digest for local builds without an Actions source lock.
-PKG_HASH:=796dce1376f9bcb1a19ece729c075c47054364355fe0c0c1ebe5104d508c7db0
+PKG_HASH:=32d44d4b093a10ee428e2fe2180e01368cb4cf23e287651c2995ecc12706cdfb
 # Apply the immutable preflight lock before deriving the source filename and URL.
 ifneq ($(strip $(MINISIGN_LOCK_VERSION)),)
 ifeq ($(strip $(MINISIGN_LOCK_HASH)),)
