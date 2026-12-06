@@ -22,7 +22,8 @@ endif
 
 # Keep a project-prefixed cache filename while downloading the exact upstream tag archive.
 PKG_SOURCE:=minisign-$(PKG_VERSION).tar.gz
-PKG_SOURCE_URL:=https://github.com/jedisct1/minisign/archive/refs/tags/$(PKG_VERSION).tar.gz
+PKG_SOURCE_URL:=https://github.com/jedisct1/minisign/archive/refs/tags
+PKG_SOURCE_URL_FILE:=$(PKG_VERSION).tar.gz
 
 PKG_LICENSE:=ISC
 PKG_LICENSE_FILES:=LICENSE
