@@ -837,34 +837,95 @@ jobs:
             'timeout --signal=INT --kill-after=30s 315m make V=1 -j"$(nproc)" tools/install toolchain/install 2>&1 | tee "$1"' \
             _ "$BUILD_LOG" &
           WATCHDOG_PID=""
+          stop_build_process_tree() {
+            # timeout may create its own process group. Walk /proc so make,
+            # compiler, tee and every descendant are stopped even across PGIDs.
+            python3 - "$BUILD_PID" "$BUILD_PGID" <<'PY'
+          import os
+          import signal
+          import time
+          from pathlib import Path
+
+          root = int(os.environ.get("BUILD_PID_OVERRIDE", __import__("sys").argv[1]))
+          pgid = int(__import__("sys").argv[2])
+
+          def read_process(pid):
+              try:
+                  raw = Path(f"/proc/{pid}/stat").read_text()
+                  tail = raw[raw.rfind(")") + 2:].split()
+                  return int(tail[1]), int(tail[19])
+              except (OSError, ValueError, IndexError):
+                  return None
+
+          def descendants():
+              parents = {}
+              starts = {}
+              for entry in Path("/proc").iterdir():
+                  if not entry.name.isdigit():
+                      continue
+                  pid = int(entry.name)
+                  info = read_process(pid)
+                  if info is not None:
+                      parents.setdefault(info[0], []).append(pid)
+                      starts[pid] = info[1]
+              found = []
+              stack = [(root, 0)]
+              seen = set()
+              while stack:
+                  pid, depth = stack.pop()
+                  if pid in seen or pid not in starts:
+                      continue
+                  seen.add(pid)
+                  found.append((pid, starts[pid], depth))
+                  stack.extend((child, depth + 1) for child in parents.get(pid, []))
+              return found
+
+          targets = descendants()
+          for pid, start, depth in sorted(targets, key=lambda item: item[2], reverse=True):
+              try:
+                  os.kill(pid, signal.SIGTERM)
+              except ProcessLookupError:
+                  pass
+              except PermissionError:
+                  pass
+
+          time.sleep(1.5)
+          for pid, start, depth in targets:
+              info = read_process(pid)
+              if info is not None and info[1] == start:
+                  try:
+                      os.kill(pid, signal.SIGKILL)
+                  except ProcessLookupError:
+                      pass
+                  except PermissionError:
+                      pass
+
+          # Also catch any process still in the original setsid group.
+          try:
+              os.killpg(pgid, signal.SIGKILL)
+          except ProcessLookupError:
+              pass
+          PY
+          }
+
           cancel_build_processes() {
             local signal="$1"
             local exit_code="$2"
             if [[ "$signal" == "INT" ]]; then
-              # GitHub sends SIGTERM about 7.5 seconds after SIGINT; keep the TERM trap armed.
+              # Keep the TERM handler armed during GitHub's cancellation grace period.
               trap - INT
               trap 'cancel_build_processes TERM 143' TERM
             else
-              trap - INT TERM
+              # Ignore repeated cancellation signals while the process tree is reaped.
+              trap '' INT TERM
             fi
-            echo "::warning::收到 GitHub Actions ${signal} 取消信号，正在停止完整编译进程组。"
-            kill -"${signal}" -- "-${BUILD_PGID}" 2>/dev/null || true
-            if [[ "$signal" == "INT" ]]; then
-              for _ in {1..5}; do
-                kill -0 -- "-${BUILD_PGID}" 2>/dev/null || break
-                sleep 1
-              done
-              kill -TERM -- "-${BUILD_PGID}" 2>/dev/null || true
-              sleep 1
-            else
-              sleep 1
-            fi
-            kill -KILL -- "-${BUILD_PGID}" 2>/dev/null || true
-            wait "$BUILD_PID" 2>/dev/null || true
+            echo "::warning::收到 GitHub Actions ${signal} 取消信号，正在终止完整编译进程树。"
+            stop_build_process_tree
             if [[ -n "$WATCHDOG_PID" ]]; then
-              kill "$WATCHDOG_PID" 2>/dev/null || true
+              kill -TERM "$WATCHDOG_PID" 2>/dev/null || true
               wait "$WATCHDOG_PID" 2>/dev/null || true
             fi
+            wait "$BUILD_PID" 2>/dev/null || true
             exit "$exit_code"
           }
           BUILD_PID=$!
@@ -874,8 +935,12 @@ jobs:
           trap 'cancel_build_processes TERM 143' TERM
 
           (
+            WATCHDOG_SLEEP_PID=""
+            trap 'if [[ -n "$WATCHDOG_SLEEP_PID" ]]; then kill "$WATCHDOG_SLEEP_PID" 2>/dev/null || true; wait "$WATCHDOG_SLEEP_PID" 2>/dev/null || true; fi; exit 0' INT TERM
             while kill -0 "$BUILD_PID" 2>/dev/null; do
-              sleep 60
+              sleep 60 &
+              WATCHDOG_SLEEP_PID=$!
+              wait "$WATCHDOG_SLEEP_PID" || exit 0
               kill -0 "$BUILD_PID" 2>/dev/null || exit 0
               AVAILABLE_KB="$(df -Pk / | awk 'NR == 2 {print $4}')"
               AVAILABLE_GB=$((AVAILABLE_KB / 1024 / 1024))
@@ -1402,34 +1467,95 @@ jobs:
             'timeout --signal=INT --kill-after=30s 300m "$1" 2>&1 | tee "$2"' \
             _ "$RUNNER_TEMP/run-firmware-build.sh" "$BUILD_LOG" &
           WATCHDOG_PID=""
+          stop_build_process_tree() {
+            # timeout may create its own process group. Walk /proc so make,
+            # compiler, tee and every descendant are stopped even across PGIDs.
+            python3 - "$BUILD_PID" "$BUILD_PGID" <<'PY'
+          import os
+          import signal
+          import time
+          from pathlib import Path
+
+          root = int(os.environ.get("BUILD_PID_OVERRIDE", __import__("sys").argv[1]))
+          pgid = int(__import__("sys").argv[2])
+
+          def read_process(pid):
+              try:
+                  raw = Path(f"/proc/{pid}/stat").read_text()
+                  tail = raw[raw.rfind(")") + 2:].split()
+                  return int(tail[1]), int(tail[19])
+              except (OSError, ValueError, IndexError):
+                  return None
+
+          def descendants():
+              parents = {}
+              starts = {}
+              for entry in Path("/proc").iterdir():
+                  if not entry.name.isdigit():
+                      continue
+                  pid = int(entry.name)
+                  info = read_process(pid)
+                  if info is not None:
+                      parents.setdefault(info[0], []).append(pid)
+                      starts[pid] = info[1]
+              found = []
+              stack = [(root, 0)]
+              seen = set()
+              while stack:
+                  pid, depth = stack.pop()
+                  if pid in seen or pid not in starts:
+                      continue
+                  seen.add(pid)
+                  found.append((pid, starts[pid], depth))
+                  stack.extend((child, depth + 1) for child in parents.get(pid, []))
+              return found
+
+          targets = descendants()
+          for pid, start, depth in sorted(targets, key=lambda item: item[2], reverse=True):
+              try:
+                  os.kill(pid, signal.SIGTERM)
+              except ProcessLookupError:
+                  pass
+              except PermissionError:
+                  pass
+
+          time.sleep(1.5)
+          for pid, start, depth in targets:
+              info = read_process(pid)
+              if info is not None and info[1] == start:
+                  try:
+                      os.kill(pid, signal.SIGKILL)
+                  except ProcessLookupError:
+                      pass
+                  except PermissionError:
+                      pass
+
+          # Also catch any process still in the original setsid group.
+          try:
+              os.killpg(pgid, signal.SIGKILL)
+          except ProcessLookupError:
+              pass
+          PY
+          }
+
           cancel_build_processes() {
             local signal="$1"
             local exit_code="$2"
             if [[ "$signal" == "INT" ]]; then
-              # GitHub sends SIGTERM about 7.5 seconds after SIGINT; keep the TERM trap armed.
+              # Keep the TERM handler armed during GitHub's cancellation grace period.
               trap - INT
               trap 'cancel_build_processes TERM 143' TERM
             else
-              trap - INT TERM
+              # Ignore repeated cancellation signals while the process tree is reaped.
+              trap '' INT TERM
             fi
-            echo "::warning::收到 GitHub Actions ${signal} 取消信号，正在停止完整编译进程组。"
-            kill -"${signal}" -- "-${BUILD_PGID}" 2>/dev/null || true
-            if [[ "$signal" == "INT" ]]; then
-              for _ in {1..5}; do
-                kill -0 -- "-${BUILD_PGID}" 2>/dev/null || break
-                sleep 1
-              done
-              kill -TERM -- "-${BUILD_PGID}" 2>/dev/null || true
-              sleep 1
-            else
-              sleep 1
-            fi
-            kill -KILL -- "-${BUILD_PGID}" 2>/dev/null || true
-            wait "$BUILD_PID" 2>/dev/null || true
+            echo "::warning::收到 GitHub Actions ${signal} 取消信号，正在终止完整编译进程树。"
+            stop_build_process_tree
             if [[ -n "$WATCHDOG_PID" ]]; then
-              kill "$WATCHDOG_PID" 2>/dev/null || true
+              kill -TERM "$WATCHDOG_PID" 2>/dev/null || true
               wait "$WATCHDOG_PID" 2>/dev/null || true
             fi
+            wait "$BUILD_PID" 2>/dev/null || true
             exit "$exit_code"
           }
           BUILD_PID=$!
@@ -1439,8 +1565,12 @@ jobs:
           trap 'cancel_build_processes TERM 143' TERM
 
           (
+            WATCHDOG_SLEEP_PID=""
+            trap 'if [[ -n "$WATCHDOG_SLEEP_PID" ]]; then kill "$WATCHDOG_SLEEP_PID" 2>/dev/null || true; wait "$WATCHDOG_SLEEP_PID" 2>/dev/null || true; fi; exit 0' INT TERM
             while kill -0 "$BUILD_PID" 2>/dev/null; do
-              sleep 60
+              sleep 60 &
+              WATCHDOG_SLEEP_PID=$!
+              wait "$WATCHDOG_SLEEP_PID" || exit 0
               kill -0 "$BUILD_PID" 2>/dev/null || exit 0
               AVAILABLE_KB="$(df -Pk / | awk 'NR == 2 {print $4}')"
               AVAILABLE_GB=$((AVAILABLE_KB / 1024 / 1024))
