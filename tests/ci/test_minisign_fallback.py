@@ -176,10 +176,10 @@ class MinisignFallbackTests(unittest.TestCase):
         makefile = (ROOT / "minisign/Makefile").read_text(encoding="utf-8")
         versions = (ROOT / "minisign/versions.mk").read_text(encoding="utf-8")
         self.assertIn(
-            "PKG_SOURCE_URL:=https://github.com/jedisct1/minisign/archive/refs/tags",
+            "PKG_SOURCE_URL:=https://github.com/jedisct1/minisign/archive/refs/tags/$(PKG_VERSION).tar.gz",
             makefile,
         )
-        self.assertIn("PKG_SOURCE:=$(PKG_VERSION).tar.gz", makefile)
+        self.assertIn("PKG_SOURCE:=minisign-$(PKG_VERSION).tar.gz", makefile)
         version_match = re.search(r"(?m)^PKG_VERSION:=([^\s]+)$", versions)
         hash_match = re.search(r"(?m)^PKG_HASH:=([0-9a-f]{64})$", versions)
         self.assertIsNotNone(version_match, "versions.mk must define one literal PKG_VERSION")
