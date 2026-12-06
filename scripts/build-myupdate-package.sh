@@ -160,8 +160,11 @@ done
 # top-level MyUpdate packages.
 INDEX_GENERATOR="$TOPDIR/scripts/ipkg-make-index.sh"
 [[ -x "$INDEX_GENERATOR" ]] || fail "找不到 opkg 索引生成脚本：$INDEX_GENERATOR"
-MKHASH="$TOPDIR/staging_dir/host/bin/mkhash" \\
-    "$INDEX_GENERATOR" "$OUTPUT_DIR" > "$OUTPUT_DIR/Packages"
+(
+    cd "$OUTPUT_DIR"
+    MKHASH="$TOPDIR/staging_dir/host/bin/mkhash" \
+        "$INDEX_GENERATOR" . > Packages
+)
 gzip -9nc "$OUTPUT_DIR/Packages" > "$OUTPUT_DIR/Packages.gz"
 
 cat > "$OUTPUT_DIR/install-myupdate.sh" <<'INSTALLER'
