@@ -2,6 +2,8 @@
 set -eu
 
 ROOT="$(CDPATH= cd -- "$(dirname "$0")/../.." && pwd)"
+grep -Fq '+coreutils-base64' "$ROOT/luci-app-myupdate/Makefile"
+grep -Fq "'coreutils-base64_*.ipk'" "$ROOT/scripts/build-myupdate-package.sh"
 EXTRACTOR="$ROOT/luci-app-myupdate/root/usr/libexec/myupdate/extract-release-metadata.sh"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT HUP INT TERM
