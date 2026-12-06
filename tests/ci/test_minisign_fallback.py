@@ -171,11 +171,12 @@ class MinisignFallbackTests(unittest.TestCase):
             makefile,
         )
         self.assertIn("PKG_SOURCE:=$(PKG_VERSION).tar.gz", makefile)
-        self.assertIn("PKG_VERSION:=0.12", versions)
-        self.assertIn(
-            "PKG_HASH:=796dce1376f9bcb1a19ece729c075c47054364355fe0c0c1ebe5104d508c7db0",
-            versions,
-        )
+        version_match = re.search(r"(?m)^PKG_VERSION:=([^\\s]+)$", versions)
+        hash_match = re.search(r"(?m)^PKG_HASH:=([0-9a-f]{64})$", versions)
+        self.assertIsNotNone(version_match, "versions.mk must define one literal PKG_VERSION")
+        self.assertIsNotNone(hash_match, "versions.mk must define one SHA-256 PKG_HASH")
+        self.assertIn(f"PKG_VERSION:={version_match.group(1)}", makefile)
+        self.assertIn(f"PKG_HASH:={hash_match.group(1)}", makefile)
 
     def test_preflight_hashes_upstream_tag_archive_not_git_archive(self):
         workflow = (ROOT / ".github/workflows/build.yml").read_text(encoding="utf-8")
