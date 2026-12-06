@@ -24,9 +24,6 @@ jobs:
       - name: Test source lock and release metadata contracts
         run: python3 -m unittest discover -s tests/ci -p 'test_*.py' -v
 
-      - name: Test standalone MyUpdate IPK dependency export
-        run: python3 -m unittest tests.ci.test_myupdate_package_export -v
-
       - name: Install Minisign for device verifier integration test
         run: |
           sudo apt-get update
