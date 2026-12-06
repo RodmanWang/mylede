@@ -864,12 +864,11 @@ jobs:
             fi
             exit "$exit_code"
           }
-          trap 'cancel_build_processes INT 130' INT
-          trap 'cancel_build_processes TERM 143' TERM
-
           BUILD_PID=$!
           BUILD_PGID="$(ps -o pgid= -p "$BUILD_PID" | tr -d ' ')"
           [[ -n "$BUILD_PGID" ]] || { echo '::error::无法识别工具链编译进程组。'; exit 1; }
+          trap 'cancel_build_processes INT 130' INT
+          trap 'cancel_build_processes TERM 143' TERM
 
           (
             while kill -0 "$BUILD_PID" 2>/dev/null; do
@@ -1423,12 +1422,11 @@ jobs:
             fi
             exit "$exit_code"
           }
-          trap 'cancel_build_processes INT 130' INT
-          trap 'cancel_build_processes TERM 143' TERM
-
           BUILD_PID=$!
           BUILD_PGID="$(ps -o pgid= -p "$BUILD_PID" | tr -d ' ')"
           [[ -n "$BUILD_PGID" ]] || { echo '::error::无法识别固件编译进程组。'; exit 1; }
+          trap 'cancel_build_processes INT 130' INT
+          trap 'cancel_build_processes TERM 143' TERM
 
           (
             while kill -0 "$BUILD_PID" 2>/dev/null; do
