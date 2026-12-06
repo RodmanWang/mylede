@@ -119,6 +119,22 @@ def main() -> None:
                 str(fields["rootfs_partsize_mib"]),
             ),
         ),
+        (
+            re.compile(
+                r"(^      lan_ip:\n"
+                r"        description: )[^\n]*"
+                r"(\n        type: string\n"
+                r"        required: false\n"
+                r"        default: ')[^']+(')",
+                re.MULTILINE,
+            ),
+            (
+                "自定义 LAN 地址（仅 RFC1918 私有 IPv4 有效；"
+                f"上游源码默认为 {parsed_upstream}（上次成功 Manifest 记录）；"
+                "手动输入后立即保存为下次默认值）",
+                str(parsed_lan),
+            ),
+        ),
     ]
     for pattern, (description, default_value) in field_updates:
         def replace_field(match: re.Match[str]) -> str:
@@ -143,8 +159,8 @@ def main() -> None:
         )
     )
     print(
-        "Updated Actions form upstream hints: kernel={} MiB, rootfs={} MiB".format(
-            fields["upstream_kernel"], fields["upstream_rootfs"]
+        "Updated Actions form upstream hints: kernel={} MiB, rootfs={} MiB, LAN={}".format(
+            fields["upstream_kernel"], fields["upstream_rootfs"], parsed_upstream
         )
     )
 

@@ -19,7 +19,7 @@ on:
         required: false
         default: '4096'
       lan_ip:
-        description: 自定义 LAN 地址（仅 RFC1918 私有 IPv4 有效；上游源码默认值 192.168.1.1；手动输入后立即保存为下次默认值）
+        description: 自定义 LAN 地址（仅 RFC1918 私有 IPv4 有效；上游源码默认为 192.168.1.1（上次成功 Manifest 记录）；手动输入后立即保存为下次默认值）
         type: string
         required: false
         default: '192.168.23.1'
@@ -492,18 +492,14 @@ jobs:
           workflow = workflow_path.read_text(encoding="utf-8")
           pattern = re.compile(
               r"(^      lan_ip:\n"
-              r"        description: )[^\n]*"
-              r"(\n        type: string\n"
+              r"        description: [^\n]*\n"
+              r"        type: string\n"
               r"        required: false\n"
               r"        default: ')[^']+(')",
               re.MULTILINE,
           )
-          description = (
-              "自定义 LAN 地址（仅 RFC1918 私有 IPv4 有效；"
-              "上游源码默认值见本次 Actions 预检日志；手动输入后立即保存为下次默认值）"
-          )
           updated, count = pattern.subn(
-              lambda m: m.group(1) + description + m.group(2) + address + m.group(3),
+              lambda m: m.group(1) + address + m.group(2),
               workflow,
               count=1,
           )

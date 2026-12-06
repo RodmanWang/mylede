@@ -30,7 +30,12 @@ class PartitionDefaultsPersistenceTests(unittest.TestCase):
             "        description: old rootfs hint\n"
             "        type: string\n"
             "        required: false\n"
-            "        default: '4096'\n",
+            "        default: '4096'\n"
+            "      lan_ip:\n"
+            "        description: old LAN hint\n"
+            "        type: string\n"
+            "        required: false\n"
+            "        default: '192.168.23.1'\n",
             encoding="utf-8",
         )
 
@@ -48,6 +53,10 @@ class PartitionDefaultsPersistenceTests(unittest.TestCase):
             "schema_version": 2,
             "tag": "mylede-v-test",
             "version": "test-version",
+            "lan_address": {
+                "address": "192.168.23.1",
+                "upstream_default": "192.168.1.1",
+            },
             "partition_layout": {
                 "kernel_partsize_mib": 384,
                 "rootfs_partsize_mib": 6144,
@@ -77,6 +86,8 @@ class PartitionDefaultsPersistenceTests(unittest.TestCase):
         self.assertIn("上游源码默认为 512 MiB（上次成功 Manifest 记录）", workflow)
         self.assertIn("default: '384'", workflow)
         self.assertIn("default: '6144'", workflow)
+        self.assertIn("上游源码默认为 192.168.1.1（上次成功 Manifest 记录）", workflow)
+        self.assertIn("default: '192.168.23.1'", workflow)
 
     def test_invalid_manifest_does_not_overwrite_existing_defaults(self):
         original_state = '{"kernel_partsize_mib":256,"rootfs_partsize_mib":4096}'
