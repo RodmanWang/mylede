@@ -33,6 +33,8 @@ class MyUpdatePackageExportTests(unittest.TestCase):
     def test_builds_standard_local_opkg_index_and_offline_archive(self):
         script = BUILD_SCRIPT.read_text()
         self.assertIn('scripts/ipkg-make-index.sh', script)
+        self.assertIn('cd "$OUTPUT_DIR"', script)
+        self.assertIn('"$INDEX_GENERATOR" . > Packages', script)
         self.assertIn('Packages.gz', script)
         self.assertIn('myupdate-offline.tar.gz', script)
         self.assertIn('sha256sum ./*.ipk Packages Packages.gz install-myupdate.sh', script)
@@ -43,7 +45,8 @@ class MyUpdatePackageExportTests(unittest.TestCase):
         self.assertIn('opkg -f "$CONFIG_FILE" update', script)
         self.assertIn('opkg -f "$CONFIG_FILE" install luci-app-myupdate luci-i18n-myupdate-zh-cn', script)
         self.assertIn('option check_signature 0', script)
-        self.assertIn('trap cleanup EXIT HUP INT TERM', script)
+        self.assertIn('trap cleanup EXIT', script)
+        self.assertIn("trap 'exit 1' HUP INT TERM", script)
 
     def test_output_removes_stale_package_indexes_and_archives(self):
         script = BUILD_SCRIPT.read_text()

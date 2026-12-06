@@ -176,7 +176,8 @@ cleanup() {
     rm -f "$CONFIG_FILE"
     rm -rf "$LISTS_DIR"
 }
-trap cleanup EXIT HUP INT TERM
+trap cleanup EXIT
+trap 'exit 1' HUP INT TERM
 
 command -v opkg >/dev/null 2>&1 || {
     echo "错误：找不到 opkg。" >&2
