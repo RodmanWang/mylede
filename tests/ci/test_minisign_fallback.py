@@ -171,7 +171,7 @@ class MinisignFallbackTests(unittest.TestCase):
             makefile,
         )
         self.assertIn("PKG_SOURCE:=$(PKG_VERSION).tar.gz", makefile)
-        version_match = re.search(r"(?m)^PKG_VERSION:=([^\\s]+)$", versions)
+        version_match = re.search(r"(?m)^PKG_VERSION:=([^\s]+)$", versions)
         hash_match = re.search(r"(?m)^PKG_HASH:=([0-9a-f]{64})$", versions)
         self.assertIsNotNone(version_match, "versions.mk must define one literal PKG_VERSION")
         self.assertIsNotNone(hash_match, "versions.mk must define one SHA-256 PKG_HASH")
