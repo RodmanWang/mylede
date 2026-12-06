@@ -49,6 +49,7 @@ function read_status() {
 	let pid = trim(fs.readfile(RUNTIME + '/task.pid') || '');
 	let scheduler_pid = trim(fs.readfile(SERVICE_RUNTIME + '/scheduler.pid') || '');
 	let scheduler_alive = process_alive(scheduler_pid);
+	status.scheduler_running = scheduler_alive;
 
 	// A request is published before the scheduler acquires the task lock.
 	// During that window (and while the scheduler claims / dispatches it),
