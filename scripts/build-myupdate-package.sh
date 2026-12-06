@@ -142,10 +142,82 @@ for pattern in "${required_package_patterns[@]}"; do
     done
 done
 
+# Recreate the dedicated output directory so stale IPKs from earlier
+# builds cannot leak into the offline repository.
 mkdir -p "$OUTPUT_DIR"
+find "$OUTPUT_DIR" -maxdepth 1 -type f \\
+    \\( -name '*.ipk' -o -name 'Packages' -o -name 'Packages.gz' \\
+       -o -name 'install-myupdate.sh' -o -name 'SHA256SUMS' \\
+       -o -name 'myupdate-offline.tar.gz' \\) -delete
+
 for package in "${packages[@]}"; do
     cp -f "$package" "$OUTPUT_DIR/"
-    echo "已生成：$OUTPUT_DIR/$(basename "$package")"
+    echo "已导出：$OUTPUT_DIR/$(basename "$package")"
 done
 
-echo "========== MyUpdate 独立 IPK 编译完成 =========="
+# Build a standard opkg package index. The router-side installer uses this
+# temporary local feed to resolve dependencies while installing only the two
+# top-level MyUpdate packages.
+INDEX_GENERATOR="$TOPDIR/scripts/ipkg-make-index.sh"
+[[ -x "$INDEX_GENERATOR" ]] || fail "找不到 opkg 索引生成脚本：$INDEX_GENERATOR"
+MKHASH="$TOPDIR/staging_dir/host/bin/mkhash" \\
+    "$INDEX_GENERATOR" "$OUTPUT_DIR" > "$OUTPUT_DIR/Packages"
+gzip -9nc "$OUTPUT_DIR/Packages" > "$OUTPUT_DIR/Packages.gz"
+
+cat > "$OUTPUT_DIR/install-myupdate.sh" <<'INSTALLER'
+#!/bin/sh
+set -eu
+
+BUNDLE_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
+CONFIG_FILE="$(mktemp /tmp/myupdate-opkg-conf.XXXXXX)"
+LISTS_DIR="$(mktemp -d /tmp/myupdate-opkg-lists.XXXXXX)"
+
+cleanup() {
+    rm -f "$CONFIG_FILE"
+    rm -rf "$LISTS_DIR"
+}
+trap cleanup EXIT HUP INT TERM
+
+command -v opkg >/dev/null 2>&1 || {
+    echo "错误：找不到 opkg。" >&2
+    exit 1
+}
+[ -s "$BUNDLE_DIR/Packages.gz" ] || {
+    echo "错误：离线包缺少 Packages.gz。" >&2
+    exit 1
+}
+
+# Keep the router's configured architecture priorities and overlay root,
+# but do not load its network feeds. The temporary feed is the only source.
+{
+    for config in /etc/opkg.conf /etc/opkg/*.conf; do
+        [ -f "$config" ] || continue
+        awk '$1 == "arch" || ($1 == "option" && $2 == "overlay_root") { print }' "$config"
+    done | sort -u
+    echo "dest root /"
+    echo "lists_dir ext $LISTS_DIR"
+    echo "option check_signature 0"
+    echo "src/gz myupdate-offline file://$BUNDLE_DIR"
+} > "$CONFIG_FILE"
+
+echo "更新临时离线软件源索引..."
+opkg -f "$CONFIG_FILE" update
+
+echo "安装 MyUpdate 及其运行依赖..."
+opkg -f "$CONFIG_FILE" install luci-app-myupdate luci-i18n-myupdate-zh-cn
+
+echo "MyUpdate 离线安装完成。"
+INSTALLER
+chmod 0755 "$OUTPUT_DIR/install-myupdate.sh"
+
+(
+    cd "$OUTPUT_DIR"
+    sha256sum ./*.ipk Packages Packages.gz install-myupdate.sh > SHA256SUMS
+    tar -czf "$OUTPUT_DIR/myupdate-offline.tar.gz" \\
+        ./*.ipk Packages Packages.gz install-myupdate.sh SHA256SUMS
+)
+
+echo "========== MyUpdate 完整离线包编译完成 =========="
+echo "离线包：$OUTPUT_DIR/myupdate-offline.tar.gz"
+echo "路由器安装：解压后执行 ./install-myupdate.sh"
+

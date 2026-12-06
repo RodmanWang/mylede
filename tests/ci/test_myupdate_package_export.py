@@ -30,6 +30,26 @@ class MyUpdatePackageExportTests(unittest.TestCase):
         script = BUILD_SCRIPT.read_text()
         self.assertIn('已检查：${package_search_roots[*]}', script)
 
+    def test_builds_standard_local_opkg_index_and_offline_archive(self):
+        script = BUILD_SCRIPT.read_text()
+        self.assertIn('scripts/ipkg-make-index.sh', script)
+        self.assertIn('Packages.gz', script)
+        self.assertIn('myupdate-offline.tar.gz', script)
+        self.assertIn('sha256sum ./*.ipk Packages Packages.gz install-myupdate.sh', script)
+
+    def test_offline_installer_uses_local_feed_and_installs_only_top_level_packages(self):
+        script = BUILD_SCRIPT.read_text()
+        self.assertIn('src/gz myupdate-offline file://$BUNDLE_DIR', script)
+        self.assertIn('opkg -f "$CONFIG_FILE" update', script)
+        self.assertIn('opkg -f "$CONFIG_FILE" install luci-app-myupdate luci-i18n-myupdate-zh-cn', script)
+        self.assertIn('option check_signature 0', script)
+        self.assertIn('trap cleanup EXIT HUP INT TERM', script)
+
+    def test_output_removes_stale_package_indexes_and_archives(self):
+        script = BUILD_SCRIPT.read_text()
+        self.assertIn("-name '*.ipk'", script)
+        self.assertIn("-name 'myupdate-offline.tar.gz'", script)
+
 
 if __name__ == "__main__":
     unittest.main()
