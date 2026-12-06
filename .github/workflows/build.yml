@@ -19,7 +19,7 @@ on:
         required: false
         default: '4096'
       lan_ip:
-        description: 自定义 LAN 地址（仅 RFC1918 私有 IPv4 有效；上游源码默认值见本次 Actions 预检日志；手动输入后立即保存为下次默认值）
+        description: 自定义 LAN 地址（仅 RFC1918 私有 IPv4 有效；上游源码默认值 192.168.1.1；手动输入后立即保存为下次默认值）
         type: string
         required: false
         default: '192.168.23.1'
