@@ -37,7 +37,7 @@ jobs:
             let targets = [];
 
             if (requestedRunId) {
-              if (!/^\\d+$/.test(requestedRunId)) {
+              if (!/^\d+$/.test(requestedRunId)) {
                 throw new Error('run_id 必须是纯数字；留空则取消所有活动构建。');
               }
               const response = await github.rest.actions.getWorkflowRun({
