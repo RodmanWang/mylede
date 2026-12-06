@@ -840,6 +840,33 @@ jobs:
           setsid bash -o pipefail -c \
             'timeout --signal=INT --kill-after=30s 315m make V=1 -j"$(nproc)" tools/install toolchain/install 2>&1 | tee "$1"' \
             _ "$BUILD_LOG" &
+          WATCHDOG_PID=""
+          cancel_build_processes() {
+            local signal="$1"
+            local exit_code="$2"
+            trap - INT TERM
+            echo "::warning::收到 GitHub Actions ${signal} 取消信号，正在停止完整编译进程组。"
+            kill -"${signal}" -- "-${BUILD_PGID}" 2>/dev/null || true
+            for _ in {1..8}; do
+              kill -0 -- "-${BUILD_PGID}" 2>/dev/null || break
+              sleep 1
+            done
+            kill -TERM -- "-${BUILD_PGID}" 2>/dev/null || true
+            for _ in {1..5}; do
+              kill -0 -- "-${BUILD_PGID}" 2>/dev/null || break
+              sleep 1
+            done
+            kill -KILL -- "-${BUILD_PGID}" 2>/dev/null || true
+            wait "$BUILD_PID" 2>/dev/null || true
+            if [[ -n "$WATCHDOG_PID" ]]; then
+              kill "$WATCHDOG_PID" 2>/dev/null || true
+              wait "$WATCHDOG_PID" 2>/dev/null || true
+            fi
+            exit "$exit_code"
+          }
+          trap 'cancel_build_processes INT 130' INT
+          trap 'cancel_build_processes TERM 143' TERM
+
           BUILD_PID=$!
           BUILD_PGID="$(ps -o pgid= -p "$BUILD_PID" | tr -d ' ')"
           [[ -n "$BUILD_PGID" ]] || { echo '::error::无法识别工具链编译进程组。'; exit 1; }
@@ -866,6 +893,7 @@ jobs:
           wait "$BUILD_PID"
           BUILD_STATUS=$?
           set -e
+          trap - INT TERM
           kill "$WATCHDOG_PID" 2>/dev/null || true
           wait "$WATCHDOG_PID" 2>/dev/null || true
           df -hT /
@@ -1371,6 +1399,33 @@ jobs:
           setsid bash -o pipefail -c \
             'timeout --signal=INT --kill-after=30s 300m "$1" 2>&1 | tee "$2"' \
             _ "$RUNNER_TEMP/run-firmware-build.sh" "$BUILD_LOG" &
+          WATCHDOG_PID=""
+          cancel_build_processes() {
+            local signal="$1"
+            local exit_code="$2"
+            trap - INT TERM
+            echo "::warning::收到 GitHub Actions ${signal} 取消信号，正在停止完整编译进程组。"
+            kill -"${signal}" -- "-${BUILD_PGID}" 2>/dev/null || true
+            for _ in {1..8}; do
+              kill -0 -- "-${BUILD_PGID}" 2>/dev/null || break
+              sleep 1
+            done
+            kill -TERM -- "-${BUILD_PGID}" 2>/dev/null || true
+            for _ in {1..5}; do
+              kill -0 -- "-${BUILD_PGID}" 2>/dev/null || break
+              sleep 1
+            done
+            kill -KILL -- "-${BUILD_PGID}" 2>/dev/null || true
+            wait "$BUILD_PID" 2>/dev/null || true
+            if [[ -n "$WATCHDOG_PID" ]]; then
+              kill "$WATCHDOG_PID" 2>/dev/null || true
+              wait "$WATCHDOG_PID" 2>/dev/null || true
+            fi
+            exit "$exit_code"
+          }
+          trap 'cancel_build_processes INT 130' INT
+          trap 'cancel_build_processes TERM 143' TERM
+
           BUILD_PID=$!
           BUILD_PGID="$(ps -o pgid= -p "$BUILD_PID" | tr -d ' ')"
           [[ -n "$BUILD_PGID" ]] || { echo '::error::无法识别固件编译进程组。'; exit 1; }
@@ -1397,6 +1452,7 @@ jobs:
           wait "$BUILD_PID"
           BUILD_STATUS=$?
           set -e
+          trap - INT TERM
           kill "$WATCHDOG_PID" 2>/dev/null || true
           wait "$WATCHDOG_PID" 2>/dev/null || true
           echo '========== 固件编译后的磁盘空间 =========='
