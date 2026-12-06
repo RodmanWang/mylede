@@ -106,31 +106,11 @@ required_package_patterns=(
     'coreutils-sha256sum_*.ipk'
 )
 
-# OpenWrt places feed packages under bin/packages, but toolchain
-# runtime packages such as libstdcpp are emitted under bin/targets/<target>/<subtarget>/packages.
-package_search_roots=(
-    "$TOPDIR/bin/packages"
-    "$TOPDIR/bin/targets"
-)
-
 packages=()
-declare -A seen_package_files=()
 for pattern in "${required_package_patterns[@]}"; do
-    mapfile -t matches < <(
-        for root in "${package_search_roots[@]}"; do
-            [[ -d "$root" ]] && find "$root" -type f -name "$pattern" -print
-        done | sort
-    )
-    (("${#matches[@]}" > 0)) || fail "缺少运行依赖包：$pattern；已检查：${package_search_roots[*]}。请检查 feeds、toolchain 和编译日志。"
-    for package in "${matches[@]}"; do
-        package_name="$(basename "$package")"
-        # A package can be present in more than one output tree. Export one
-        # copy per exact IPK filename to avoid overwriting it nondeterministically.
-        if [[ -z "${seen_package_files[$package_name]+present}" ]]; then
-            seen_package_files["$package_name"]=1
-            packages+=("$package")
-        fi
-    done
+    mapfile -t matches < <(find "$TOPDIR/bin/packages" -type f -name "$pattern" -print | sort)
+    (("${#matches[@]}" > 0)) || fail "缺少运行依赖包：$pattern；请检查 feeds 和编译日志。"
+    packages+=("${matches[@]}")
 done
 
 mkdir -p "$OUTPUT_DIR"
