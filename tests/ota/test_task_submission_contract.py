@@ -40,6 +40,11 @@ class TaskSubmissionContractTests(unittest.TestCase):
         self.assertIn('mkdir "$R/task.lock"', SCHEDULER)
         self.assertIn("recover_stale_task()", SCHEDULER)
         self.assertIn("task.pid", SCHEDULER)
+        self.assertIn('SERVICE_DIR="${MYUPDATE_SERVICE_DIR:-/var/run/myupdate}"', SCHEDULER)
+        self.assertIn("ensure_runtime()", SCHEDULER)
+        self.assertIn("$SERVICE_DIR/scheduler.pid", SCHEDULER)
+        self.assertIn("const SERVICE_RUNTIME = '/var/run/myupdate';", RPC)
+        self.assertNotIn("后台服务未运行，请先执行", RPC)
 
     def test_stop_is_cooperative_until_sysupgrade_commit(self):
         stop = RPC[RPC.index("function stop_task()"):RPC.index("function start_task(")]
