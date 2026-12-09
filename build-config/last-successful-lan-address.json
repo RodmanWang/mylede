@@ -2,7 +2,7 @@
   "schema_version": 1,
   "lan_ip": "192.168.1.1",
   "upstream_default": "192.168.1.1",
-  "manifest_tag": "mylede-v20261208155510",
-  "manifest_version": "20261208155510",
+  "manifest_tag": "mylede-v20261209151525",
+  "manifest_version": "20261209151525",
   "manifest_schema_version": 2
 }
