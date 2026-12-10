@@ -6,7 +6,7 @@
     "kernel_partsize": 64,
     "rootfs_partsize": 448
   },
-  "manifest_tag": "mylede-v20261209151525",
-  "manifest_version": "20261209151525",
+  "manifest_tag": "mylede-v20261210185152",
+  "manifest_version": "20261210185152",
   "manifest_schema_version": 2
 }
