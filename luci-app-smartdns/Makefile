@@ -24,8 +24,8 @@ PKG_SOURCE_VERSION_SHORT:=$(shell \
 	echo $(PKG_SOURCE_VERSION) | cut -c1-7)
 
 # 版本发布号
-# 例如：1.581e5e8
-PKG_RELEASE:=1.$(PKG_SOURCE_VERSION_SHORT)
+# 例如：581e5e8
+PKG_RELEASE:=$(PKG_SOURCE_VERSION_SHORT)
 
 PKG_SOURCE_PROTO:=git
 PKG_SOURCE_URL:=https://github.com/pymumu/luci-app-smartdns.git
