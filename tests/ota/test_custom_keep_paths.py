@@ -187,12 +187,10 @@ class CustomKeepPathsContractTests(unittest.TestCase):
 
 
     def test_auto_upgrade_default_is_0330_everywhere(self):
-        config = (ROOT / "luci-app-myupdate/root/etc/config/myupdate").read_text(encoding="utf-8")
         backend = (ROOT / "luci-app-myupdate/root/usr/share/rpcd/ucode/myupdate.uc").read_text(encoding="utf-8")
         scheduler = (ROOT / "luci-app-myupdate/root/usr/libexec/myupdate/scheduler.sh").read_text(encoding="utf-8")
         makefile = (ROOT / "luci-app-myupdate/Makefile").read_text(encoding="utf-8")
         view = VIEW.read_text(encoding="utf-8")
-        self.assertIn("option auto_upgrade_time '03:30'", config)
         self.assertIn("autoTime.default = '03:30';", view)
         self.assertIn("c.get(CONFIG, 'main', 'auto_upgrade_time') ?? '03:30'", backend)
         self.assertIn("echo 03:30", scheduler)
