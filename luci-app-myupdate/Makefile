@@ -34,11 +34,10 @@ PKG_PO_VERSION:=$(PKG_VERSION)-r$(PKG_RELEASE)
 PKG_LICENSE:=GPL-2.0-only
 PKG_MAINTAINER:=MyUpdate
 
-# Keep administrator settings when this package is upgraded or reinstalled.
-# This is required for opkg to treat the UCI file as a user configuration file.
-define Package/luci-app-myupdate/conffiles
-/etc/config/myupdate
-endef
+# Create the initial UCI file only when it does not already exist. Keeping the
+# config out of the package payload prevents opkg from creating .opkg backups
+# when an administrator's existing configuration differs from the package
+# default. Existing settings are left untouched during install and upgrade.
 
 # Normalize package-owned file modes after live installation. Some generated
 # IPKs have arrived with world-writable files, which is unsafe and can break
@@ -52,9 +51,16 @@ ROOT="$${IPKG_INSTROOT}"
 [ -n "$$ROOT" ] || ROOT=""
 
 chmod 0755 "$$ROOT/etc/init.d/myupdate" || exit 1
-[ ! -e "$ROOT/etc/uci-defaults/90-myupdate" ] || chmod 0755 "$ROOT/etc/uci-defaults/90-myupdate" || exit 1
+[ ! -e "$$ROOT/etc/uci-defaults/90-myupdate" ] || chmod 0755 "$$ROOT/etc/uci-defaults/90-myupdate" || exit 1
 chmod 0644 "$$ROOT/usr/share/rpcd/ucode/myupdate.uc" || exit 1
 chmod 0644 "$$ROOT/usr/share/rpcd/acl.d/luci-app-myupdate.json" || exit 1
+
+if [ ! -e "$$ROOT/etc/config/myupdate" ]; then
+	printf "config myupdate 'main'\\n" > "$$ROOT/etc/config/myupdate" || exit 1
+elif [ ! -f "$$ROOT/etc/config/myupdate" ]; then
+	echo "Refusing to replace non-regular /etc/config/myupdate" >&2
+	exit 1
+fi
 chmod 0600 "$$ROOT/etc/config/myupdate" || exit 1
 
 for script in "$$ROOT"/usr/libexec/myupdate/*.sh; do
