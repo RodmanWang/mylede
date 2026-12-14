@@ -23,9 +23,10 @@ endif
 PKG_SOURCE_VERSION_SHORT:=$(shell \
 	echo $(PKG_SOURCE_VERSION) | cut -c1-7)
 
-# 版本发布号
-# 例如：581e5e8
-PKG_RELEASE:=$(PKG_SOURCE_VERSION_SHORT)
+# APK 的 PKG_RELEASE 必须是数字；Git SHA 放入 APK 版本后缀。
+# apk-version.sh 会将 ~SHA 保留为合法的预发布/构建后缀。
+PKG_RELEASE:=1
+PKG_APK_VERSION:=$(PKG_VERSION)~$(PKG_SOURCE_VERSION_SHORT)
 
 PKG_SOURCE_PROTO:=git
 PKG_SOURCE_URL:=https://github.com/pymumu/luci-app-smartdns.git
