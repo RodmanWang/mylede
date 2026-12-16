@@ -258,6 +258,48 @@ function list_keep_paths(path) {
 	}
 	return { ok: true, path: path, entries: entries, truncated: truncated };
 }
+function save_config(args) {
+	let allowed = { repo_url: 200, repo_owner: 100, repo_name: 100, repo_visibility: 10, release_channel: 10,
+		upgrade_mode: 10, check_interval: 6, auto_upgrade_time: 5, minisign_public_key: 256, allow_downgrade: 1 };
+	let c = cursor();
+	for (let key, max in allowed) {
+		if (!(key in args)) continue;
+		let value = args[key];
+		if (!valid_string(value, max)) return { ok: false, error: '配置字段格式错误：' + key };
+		if (key == 'repo_url' && value == '') {
+			c.delete(CONFIG, 'main', key);
+			continue;
+		}
+		c.set(CONFIG, 'main', key, value);
+	}
+	if ('allow_downgrade' in args && args.allow_downgrade != '0' && args.allow_downgrade != '1')
+		return { ok: false, error: '允许降级设置无效，只能为 0 或 1' };
+	if ('custom_keep_paths' in args) {
+		let paths = parse_keep_paths(args.custom_keep_paths, current_keep_path_set(c));
+		if (paths == null)
+			return { ok: false, error: '自定义保留路径格式无效：请使用绝对路径，每行一条，不要填写根目录或虚拟文件系统路径' };
+		// An array value is serialized by UCI as repeated `list` entries.
+		// An empty string removes the option when the user clears the field.
+		c.set(CONFIG, 'main', 'custom_keep_paths', length(paths) ? paths : '');
+	}
+	let visibility = args.repo_visibility ?? c.get(CONFIG, 'main', 'repo_visibility');
+	let channel = args.release_channel ?? c.get(CONFIG, 'main', 'release_channel');
+	let mode = args.upgrade_mode ?? c.get(CONFIG, 'main', 'upgrade_mode');
+	let interval = int(args.check_interval ?? c.get(CONFIG, 'main', 'check_interval'));
+	let auto_time = args.auto_upgrade_time ?? c.get(CONFIG, 'main', 'auto_upgrade_time') ?? '03:30';
+	if (visibility != 'public' && visibility != 'private') return { ok: false, error: '仓库可见性无效' };
+	if (channel != 'stable') return { ok: false, error: '更新通道无效' };
+	if (!valid_string(auto_time, 5) || !match(auto_time, /^([01][0-9]|2[0-3]):[0-5][0-9]$/))
+		return { ok: false, error: '自动升级时间必须为 HH:MM（24 小时制）' };
+	c.set(CONFIG, 'main', 'auto_upgrade_time', auto_time);
+	if (mode != 'manual' && mode != 'notify' && mode != 'auto') return { ok: false, error: '检查模式无效' };
+	if (isNaN(interval) || interval < 900 || interval > 604800) return { ok: false, error: '检查间隔必须为 900 至 604800 秒' };
+	if (c.save(CONFIG) !== true) {
+		let reason = uci.error() || '未知 UCI 错误';
+		return { ok: false, error: '暂存配置失败：' + reason };
+	}
+	return { ok: true };
+}
 function stage_token(args) {
 	let token = args.token;
 	if (!valid_string(token, 512) || token == '')
