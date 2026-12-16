@@ -54,7 +54,7 @@ end = start + 1
 while end < len(lines) and lines[end - 1].rstrip(b"\r\n").endswith(b"\\"):
     end += 1
 keep = [b"luci-app-ddns", b"luci-app-upnp", b"luci-app-nlbwmon",
-        b"luci-theme-design", b"luci-app-turboacc"]
+        b"luci-theme-design", b"luci-app-design-config", b"luci-app-turboacc"]
 for i in range(start, end):
     body, marker, comment = lines[i].partition(b"#")
     tokens = list(re.finditer(rb"(?<![A-Za-z0-9_.+-])(?:luci-app-[A-Za-z0-9_.+-]+|coremark)(?![A-Za-z0-9_.+-])", body))
