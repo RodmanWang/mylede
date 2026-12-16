@@ -686,6 +686,8 @@ return view.extend({
 		showStatus(statusText, status, progressFill, progressLabel, progressPanel, statusPanel, actionPending || uploadInProgress);
 
 		// LuCI emits this only after a successful, confirmed UCI Apply.
+		if (cfg.token_apply_error)
+			notify(cfg.token_apply_error, 'error');
 		document.addEventListener('uci-applied', function() {
 			callApplyToken().then(function(reply) {
 				if (!reply || !reply.ok)
@@ -783,6 +785,11 @@ return view.extend({
 			}
 
 			restoreAfterSave = function() {
+				var refreshedMapNode = document.querySelector('#maincontent .cbi-map');
+				if (refreshedMapNode) {
+					mapNode = refreshedMapNode;
+					mapNode.classList.add('myupdate-page');
+				}
 				var currentForm = mapNode.tagName == 'FORM' ? mapNode : mapNode.querySelector('form');
 				var currentContainer = currentForm || mapNode;
 				if (!currentContainer.contains(statusPanel)) {
