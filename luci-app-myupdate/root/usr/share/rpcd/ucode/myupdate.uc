@@ -7,11 +7,26 @@ const CONFIG = 'myupdate';
 const TOKEN = '/etc/myupdate/token';
 const STATUS = '/tmp/myupdate/status.json';
 const RUNTIME = '/tmp/myupdate';
+const TOKEN_PENDING = RUNTIME + '/token.pending';
 const SERVICE_RUNTIME = '/var/run/myupdate';
 const REQUEST = RUNTIME + '/request';
 const LOCK = RUNTIME + '/task.lock';
 
 function cursor() { return uci.cursor(); }
+function committed_cursor() {
+	if (fs.access(RUNTIME) !== true && fs.mkdir(RUNTIME) !== true && fs.access(RUNTIME) !== true)
+		return null;
+	if (fs.chmod(RUNTIME, 0o700) !== true)
+		return null;
+	let delta = RUNTIME + '/uci-committed';
+	if (fs.access(delta) !== true && fs.mkdir(delta) !== true && fs.access(delta) !== true)
+		return null;
+	if (fs.chmod(delta, 0o700) !== true)
+		return null;
+	// An isolated delta directory prevents /tmp/.uci Save-only changes from
+	// being mistaken for committed settings during page refresh.
+	return uci.cursor('/etc/config', delta);
+}
 function idle_status(message) {
 	return {
 		state: 'idle', message: message || '尚未检查更新', current_version: '', latest_version: '',
@@ -122,11 +137,22 @@ function read_status() {
 	return status;
 }
 function get_config() {
-	let c = cursor(), out = {};
+	let c = committed_cursor(), out = {};
+	if (c == null) return { config_error: '无法创建只读 UCI 配置读取上下文' };
 	// rpcd may keep the ucode module alive across calls. Explicitly reload the
 	// committed UCI file so the LuCI page never renders a stale cached value.
 	if (c.load(CONFIG) !== true)
 		return { config_error: '无法重新加载 MyUpdate 配置：' + (uci.error() || '未知 UCI 错误') };
+	// Recover a volatile token staged by this page if Apply was initiated
+	// elsewhere in LuCI and the original page's uci-applied listener was absent.
+	if (c.get(CONFIG, 'main', '_token_pending') == '1') {
+		let applied = apply_pending_token();
+		if (!applied || !applied.ok)
+			out.token_apply_error = applied && applied.error ? applied.error : 'GitHub Token 应用失败';
+		c = committed_cursor();
+		if (c == null || c.load(CONFIG) !== true)
+			return { config_error: '无法重新加载 MyUpdate 配置：' + (uci.error() || '未知 UCI 错误') };
+	}
 	for (let key in [ 'repo_url', 'repo_owner', 'repo_name', 'repo_visibility', 'release_channel', 'upgrade_mode',
 		'check_interval', 'auto_upgrade_time', 'minisign_public_key', 'allow_downgrade', 'proxy_enabled', 'proxy_url' ])
 		out[key] = c.get(CONFIG, 'main', key) ?? '';
@@ -283,20 +309,46 @@ function save_config(args) {
 	c.set(CONFIG, 'main', 'auto_upgrade_time', auto_time);
 	if (mode != 'manual' && mode != 'notify' && mode != 'auto') return { ok: false, error: '检查模式无效' };
 	if (isNaN(interval) || interval < 900 || interval > 604800) return { ok: false, error: '检查间隔必须为 900 至 604800 秒' };
-	if (c.commit(CONFIG) !== true) {
+	if (c.save(CONFIG) !== true) {
 		let reason = uci.error() || '未知 UCI 错误';
-		return { ok: false, error: '保存配置失败：' + reason };
+		return { ok: false, error: '暂存配置失败：' + reason };
 	}
 	return { ok: true };
 }
-function set_token(args) {
+function stage_token(args) {
 	let token = args.token;
 	if (!valid_string(token, 512) || token == '')
 		return { ok: false, error: 'Token 内容为空或包含不允许的换行字符' };
-	fs.mkdir('/etc/myupdate', 0o700);
-	if (fs.writefile(TOKEN, token + '\n') == null) return { ok: false, error: '无法写入 Token' };
-	fs.chmod(TOKEN, 0o600);
+	if (fs.access(RUNTIME) !== true && fs.mkdir(RUNTIME) !== true && fs.access(RUNTIME) !== true)
+		return { ok: false, error: '无法创建 Token 暂存目录' };
+	let dir = fs.lstat(RUNTIME);
+	if (dir == null || dir.type != 'directory' || fs.realpath(RUNTIME) != RUNTIME || fs.chmod(RUNTIME, 0o700) !== true)
+		return { ok: false, error: 'Token 暂存目录不安全' };
+	if (fs.writefile(TOKEN_PENDING, token + '\n') == null)
+		return { ok: false, error: '无法暂存 Token' };
+	if (fs.chmod(TOKEN_PENDING, 0o600) !== true) {
+		fs.unlink(TOKEN_PENDING);
+		return { ok: false, error: '无法设置暂存 Token 的安全权限' };
+	}
 	return { ok: true };
+}
+function apply_pending_token() {
+	let c = committed_cursor();
+	if (c == null || c.load(CONFIG) !== true)
+		return { ok: false, error: '无法读取 MyUpdate 配置：' + (uci.error() || '未知 UCI 错误') };
+	if (c.get(CONFIG, 'main', '_token_pending') != '1')
+		return { ok: true, applied: false };
+	let token = fs.readfile(TOKEN_PENDING);
+	if (token == null || trim(token) == '' || !valid_string(trim(token), 512))
+		return { ok: false, error: '找不到已暂存的 Token；请重新输入并再次应用' };
+	fs.mkdir('/etc/myupdate', 0o700);
+	if (fs.writefile(TOKEN, trim(token) + '\n') == null || fs.chmod(TOKEN, 0o600) !== true)
+		return { ok: false, error: '无法应用 GitHub Token：' + (fs.error() || '文件写入失败') };
+	c.delete(CONFIG, 'main', '_token_pending');
+	if (c.commit(CONFIG) !== true)
+		return { ok: false, error: 'Token 已写入，但无法清理暂存标记：' + (uci.error() || '未知 UCI 错误') };
+	fs.unlink(TOKEN_PENDING);
+	return { ok: true, applied: true };
 }
 
 function valid_proxy_url(value) {
@@ -306,21 +358,6 @@ function valid_proxy_url(value) {
 	let parts = split(value, ':');
 	let port = int(parts[length(parts) - 1]);
 	return port >= 1 && port <= 65535;
-}
-function save_proxy(args) {
-	let enabled = args.enabled, proxy = args.proxy_url;
-	if (enabled != '0' && enabled != '1')
-		return { ok: false, error: '使用代理开关值无效' };
-	if (enabled == '1' && proxy != '' && !valid_proxy_url(proxy))
-		return { ok: false, error: '代理地址格式错误，请使用 socks5://user:pass@ip:port 或 http://user:pass@ip:port' };
-	let c = cursor();
-	if (c.load(CONFIG) !== true)
-		return { ok: false, error: '无法读取 MyUpdate 配置：' + (uci.error() || '未知 UCI 错误') };
-	c.set(CONFIG, 'main', 'proxy_enabled', enabled);
-	c.set(CONFIG, 'main', 'proxy_url', enabled == '1' ? proxy : '');
-	if (c.commit(CONFIG) !== true)
-		return { ok: false, error: '代理配置保存失败：' + (uci.error() || '未知 UCI 错误') };
-	return { ok: true };
 }
 function test_proxy(args) {
 	let proxy = args.proxy_url;
@@ -490,12 +527,8 @@ return { myupdate: {
 	get_status: { call: function() { return read_status(); } },
 	get_config: { call: function() { return get_config(); } },
 	list_keep_paths: { args: { path: 'String' }, call: function(request) { return list_keep_paths(request.args.path); } },
-	save_config: { args: { repo_url: 'String', repo_owner: 'String', repo_name: 'String', repo_visibility: 'String', release_channel: 'String',
-		upgrade_mode: 'String', check_interval: 'String', auto_upgrade_time: 'String', minisign_public_key: 'String', allow_downgrade: 'String',
-		custom_keep_paths: 'String' },
-		call: function(request) { return save_config(request.args); } },
-	set_token: { args: { token: 'String' }, call: function(request) { return set_token(request.args); } },
-	save_proxy: { args: { enabled: 'String', proxy_url: 'String' }, call: function(request) { return save_proxy(request.args); } },
+	stage_token: { args: { token: 'String' }, call: function(request) { return stage_token(request.args); } },
+	apply_pending_token: { call: function() { return apply_pending_token(); } },
 	test_proxy: { args: { proxy_url: 'String' }, call: function(request) { return test_proxy(request.args); } },
 	start_check: { call: function() { return start_task('check'); } },
 	start_download: { call: function() { return start_task('download'); } },

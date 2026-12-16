@@ -27,9 +27,8 @@
       ],
       "ubus": {
         "myupdate": [
-          "save_config",
-          "set_token",
-          "save_proxy",
+          "stage_token",
+          "apply_pending_token",
           "test_proxy",
           "start_check",
           "start_download",
