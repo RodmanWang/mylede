@@ -13,6 +13,20 @@ const REQUEST = RUNTIME + '/request';
 const LOCK = RUNTIME + '/task.lock';
 
 function cursor() { return uci.cursor(); }
+function committed_cursor() {
+	if (fs.access(RUNTIME) !== true && fs.mkdir(RUNTIME) !== true && fs.access(RUNTIME) !== true)
+		return null;
+	if (fs.chmod(RUNTIME, 0o700) !== true)
+		return null;
+	let delta = RUNTIME + '/uci-committed';
+	if (fs.access(delta) !== true && fs.mkdir(delta) !== true && fs.access(delta) !== true)
+		return null;
+	if (fs.chmod(delta, 0o700) !== true)
+		return null;
+	// An isolated delta directory prevents /tmp/.uci Save-only changes from
+	// being mistaken for committed settings during page refresh.
+	return uci.cursor('/etc/config', delta);
+}
 function idle_status(message) {
 	return {
 		state: 'idle', message: message || '尚未检查更新', current_version: '', latest_version: '',
@@ -123,7 +137,8 @@ function read_status() {
 	return status;
 }
 function get_config() {
-	let c = cursor(), out = {};
+	let c = committed_cursor(), out = {};
+	if (c == null) return { config_error: '无法创建只读 UCI 配置读取上下文' };
 	// rpcd may keep the ucode module alive across calls. Explicitly reload the
 	// committed UCI file so the LuCI page never renders a stale cached value.
 	if (c.load(CONFIG) !== true)
@@ -134,8 +149,8 @@ function get_config() {
 		let applied = apply_pending_token();
 		if (!applied || !applied.ok)
 			out.token_apply_error = applied && applied.error ? applied.error : 'GitHub Token 应用失败';
-		c = cursor();
-		if (c.load(CONFIG) !== true)
+		c = committed_cursor();
+		if (c == null || c.load(CONFIG) !== true)
 			return { config_error: '无法重新加载 MyUpdate 配置：' + (uci.error() || '未知 UCI 错误') };
 	}
 	for (let key in [ 'repo_url', 'repo_owner', 'repo_name', 'repo_visibility', 'release_channel', 'upgrade_mode',
