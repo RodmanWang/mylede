@@ -15,10 +15,17 @@ else
 fi
 
 printf '\n%s\n' "$BEGIN" >> "$TMP"
-# Preserve the daily unattended-upgrade guard across sysupgrade reboots.
-if [ -f /etc/myupdate/last-auto-upgrade-date ]; then
-	printf '%s\n' /etc/myupdate/last-auto-upgrade-date >> "$TMP"
-fi
+# Preserve MyUpdate's own settings, token, and unattended-upgrade guard
+# across sysupgrade. Add only files that currently exist on the device.
+for path in \
+	/etc/config/myupdate \
+	/etc/myupdate/token \
+	/etc/myupdate/last-auto-upgrade-date
+do
+	if [ -f "$path" ]; then
+		printf '%s\n' "$path" >> "$TMP"
+	fi
+done
 # `uci get` joins UCI list values with spaces. Spaces are forbidden by the
 # path validator, so split both that representation and legacy newline text.
 KEEP_PATHS="$(uci -q get myupdate.main.custom_keep_paths 2>/dev/null || true)"
