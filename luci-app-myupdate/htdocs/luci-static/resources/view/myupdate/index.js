@@ -4,12 +4,13 @@
 'require rpc';
 'require ui';
 'require poll';
+'require uci';
 
 var callStatus = rpc.declare({ object: 'myupdate', method: 'get_status' });
 var callConfig = rpc.declare({ object: 'myupdate', method: 'get_config' });
 var callListKeepPaths = rpc.declare({ object: 'myupdate', method: 'list_keep_paths', params: [ 'path' ] });
-var callToken = rpc.declare({ object: 'myupdate', method: 'set_token', params: [ 'token' ] });
-var callSaveProxy = rpc.declare({ object: 'myupdate', method: 'save_proxy', params: [ 'enabled', 'proxy_url' ] });
+var callStageToken = rpc.declare({ object: 'myupdate', method: 'stage_token', params: [ 'token' ] });
+var callApplyToken = rpc.declare({ object: 'myupdate', method: 'apply_pending_token' });
 var callTestProxy = rpc.declare({ object: 'myupdate', method: 'test_proxy', params: [ 'proxy_url' ] });
 var callCheck = rpc.declare({ object: 'myupdate', method: 'start_check' });
 var callDownload = rpc.declare({ object: 'myupdate', method: 'start_download' });
@@ -81,19 +82,28 @@ return view.extend({
 		var originalMapSave = m.save;
 		var restoreAfterSave = null;
 		m.save = function() {
-			return Promise.resolve(originalMapSave.apply(this, arguments)).then(function() {
-				return callSaveProxy(proxyEnabledStaged ? '1' : '0', proxyEnabledStaged ? proxyUrlStaged : '');
-			}).then(function(result) {
-				if (!result || !result.ok)
-					throw new Error(result && result.error ? result.error : _('代理设置保存失败'));
-				// LuCI may rebuild the CBI form after saving. Reattach the custom
-				// OTA panel and the option rows moved into it so they remain visible.
-				if (restoreAfterSave)
-					restoreAfterSave();
+			return Promise.resolve(originalMapSave.apply(this, arguments)).then(function(result) {
+				if (restoreAfterSave) restoreAfterSave();
 				return result;
 			});
 		};
 		s.addremove = false;
+
+		// Hidden native UCI options keep proxy settings in LuCI's Save / Apply transaction.
+		var proxyEnabledOption = s.option(form.Value, 'proxy_enabled', '_proxy_enabled');
+		proxyEnabledOption.cfgvalue = function() { return cfg.proxy_enabled || '0'; };
+		proxyEnabledOption.formvalue = function() { return proxyEnabledStaged ? '1' : '0'; };
+		proxyEnabledOption.renderWidget = function() { return E('input', { type: 'hidden', 'class': 'myupdate-proxy-uci-field' }); };
+		var proxyUrlOption = s.option(form.Value, 'proxy_url', '_proxy_url');
+		proxyUrlOption.cfgvalue = function() { return cfg.proxy_url || ''; };
+		proxyUrlOption.formvalue = function() { return proxyEnabledStaged ? proxyUrlStaged : ''; };
+		proxyUrlOption.validate = function(section_id, value) {
+			if (!proxyEnabledStaged || !value) return true;
+			var match = value.match(/^(socks5|http):\/\/[^\s\/@:]+:[^\s\/@]+@(\[[0-9a-fA-F:]+\]|[A-Za-z0-9.-]+):([0-9]{1,5})$/);
+			var port = match ? Number(match[3]) : 0;
+			return match && port >= 1 && port <= 65535 ? true : _('代理地址格式错误，请使用 socks5://user:pass@ip:port 或 http://user:pass@ip:port');
+		};
+		proxyUrlOption.renderWidget = function() { return E('input', { type: 'hidden', 'class': 'myupdate-proxy-uci-field' }); };
 
 		var proxyPanelForLayout = null;
 		function addSettingsHeading(id, title, description) {
@@ -151,12 +161,10 @@ return view.extend({
 									callTestProxy(value).then(function(result) {
 										if (!result || !result.ok)
 											throw new Error(result && result.error ? result.error : _('代理连接测试失败'));
-										proxyUrlStaged = value;
-										return { ok: true };
-									}).then(function(saved) {
-										if (!saved || !saved.ok)
-											throw new Error(saved && saved.error ? saved.error : _('代理设置保存失败'));
-										proxyReadyNow = true;
+						proxyUrlStaged = value;
+						return { ok: true };
+					}).then(function() {
+						proxyReadyNow = true;
 										syncProxyActionGate();
 										notify(_('代理连接成功；请点击“保存并应用”保存设置。'), 'success');
 									}).catch(function(error) {
@@ -293,10 +301,10 @@ return view.extend({
 			return E('div', { 'class': 'myupdate-field-token' }, [ tokenShell ]);
 		};
 		token.write = function(section_id, value) {
-			if (!value) return Promise.resolve();
-			return callToken(value).then(function(result) {
-				if (!result || !result.ok)
-					throw new Error(result && result.error ? result.error : _('GitHub Token 保存失败'));
+			if (!value) return uci.unset('myupdate', section_id, '_token_pending');
+			return callStageToken(value).then(function(result) {
+				if (!result || !result.ok) throw new Error(result && result.error ? result.error : _('GitHub Token 暂存失败'));
+				return uci.set('myupdate', section_id, '_token_pending', '1');
 			});
 		};
 
@@ -677,6 +685,16 @@ return view.extend({
 		]);
 		showStatus(statusText, status, progressFill, progressLabel, progressPanel, statusPanel, actionPending || uploadInProgress);
 
+		// LuCI emits this only after a successful, confirmed UCI Apply.
+		document.addEventListener('uci-applied', function() {
+			callApplyToken().then(function(reply) {
+				if (!reply || !reply.ok)
+					notify(reply && reply.error ? reply.error : _('GitHub Token 应用失败'), 'error');
+			}).catch(function(error) {
+				notify(error && error.message ? error.message : String(error), 'error');
+			});
+		}, { once: true });
+
 		poll.add(function() {
 			return callStatus().then(function(st) {
 				st = st || {};
@@ -772,10 +790,70 @@ return view.extend({
 					currentContainer.insertBefore(statusPanel, section || currentContainer.firstChild);
 				}
 				if (primaryActions && actionControls) {
-					if (modeRow && !actionControls.contains(modeRow)) actionControls.appendChild(modeRow);
-					if (timeRow && !actionControls.contains(timeRow)) actionControls.appendChild(timeRow);
-					if (downgradeRow && !primaryActions.contains(downgradeRow))
-						primaryActions.insertBefore(downgradeRow, actionControls);
+					var currentMode = mapNode.querySelector('.cbi-value:has(.myupdate-field-mode)');
+					var currentTime = mapNode.querySelector('.cbi-value:has(.myupdate-field-time)');
+					var currentDowngrade = mapNode.querySelector('.myupdate-field-downgrade');
+					var currentDowngradeRow = currentDowngrade && currentDowngrade.closest('.cbi-value');
+					[ currentMode, currentTime ].forEach(function(row) {
+						if (!row) return;
+						row.classList.add('myupdate-inline-control');
+						if (!actionControls.contains(row)) actionControls.appendChild(row);
+					});
+					if (currentDowngradeRow) {
+						currentDowngradeRow.classList.add('myupdate-downgrade-row');
+						if (!primaryActions.contains(currentDowngradeRow))
+							primaryActions.insertBefore(currentDowngradeRow, actionControls);
+					}
+				}
+				// LuCI may replace CBI rows after saving. Rebuild the custom grid
+				// from the current rows instead of retaining stale DOM references.
+				var currentRepo = mapNode.querySelector('.cbi-value:has(.myupdate-repo-input)');
+				var currentVisibility = mapNode.querySelector('.cbi-value:has(.myupdate-field-visibility)');
+				var currentToken = mapNode.querySelector('.cbi-value:has(.myupdate-field-token)');
+				if (currentRepo && currentVisibility && currentToken) {
+					var verifyRow = Array.prototype.find.call(mapNode.querySelectorAll('.cbi-value'), function(row) {
+						var heading = row.querySelector('.myupdate-settings-heading h3');
+						return heading && heading.textContent.trim() == _('签名验证');
+					});
+					var currentProxy = mapNode.querySelector('.myupdate-proxy-panel');
+					var grid = mapNode.querySelector('.myupdate-repo-grid');
+					if (!grid) {
+						grid = E('div', { 'class': 'myupdate-repo-grid' });
+						currentRepo.parentNode.insertBefore(grid, currentRepo);
+					}
+					while (grid.firstChild) grid.removeChild(grid.firstChild);
+					[ currentRepo, currentVisibility, currentToken ].forEach(function(row, index) {
+						row.classList.add('myupdate-repo-grid-cell');
+						row.style.gridColumn = String(index + 1);
+						row.style.gridRow = '1';
+						grid.appendChild(row);
+					});
+					if (verifyRow) {
+						verifyRow.classList.add('myupdate-verify-grid-cell');
+						verifyRow.style.gridColumn = '1';
+						verifyRow.style.gridRow = '2';
+						grid.appendChild(verifyRow);
+					}
+					if (currentProxy) {
+						currentProxy.classList.add('myupdate-proxy-grid-cell');
+						currentProxy.style.gridColumn = '2 / 4';
+						currentProxy.style.gridRow = '2';
+						grid.appendChild(currentProxy);
+					}
+					var visibilitySelect = currentVisibility.querySelector('select');
+					var description = currentToken.querySelector('.cbi-value-description');
+					if (visibilitySelect) {
+						var syncVisibility = function() {
+							var isPrivate = visibilitySelect.value == 'private';
+							currentToken.classList.toggle('myupdate-token-visible', isPrivate);
+							currentToken.classList.toggle('myupdate-token-hidden', !isPrivate);
+							currentToken.setAttribute('aria-hidden', isPrivate ? 'false' : 'true');
+							if (description) description.style.display = isPrivate ? '' : 'none';
+						};
+						visibilitySelect.onchange = syncVisibility;
+						visibilitySelect.oninput = syncVisibility;
+						syncVisibility();
+					}
 				}
 			};
 
@@ -883,6 +961,7 @@ return view.extend({
 				.myupdate-progress-label{margin-top:7px;text-align:right;font-size:.85em;color:var(--gray-color-medium,#64748b);font-variant-numeric:tabular-nums}
 				.myupdate-page .cbi-section{margin-top:7px;padding:8px 14px 10px;border:1px solid var(--border-color-medium,#d8dee7);border-radius:11px;background:var(--background-color-high,#fff);box-shadow:0 3px 12px rgba(15,23,42,.025)}
 				.myupdate-page .cbi-value{padding:7px 0;border-bottom:1px solid var(--border-color-low,#edf0f4)}
+				.myupdate-page .cbi-value:has(.myupdate-proxy-uci-field){display:none!important}
 				.myupdate-page .cbi-value:last-child{border-bottom:0}
 				.myupdate-page .cbi-value-title{padding-top:4px;color:var(--text-color-high,#344054);font-weight:650}
 				.myupdate-page .cbi-value-field{min-width:0}
