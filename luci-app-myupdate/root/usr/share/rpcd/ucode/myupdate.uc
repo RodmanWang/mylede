@@ -333,8 +333,8 @@ function stage_token(args) {
 	return { ok: true };
 }
 function apply_pending_token() {
-	let c = cursor();
-	if (c.load(CONFIG) !== true)
+	let c = committed_cursor();
+	if (c == null || c.load(CONFIG) !== true)
 		return { ok: false, error: '无法读取 MyUpdate 配置：' + (uci.error() || '未知 UCI 错误') };
 	if (c.get(CONFIG, 'main', '_token_pending') != '1')
 		return { ok: true, applied: false };
