@@ -59,6 +59,7 @@ jobs:
       last_rootfs_partsize: ${{ steps.last_partition_defaults.outputs.rootfs_partsize }}
       last_upstream_kernel_partsize: ${{ steps.last_partition_defaults.outputs.upstream_kernel_partsize }}
       last_upstream_rootfs_partsize: ${{ steps.last_partition_defaults.outputs.upstream_rootfs_partsize }}
+      last_successful_lan_ip: ${{ steps.last_lan_defaults.outputs.lan_ip }}
       upstream_lan_ip: ${{ steps.detect.outputs.upstream_lan_ip }}
       lan_ip: ${{ steps.detect.outputs.lan_ip }}
       change_lan_ip: ${{ steps.detect.outputs.change_lan_ip }}
@@ -111,6 +112,36 @@ jobs:
           bash tests/ota/test_partition_layout.sh
           sh tests/ota/test_release_metadata.sh
 
+      - name: 读取上次成功发布固件的 LAN 地址
+        id: last_lan_defaults
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          python3 - build-config/last-successful-lan-address.json <<'PY'
+          import ipaddress, json, os, sys
+          from pathlib import Path
+
+          path = Path(sys.argv[1])
+          address = ""
+          try:
+              data = json.loads(path.read_text(encoding="utf-8"))
+              parsed = ipaddress.IPv4Address(data.get("lan_ip", ""))
+              private = tuple(ipaddress.ip_network(item) for item in (
+                  "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"
+              ))
+              if not any(parsed in network for network in private) or parsed.packed[-1] in (0, 255):
+                  raise ValueError("LAN address is not an allowed RFC1918 host address")
+              address = str(parsed)
+          except (OSError, ValueError, TypeError, json.JSONDecodeError) as exc:
+              print(f"::warning::上次成功发布的 LAN 地址记录不可用，将回退到上游默认值：{exc}")
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as stream:
+              stream.write(f"lan_ip={address}\n")
+          if address:
+              print(f"上次成功发布固件的 LAN 地址：{address}")
+          else:
+              print("没有可用的成功发布 LAN 地址记录。")
+          PY
+
       - name: 检测 LEDE、软件源及自定义软件包版本
         id: detect
         env:
@@ -118,7 +149,7 @@ jobs:
           KERNEL_VERSION: ${{ inputs.kernel_version }}
           KERNEL_PARTSIZE: ${{ inputs.kernel_partsize || steps.last_partition_defaults.outputs.kernel_partsize || '256' }}
           ROOTFS_PARTSIZE: ${{ inputs.rootfs_partsize || steps.last_partition_defaults.outputs.rootfs_partsize || '4096' }}
-          LAN_IP: ${{ inputs.lan_ip }}
+          LAN_IP: ${{ inputs.lan_ip || steps.last_lan_defaults.outputs.lan_ip }}
         shell: bash
         run: |
           set -Eeuo pipefail
