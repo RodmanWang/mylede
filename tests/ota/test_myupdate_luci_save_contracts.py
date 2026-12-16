@@ -42,7 +42,7 @@ class MyUpdateLucISaveContracts(unittest.TestCase):
 
     def test_legacy_direct_commit_rpc_paths_are_removed(self):
         self.assertIn("function save_config", self.backend)
-        save_fn = self.backend.split("function save_config(args) {", 1)[1].split("\\nfunction stage_token", 1)[0]
+        save_fn = self.backend.split("function save_config(args) {", 1)[1].split("\nfunction stage_token", 1)[0]
         self.assertIn("c.save(CONFIG)", save_fn)
         self.assertNotIn("c.commit(CONFIG)", save_fn)
         self.assertNotIn("function save_proxy", self.backend)
