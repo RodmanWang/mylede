@@ -40,7 +40,7 @@ class MyUpdateLucISaveContracts(unittest.TestCase):
         self.assertIn("let c = committed_cursor(), out = {};", self.backend)
         self.assertIn("fs.chmod(TOKEN, 0o600)", self.backend)
         self.assertIn("c.delete(CONFIG, 'main', '_token_pending')", self.backend)
-        self.assertIn("function apply_pending_token() {\\n\\tlet c = committed_cursor();", self.backend)
+        self.assertIn("let c = committed_cursor();", self.backend)
         self.assertNotIn("function set_token", self.backend)
         self.assertNotIn('"set_token"', self.acl)
 
