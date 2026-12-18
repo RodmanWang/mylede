@@ -29,7 +29,7 @@ on:
         required: false
         default: false
       force_private_rebuild:
-        description: 仅重新生成并发布个人版；若公开源码已有成功构建记录，不更新公开 Release（仍需在本次 Runner 重新编译）
+        description: 仅编译并发布个人版，不上传公开固件 Artifact 或发布公开 Release（仍需在本次 Runner 重新编译）
         type: boolean
         required: false
         default: false
@@ -569,13 +569,8 @@ jobs:
             echo '已请求公开版和个人版强制重新编译。'
           elif [[ "$FORCE_PRIVATE_REBUILD" == 'true' ]]; then
             echo 'skip_build=false' >> "$GITHUB_OUTPUT"
-            if [[ "$MARKER_MATCH" == 'true' ]]; then
-              echo 'skip_public_publish=true' >> "$GITHUB_OUTPUT"
-              echo '源码已有成功公开构建记录：仅重新编译个人版，不发布新的公开 Release。'
-            else
-              echo 'skip_public_publish=false' >> "$GITHUB_OUTPUT"
-              echo '当前源码尚无成功公开构建记录：本次将发布公开版和个人版。'
-            fi
+            echo 'skip_public_publish=true' >> "$GITHUB_OUTPUT"
+            echo '已请求个人版专用构建：不上传公开固件 Artifact，也不发布公开 Release。'
           elif [[ "$MARKER_MATCH" == 'true' ]]; then
             echo 'skip_build=true' >> "$GITHUB_OUTPUT"
             echo 'skip_public_publish=true' >> "$GITHUB_OUTPUT"
