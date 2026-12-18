@@ -1824,8 +1824,9 @@ jobs:
           compression-level: 0
           retention-days: 1
 
-      # This runs only after the public firmware artifact is safely uploaded.
-      # Failures are non-blocking so the existing public publish job is unaffected.
+      # Runs after the generic image is staged. Normal public builds upload
+      # their public artifact first; private-only rebuilds skip that upload.
+      # Failures are non-blocking so the existing public publish path is unaffected.
       - name: 使用私有 files overlay 重打包并发布个人固件
         if: success() && github.ref == 'refs/heads/main' && needs.source_check.outputs.skip_build != 'true'
         continue-on-error: true
