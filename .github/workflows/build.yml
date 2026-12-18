@@ -1796,6 +1796,17 @@ jobs:
           compression-level: 0
           retention-days: 1
 
+      # This runs only after the public firmware artifact is safely uploaded.
+      # Failures are non-blocking so the existing public publish job is unaffected.
+      - name: 使用私有 files overlay 重打包并发布个人固件
+        if: success() && github.ref == 'refs/heads/main' && needs.source_check.outputs.skip_build != 'true'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.PERSON_TOKEN }}
+          MINISIGN_SECRET_KEY: ${{ secrets.MINISIGN_SECRET_KEY }}
+        shell: bash
+        run: bash .github/ci/build-private-firmware.sh
+
       - name: 保存新快照前清理过期的 LEDE 下载缓存
         if: success()
         continue-on-error: true
