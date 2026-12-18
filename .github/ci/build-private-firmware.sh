@@ -164,8 +164,9 @@ cp -f "$PUBLIC_INPUT/version.buildinfo" "$PRIVATE_INPUT/version.buildinfo"
 restore_public_outputs
 RESTORE_DONE=1
 
-# The public artifact was uploaded before this script started. Verify its
-# staged image was not changed while the private rootfs was regenerated.
+# The generic public image remains staged in release-input/. On normal public
+# builds its artifact was uploaded before this script; private-only rebuilds skip
+# that upload entirely. Verify the staged image was not changed by the repack.
 [[ "$(sha256sum "$PUBLIC_IMAGE" | awk '{print $1}')" == "$PUBLIC_IMAGE_SHA" ]] || fail "Public staged firmware image changed during private repack"
 
 python3 - "$PUBLIC_INPUT/build-meta.json" "$PRIVATE_INPUT/build-meta.json" "$PRIVATE_INPUT/manifest.json" "$PRIVATE_IMAGE" "$PRIVATE_VERSION" "$PRIVATE_TAG" <<'PY'
