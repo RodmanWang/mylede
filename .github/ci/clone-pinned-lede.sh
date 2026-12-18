@@ -29,12 +29,6 @@ if [[ "$(git rev-parse HEAD)" != "$LEDE_COMMIT" ]]; then
   git reset --hard "$LEDE_COMMIT"
 fi
 
-# cachewrtbuild derives its key from git history under tools/ and toolchain/.
-# A blobless unshallow fetch supplies history without downloading old file blobs.
-if [[ "$(git rev-parse --is-shallow-repository)" == "true" ]]; then
-  git fetch --filter=blob:none --unshallow origin "$LEDE_BRANCH"
-fi
-
 # The original 02-update-source.sh calls git pull. Pin its origin to this exact
 # commit so the source cannot move between fingerprinting and building.
 git clone --bare --depth 1 "file://$TOPDIR" "$BASE_DIR/lede-pinned-origin.git"
