@@ -243,7 +243,7 @@ PY
 # source_check. This mirrors the public Release signing toolchain.
 sudo apt-get update
 sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends libsodium-dev
-MINISIGN_ARCHIVE="$RUNNER_TEMP/minisign-source-lock/minisign-${MINISIGN_VERSION}.tar.gz"
+MINISIGN_ARCHIVE="/home/ubuntu/dl/minisign-${MINISIGN_VERSION}.tar.gz"
 [[ -s "$MINISIGN_ARCHIVE" ]] || fail "Missing locked Minisign source archive: $MINISIGN_ARCHIVE"
 printf '%s  %s\n' "$MINISIGN_SHA256" "$MINISIGN_ARCHIVE" | sha256sum --check -
 MINISIGN_SOURCE="$RUNNER_TEMP/private-minisign-source"
