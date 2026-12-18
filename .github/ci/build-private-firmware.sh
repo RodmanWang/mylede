@@ -12,6 +12,7 @@ skip() { log "SKIP: $*"; exit 0; }
 : "${RUNNER_TEMP:?RUNNER_TEMP is required}"
 : "${GH_TOKEN:?PERSON_TOKEN is required}"
 : "${MINISIGN_SECRET_KEY:?MINISIGN_SECRET_KEY is required}"
+: "${GITHUB_RUN_ID:?GITHUB_RUN_ID is required}"
 
 readonly PRIVATE_REPO="RodmanWang/mylede-c"
 readonly TOPDIR="/home/ubuntu/lede"
@@ -43,6 +44,7 @@ cp -f "$PUBLIC_TARGET_VERSION" "$PUBLIC_TARGET_BACKUP/version.buildinfo"
 cp -a "$FILES_DIR/." "$PUBLIC_FILES_BACKUP/"
 KEY_FILE="$RUNNER_TEMP/private-minisign.key"
 RESTORE_DONE=0
+TOKEN_TEST_REF=""
 restore_public_outputs() {
   cp -f "$PUBLIC_TARGET_BACKUP/firmware.img.gz" "$PUBLIC_TARGET_IMAGE"
   cp -f "$PUBLIC_TARGET_BACKUP/version.buildinfo" "$PUBLIC_TARGET_VERSION"
@@ -52,6 +54,9 @@ restore_public_outputs() {
 cleanup_private_step() {
   local status=$?
   rm -f "$KEY_FILE"
+  if [[ -n "$TOKEN_TEST_REF" ]]; then
+    gh api --method DELETE "repos/$PRIVATE_REPO/git/refs/$TOKEN_TEST_REF" >/dev/null 2>&1 || true
+  fi
   if [[ "$RESTORE_DONE" != 1 ]]; then
     restore_public_outputs || echo "::warning::Could not restore public image outputs after private repack failure."
   fi
@@ -82,6 +87,16 @@ fi
 PRIVATE_COMMIT="$(git -C "$PRIVATE_CHECKOUT" rev-parse HEAD)"
 PRIVATE_COMMIT_SHORT="${PRIVATE_COMMIT:0:12}"
 [[ "$PRIVATE_COMMIT" =~ ^[0-9a-f]{40}$ ]] || fail "Invalid private configuration commit metadata"
+
+# A read-only API check is insufficient for Release publishing. Create and
+# immediately delete a disposable ref to prove PERSON_TOKEN has Contents: write.
+TOKEN_TEST_REF="heads/myupdate-token-write-check-${GITHUB_RUN_ID}"
+if ! gh api --method POST "repos/$PRIVATE_REPO/git/refs" \
+    -f "ref=refs/$TOKEN_TEST_REF" -f "sha=$PRIVATE_COMMIT" >/dev/null; then
+  fail "PERSON_TOKEN can read the private repository but cannot create refs; grant Contents: write on $PRIVATE_REPO."
+fi
+gh api --method DELETE "repos/$PRIVATE_REPO/git/refs/$TOKEN_TEST_REF" >/dev/null
+TOKEN_TEST_REF=""
 
 mapfile -t BUILD_VALUES < <(python3 - "$PUBLIC_INPUT/build-meta.json" <<'PY'
 import json, re, sys
