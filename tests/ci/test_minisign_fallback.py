@@ -132,15 +132,15 @@ class MinisignFallbackTests(unittest.TestCase):
         self.assertIn("release-input/manifest.json minisign/Makefile minisign/versions.mk", workflow)
         self.assertIn("git add build-config/last-successful-partition-layout.json .github/workflows/build.yml minisign/Makefile minisign/versions.mk", workflow)
 
-    def test_publish_job_downloads_and_revalidates_locked_minisign_archive(self):
+    def test_build_job_downloads_and_revalidates_locked_minisign_archive(self):
         workflow = (ROOT / ".github/workflows/build.yml").read_text(encoding="utf-8")
         build_job = workflow.split("  build:", 1)[1]
         self.assertIn(
             "name: 下载预检阶段锁定的 Minisign 源码归档",
             build_job,
         )
-        self.assertIn("name: 源码版本锁定清单", publish_job)
-        self.assertIn("path: ${{ runner.temp }}/minisign-source-lock", publish_job)
+        self.assertIn("name: 源码版本锁定清单", build_job)
+        self.assertIn("path: ${{ runner.temp }}/minisign-source-lock", build_job)
         self.assertIn(
             'SOURCE_ARCHIVE="$RUNNER_TEMP/minisign-source-lock/minisign-${MINISIGN_VERSION}.tar.gz"',
             build_job,
