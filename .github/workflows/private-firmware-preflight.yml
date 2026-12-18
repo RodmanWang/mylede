@@ -27,7 +27,7 @@ jobs:
           set -Eeuo pipefail
           sudo apt-get update
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends minisign
-          minisign --version
+          minisign -v
 
       - name: 检查私库 overlay、PERSON_TOKEN 写入权限、Release 上传和签名密钥
         env:
