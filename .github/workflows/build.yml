@@ -34,7 +34,7 @@ on:
         required: false
         default: false
       rebuild_toolchain:
-        description: 强制重新编译基础工具和交叉编译工具链（耗时较长）
+        description: 兼容旧设置：强制执行一次完整固件构建，不再单独拆分工具链任务
         type: boolean
         required: false
         default: false
@@ -657,12 +657,12 @@ jobs:
           set -Eeuo pipefail
           install -m 0644 "$RUNNER_TEMP/source-lock/source-revisions.tsv" /home/ubuntu/source-revisions.tsv
 
-      - name: 恢复工具链阶段的 LEDE 下载缓存
+      - name: 恢复 LEDE 下载缓存
         id: firmware_dl_cache
         uses: actions/cache/restore@v6
         with:
           path: /home/ubuntu/dl
-          key: lede-dl-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}-toolchain
+          key: lede-dl-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}-full
           restore-keys: |
             lede-dl-${{ runner.os }}-
 
