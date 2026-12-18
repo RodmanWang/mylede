@@ -36,14 +36,18 @@ PUBLIC_TARGET_IMAGE="$TARGET_DIR/openwrt-x86-64-generic-squashfs-combined-efi.im
 PUBLIC_TARGET_VERSION="$TARGET_DIR/version.buildinfo"
 [[ -s "$PUBLIC_TARGET_IMAGE" && -s "$PUBLIC_TARGET_VERSION" ]] || fail "Public target image/version.buildinfo is missing"
 PUBLIC_TARGET_BACKUP="$RUNNER_TEMP/public-target-output-backup"
-mkdir -p "$PUBLIC_TARGET_BACKUP"
+PUBLIC_FILES_BACKUP="$RUNNER_TEMP/public-files-overlay-backup"
+mkdir -p "$PUBLIC_TARGET_BACKUP" "$PUBLIC_FILES_BACKUP"
 cp -f "$PUBLIC_TARGET_IMAGE" "$PUBLIC_TARGET_BACKUP/firmware.img.gz"
 cp -f "$PUBLIC_TARGET_VERSION" "$PUBLIC_TARGET_BACKUP/version.buildinfo"
+cp -a "$FILES_DIR/." "$PUBLIC_FILES_BACKUP/"
 KEY_FILE="$RUNNER_TEMP/private-minisign.key"
 RESTORE_DONE=0
 restore_public_outputs() {
   cp -f "$PUBLIC_TARGET_BACKUP/firmware.img.gz" "$PUBLIC_TARGET_IMAGE"
   cp -f "$PUBLIC_TARGET_BACKUP/version.buildinfo" "$PUBLIC_TARGET_VERSION"
+  find "$FILES_DIR" -mindepth 1 -maxdepth 1 -exec rm -rf -- {} +
+  cp -a "$PUBLIC_FILES_BACKUP/." "$FILES_DIR/"
 }
 cleanup_private_step() {
   local status=$?
@@ -123,8 +127,12 @@ chmod 0644 "$FILES_DIR/etc/myupdate/build-version"
 
 log "Applying private files/ overlay from commit $PRIVATE_COMMIT_SHORT"
 log "Reinstalling already-built packages and regenerating only the rootfs/image"
-make -C "$TOPDIR" package/install V=s
-make -C "$TOPDIR" target/linux/install V=s
+if ! make -C "$TOPDIR" package/install V=s > "$RUNNER_TEMP/private-package-install.log" 2>&1; then
+  fail "Private package/rootfs installation failed; detailed logs are kept off the public Actions log."
+fi
+if ! make -C "$TOPDIR" target/linux/install V=s > "$RUNNER_TEMP/private-image-install.log" 2>&1; then
+  fail "Private x86 image regeneration failed; detailed logs are kept off the public Actions log."
+fi
 
 mapfile -t PRIVATE_IMAGES < <(find "$TARGET_DIR" -maxdepth 1 -type f -name 'openwrt-x86-64-generic-squashfs-combined-efi.img.gz' -print | sort)
 (( ${#PRIVATE_IMAGES[@]} == 1 )) || fail "Expected exactly one rebuilt private EFI image, found ${#PRIVATE_IMAGES[@]}"
