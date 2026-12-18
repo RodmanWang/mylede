@@ -185,6 +185,8 @@ PY
 
 # Rebuild Minisign from the exact source archive locked and verified by
 # source_check. This mirrors the public Release signing toolchain.
+sudo apt-get update
+sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends libsodium-dev
 MINISIGN_ARCHIVE="$RUNNER_TEMP/minisign-source-lock/minisign-${MINISIGN_VERSION}.tar.gz"
 [[ -s "$MINISIGN_ARCHIVE" ]] || fail "Missing locked Minisign source archive: $MINISIGN_ARCHIVE"
 printf '%s  %s\n' "$MINISIGN_SHA256" "$MINISIGN_ARCHIVE" | sha256sum --check -
@@ -254,12 +256,32 @@ ROOTFS_PARTSIZE="${PARTITION_VALUES_ARRAY[1]}"
 UPSTREAM_KERNEL_PARTSIZE="${PARTITION_VALUES_ARRAY[2]}"
 UPSTREAM_ROOTFS_PARTSIZE="${PARTITION_VALUES_ARRAY[3]}"
 
+python3 - "$PRIVATE_INPUT/build-meta.json" "$RUNNER_TEMP/private-source-notes.md" <<'PY'
+import json, sys
+from pathlib import Path
+meta = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+sources = meta["sources"]
+repositories = meta["source_repositories"]
+items = [
+    ("LEDE", "lede", meta["lede_commit"]),
+    ("Packages", "packages", sources["packages"]),
+    ("LuCI", "luci", sources["luci"]),
+    ("SmartDNS", "smartdns", sources["smartdns"]),
+    ("SmartDNS WebUI", "smartdns_webui", sources["smartdns_webui"]),
+    ("LuCI App SmartDNS", "luci_app_smartdns", sources["luci_app_smartdns"]),
+    ("OpenClash", "openclash", sources["openclash"]),
+]
+with Path(sys.argv[2]).open("w", encoding="utf-8") as stream:
+    for label, key, commit in items:
+        url = repositories[key]["url"].rstrip("/").removesuffix(".git")
+        stream.write(f"- {label}: [{commit[:7}]({url}/commit/{commit})]\\n")
+PY
 cat > "$PRIVATE_INPUT/release-notes.md" <<EOF
 MyLEDE x86-64 个人配置固件自动编译发布。
 
 - 固件版本：${PRIVATE_VERSION}
 - 固件文件：$(basename "$PRIVATE_IMAGE")
-- 私有配置提交：${PRIVATE_COMMIT_SHORT}
+- 私有配置提交：[${PRIVATE_COMMIT_SHORT}](https://github.com/$PRIVATE_REPO/commit/$PRIVATE_COMMIT)
 
 ### 本次固件分区布局
 
@@ -269,8 +291,8 @@ MyLEDE x86-64 个人配置固件自动编译发布。
 
 ### 本次编译使用的源码版本
 
-- LEDE: [${LEDE_COMMIT:0:7}](https://github.com/coolsnowwolf/lede/commit/${LEDE_COMMIT})
 EOF
+cat "$RUNNER_TEMP/private-source-notes.md" >> "$PRIVATE_INPUT/release-notes.md"
 
 MANIFEST_B64="$(base64 < "$PRIVATE_INPUT/manifest.json" | tr -d '\n')"
 SIGNATURE_B64="$(base64 < "$PRIVATE_INPUT/manifest.minisig" | tr -d '\n')"
