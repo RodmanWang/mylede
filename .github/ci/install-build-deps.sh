@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
-# Shared, version-controlled host dependency list for both build runners.
+# Shared, version-controlled host dependency list for the single complete build runner.
 # The runner OS is pinned to ubuntu-24.04 in build.yml.
 
 PACKAGES=(
