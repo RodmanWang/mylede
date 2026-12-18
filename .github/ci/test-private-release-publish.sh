@@ -27,6 +27,12 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
+PRIVATE_BUILD_SCRIPT="$GITHUB_WORKSPACE/.github/ci/build-private-firmware.sh"
+grep -Fq 'MINISIGN_ARCHIVE="/home/ubuntu/dl/minisign-${MINISIGN_VERSION}.tar.gz"' "$PRIVATE_BUILD_SCRIPT" || {
+  echo "::error::Private repack script does not use the verified /home/ubuntu/dl Minisign archive path."
+  exit 1
+}
+
 # Verify that this test is using the exact Minisign archive locked by the
 # earlier successful build, and put it at the path consumed by the fixed
 # private-repack script.
