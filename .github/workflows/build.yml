@@ -24,7 +24,12 @@ on:
         required: false
         default: '192.168.23.1'
       force_rebuild:
-        description: 忽略成功编译记录，强制重新编译固件
+        description: 忽略成功编译记录，强制重新编译并发布公开版和个人版
+        type: boolean
+        required: false
+        default: false
+      force_private_rebuild:
+        description: 仅重新生成并发布个人版；若公开源码已有成功构建记录，不更新公开 Release（仍需在本次 Runner 重新编译）
         type: boolean
         required: false
         default: false
@@ -54,6 +59,7 @@ jobs:
       lede_ref: ${{ steps.detect.outputs.lede_ref }}
       fingerprint: ${{ steps.detect.outputs.fingerprint }}
       skip_build: ${{ steps.decision.outputs.skip_build }}
+      skip_public_publish: ${{ steps.decision.outputs.skip_public_publish }}
       toolchain_cache_available: ${{ steps.toolchain_cache_probe.outputs.available }}
       last_kernel_partsize: ${{ steps.last_partition_defaults.outputs.kernel_partsize }}
       last_rootfs_partsize: ${{ steps.last_partition_defaults.outputs.rootfs_partsize }}
@@ -412,7 +418,8 @@ jobs:
           # consecutive metadata-only commits so that they do
           # not force an otherwise identical scheduled build to rebuild.
           MYLEDE_BUILD_COMMIT="$GITHUB_SHA"
-          while [[ "$(git log -1 --format=%s "$MYLEDE_BUILD_COMMIT")" == "ci(build): remember last successful firmware partition layout" ]]; do
+          while [[ "$(git log -1 --format=%s "$MYLEDE_BUILD_COMMIT")" == "ci(build): remember last successful firmware partition layout" \
+              || "$(git log -1 --format=%s "$MYLEDE_BUILD_COMMIT")" == "ci(build): add isolated private firmware release" ]]; do
             MYLEDE_BUILD_COMMIT="$(git rev-parse "${MYLEDE_BUILD_COMMIT}^")"
           done
           {
@@ -536,25 +543,46 @@ jobs:
         uses: actions/cache/restore@v6
         with:
           path: ${{ runner.temp }}/lede-build-state
-          key: lede-success-${{ steps.detect.outputs.fingerprint }}-${{ github.sha }}
+          key: lede-success-${{ steps.detect.outputs.fingerprint }}
+          restore-keys: |
+            lede-success-${{ steps.detect.outputs.fingerprint }}-
 
       - name: 判断是否需要重新编译
         id: decision
         env:
           FORCE_REBUILD: ${{ inputs.force_rebuild }}
+          FORCE_PRIVATE_REBUILD: ${{ inputs.force_private_rebuild }}
           REBUILD_TOOLCHAIN: ${{ inputs.rebuild_toolchain }}
-          CACHE_HIT: ${{ steps.successful_build.outputs.cache-hit }}
+          SOURCE_FINGERPRINT: ${{ steps.detect.outputs.fingerprint }}
+          SUCCESSFUL_BUILD_MARKER: ${{ runner.temp }}/lede-build-state/successful-source-fingerprint.txt
         shell: bash
         run: |
           set -Eeuo pipefail
+          MARKER_MATCH=false
+          if [[ -s "$SUCCESSFUL_BUILD_MARKER" ]] && grep -Fxq "$SOURCE_FINGERPRINT" "$SUCCESSFUL_BUILD_MARKER"; then
+            MARKER_MATCH=true
+          fi
+
           if [[ "$FORCE_REBUILD" == 'true' || "$REBUILD_TOOLCHAIN" == 'true' ]]; then
             echo 'skip_build=false' >> "$GITHUB_OUTPUT"
-            echo '已请求手动强制重新编译。'
-          elif [[ "$CACHE_HIT" == 'true' ]]; then
+            echo 'skip_public_publish=false' >> "$GITHUB_OUTPUT"
+            echo '已请求公开版和个人版强制重新编译。'
+          elif [[ "$FORCE_PRIVATE_REBUILD" == 'true' ]]; then
+            echo 'skip_build=false' >> "$GITHUB_OUTPUT"
+            if [[ "$MARKER_MATCH" == 'true' ]]; then
+              echo 'skip_public_publish=true' >> "$GITHUB_OUTPUT"
+              echo '源码已有成功公开构建记录：仅重新编译个人版，不发布新的公开 Release。'
+            else
+              echo 'skip_public_publish=false' >> "$GITHUB_OUTPUT"
+              echo '当前源码尚无成功公开构建记录：本次将发布公开版和个人版。'
+            fi
+          elif [[ "$MARKER_MATCH" == 'true' ]]; then
             echo 'skip_build=true' >> "$GITHUB_OUTPUT"
-            echo '当前源码指纹对应的版本已成功编译并发布。'
+            echo 'skip_public_publish=true' >> "$GITHUB_OUTPUT"
+            echo '当前源码指纹对应的版本已成功编译。'
           else
             echo 'skip_build=false' >> "$GITHUB_OUTPUT"
+            echo 'skip_public_publish=false' >> "$GITHUB_OUTPUT"
             echo '源码版本已变化，或不存在成功编译标记，需要开始编译。'
           fi
 
@@ -1787,7 +1815,7 @@ jobs:
           find "$RELEASE_INPUT" -maxdepth 1 -type f -printf '%f (%s bytes)\n'
 
       - name: 上传固件供独立发布任务使用
-        if: success()
+        if: success() && needs.source_check.outputs.skip_public_publish != 'true'
         uses: actions/upload-artifact@v7
         with:
           name: 固件发布文件
@@ -1900,7 +1928,7 @@ jobs:
       always() &&
       needs.source_check.result == 'success' &&
       needs.firmware.result == 'success' &&
-      needs.source_check.outputs.skip_build != 'true'
+      needs.source_check.outputs.skip_public_publish != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -2318,4 +2346,4 @@ jobs:
         continue-on-error: true
         with:
           path: ${{ runner.temp }}/lede-build-state
-          key: lede-success-${{ needs.source_check.outputs.fingerprint }}-${{ github.sha }}
+          key: lede-success-${{ needs.source_check.outputs.fingerprint }}
