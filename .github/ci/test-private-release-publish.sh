@@ -89,14 +89,14 @@ source_run_id=${SOURCE_RUN_ID}
 This temporary asset is not firmware and will be deleted after verification.
 EOF
 
-# Create a disposable draft prerelease and upload a small test asset. This
-# exercises the actual private-repository Release upload API without publishing
-# a non-personalized firmware image or changing the OTA release channel.
+# Create a disposable prerelease and upload a small test asset. A published
+# prerelease can be retrieved through the release-by-tag API used below; it is
+# deleted immediately after verification and is not a firmware release.
 gh release create "$TEST_TAG" "$TEST_ASSET" \
   --repo "$PRIVATE_REPO" \
   --title "Temporary private Release upload test" \
-  --notes "Automated smoke test; this draft Release is deleted by the workflow." \
-  --draft --prerelease
+  --notes "Automated smoke test; this temporary prerelease is deleted by the workflow." \
+  --prerelease
 
 gh api "repos/$PRIVATE_REPO/releases/tags/$TEST_TAG" > "$RUNNER_TEMP/private-release-smoke.json"
 python3 - "$RUNNER_TEMP/private-release-smoke.json" "$(basename "$TEST_ASSET")" <<'PY'
@@ -108,8 +108,8 @@ assets = release.get("assets") or []
 expected = sys.argv[2]
 if len(assets) != 1 or assets[0].get("name") != expected:
     raise SystemExit(f"Expected exactly one uploaded smoke-test asset {expected!r}; got {[a.get('name') for a in assets]!r}")
-if not release.get("draft") or not release.get("prerelease"):
-    raise SystemExit("Smoke-test Release must remain draft and prerelease")
+if release.get("draft") or not release.get("prerelease"):
+    raise SystemExit("Smoke-test Release must be published and marked as prerelease")
 print("Private Release API verification passed: draft Release created and test asset uploaded.")
 PY
 
