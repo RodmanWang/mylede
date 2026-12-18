@@ -65,6 +65,7 @@ jobs:
         run: |
           set -Eeuo pipefail
           bash -n tests/ota/test_verify_manifest.sh
+          bash -n .github/ci/build-private-firmware.sh
           find luci-app-myupdate/root -type f -name '*.sh' -print0 | while IFS= read -r -d '' file; do
             sh -n "$file"
           done
