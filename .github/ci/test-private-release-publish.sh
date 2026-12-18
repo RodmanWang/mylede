@@ -9,7 +9,7 @@ umask 077
 
 readonly PRIVATE_REPO="RodmanWang/mylede-c"
 readonly LOCK_DIR="$GITHUB_WORKSPACE/source-lock"
-readonly DOWNLOAD_DIR="/home/ubuntu/dl"
+readonly DOWNLOAD_DIR="$RUNNER_TEMP/private-smoke-dl"
 readonly TEST_TAG="mylede-private-publish-smoke-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
 readonly TEST_ASSET="$RUNNER_TEMP/private-release-smoke-test.txt"
 
