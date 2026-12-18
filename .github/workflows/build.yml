@@ -571,6 +571,10 @@ jobs:
             echo 'skip_build=false' >> "$GITHUB_OUTPUT"
             echo 'skip_public_publish=true' >> "$GITHUB_OUTPUT"
             echo '已请求个人版专用构建：不上传公开固件 Artifact，也不发布公开 Release。'
+          elif [[ "$(git log -1 --format=%s "$GITHUB_SHA")" == "ci(build): add isolated private firmware release" ]]; then
+            echo 'skip_build=true' >> "$GITHUB_OUTPUT"
+            echo 'skip_public_publish=true' >> "$GITHUB_OUTPUT"
+            echo '仅合并了个人固件工作流代码：不触发公开编译或发布。'
           elif [[ "$MARKER_MATCH" == 'true' ]]; then
             echo 'skip_build=true' >> "$GITHUB_OUTPUT"
             echo 'skip_public_publish=true' >> "$GITHUB_OUTPUT"
