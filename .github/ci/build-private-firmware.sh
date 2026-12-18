@@ -300,7 +300,7 @@ items = [
 with Path(sys.argv[2]).open("w", encoding="utf-8") as stream:
     for label, key, commit in items:
         url = repositories[key]["url"].rstrip("/").removesuffix(".git")
-        stream.write(f"- {label}: [{commit[:7}]({url}/commit/{commit})]\\n")
+        stream.write(f"- {label}: [{commit[:7]}]({url}/commit/{commit})]" + chr(10))
 PY
 cat > "$PRIVATE_INPUT/release-notes.md" <<EOF
 MyLEDE x86-64 个人配置固件自动编译发布。
