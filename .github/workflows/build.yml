@@ -1,4 +1,4 @@
-name: MyLEDE：源码预检、单 Runner 完整编译与发布
+name: MyLEDE编译与发布
 
 on:
   workflow_dispatch:
