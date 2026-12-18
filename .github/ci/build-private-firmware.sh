@@ -32,6 +32,28 @@ PUBLIC_IMAGE_SHA="$(sha256sum "$PUBLIC_IMAGE" | awk '{print $1}')"
 [[ "$(readlink -f "$TOPDIR/files")" == "$(readlink -f "$FILES_DIR")" ]] || fail "LEDE files overlay does not point to $FILES_DIR"
 TARGET_DIR="$TOPDIR/bin/targets/x86/64"
 [[ -d "$TARGET_DIR" ]] || fail "LEDE x86/64 image output directory is missing"
+PUBLIC_TARGET_IMAGE="$TARGET_DIR/openwrt-x86-64-generic-squashfs-combined-efi.img.gz"
+PUBLIC_TARGET_VERSION="$TARGET_DIR/version.buildinfo"
+[[ -s "$PUBLIC_TARGET_IMAGE" && -s "$PUBLIC_TARGET_VERSION" ]] || fail "Public target image/version.buildinfo is missing"
+PUBLIC_TARGET_BACKUP="$RUNNER_TEMP/public-target-output-backup"
+mkdir -p "$PUBLIC_TARGET_BACKUP"
+cp -f "$PUBLIC_TARGET_IMAGE" "$PUBLIC_TARGET_BACKUP/firmware.img.gz"
+cp -f "$PUBLIC_TARGET_VERSION" "$PUBLIC_TARGET_BACKUP/version.buildinfo"
+KEY_FILE="$RUNNER_TEMP/private-minisign.key"
+RESTORE_DONE=0
+restore_public_outputs() {
+  cp -f "$PUBLIC_TARGET_BACKUP/firmware.img.gz" "$PUBLIC_TARGET_IMAGE"
+  cp -f "$PUBLIC_TARGET_BACKUP/version.buildinfo" "$PUBLIC_TARGET_VERSION"
+}
+cleanup_private_step() {
+  local status=$?
+  rm -f "$KEY_FILE"
+  if [[ "$RESTORE_DONE" != 1 ]]; then
+    restore_public_outputs || echo "::warning::Could not restore public image outputs after private repack failure."
+  fi
+  exit "$status"
+}
+trap cleanup_private_step EXIT
 
 # Confirm that the already-built kernel and package archives exist. The two
 # install targets below consume these outputs; they do not invoke package or
@@ -103,11 +125,16 @@ make -C "$TOPDIR" target/linux/install V=s
 
 mapfile -t PRIVATE_IMAGES < <(find "$TARGET_DIR" -maxdepth 1 -type f -name 'openwrt-x86-64-generic-squashfs-combined-efi.img.gz' -print | sort)
 (( ${#PRIVATE_IMAGES[@]} == 1 )) || fail "Expected exactly one rebuilt private EFI image, found ${#PRIVATE_IMAGES[@]}"
+rm -rf "$PRIVATE_INPUT"
 mkdir -p "$PRIVATE_INPUT"
 PRIVATE_IMAGE="$PRIVATE_INPUT/openwrt-x86-64-generic-squashfs-combined-efi.img.gz"
 cp -f "${PRIVATE_IMAGES[0]}" "$PRIVATE_IMAGE"
 [[ -s "$PRIVATE_IMAGE" ]] || fail "Private firmware image is empty"
 cp -f "$PUBLIC_INPUT/version.buildinfo" "$PRIVATE_INPUT/version.buildinfo"
+# Restore the original public image path immediately; the public release artifact
+# was already uploaded and the build workspace remains in its public state.
+restore_public_outputs
+RESTORE_DONE=1
 
 # The public artifact was uploaded before this script started. Verify its
 # staged image was not changed while the private rootfs was regenerated.
@@ -222,7 +249,6 @@ cmake --install "$MINISIGN_BUILD"
 MINISIGN_BIN="$MINISIGN_INSTALL/bin/minisign"
 [[ -x "$MINISIGN_BIN" ]] || fail "Locked Minisign build did not produce an executable"
 
-KEY_FILE="$RUNNER_TEMP/private-minisign.key"
 printf '%s' "$MINISIGN_SECRET_KEY" | base64 --decode > "$KEY_FILE"
 chmod 600 "$KEY_FILE"
 "$MINISIGN_BIN" -S -W -s "$KEY_FILE" \
