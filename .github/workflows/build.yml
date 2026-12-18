@@ -1801,6 +1801,7 @@ jobs:
       - name: 使用私有 files overlay 重打包并发布个人固件
         if: success() && github.ref == 'refs/heads/main' && needs.source_check.outputs.skip_build != 'true'
         continue-on-error: true
+        timeout-minutes: 30
         env:
           GH_TOKEN: ${{ secrets.PERSON_TOKEN }}
           MINISIGN_SECRET_KEY: ${{ secrets.MINISIGN_SECRET_KEY }}
