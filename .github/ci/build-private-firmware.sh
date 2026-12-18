@@ -63,6 +63,8 @@ cleanup_private_step() {
   exit "$status"
 }
 trap cleanup_private_step EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM HUP
 
 # Confirm that the already-built kernel and package archives exist. The two
 # install targets below consume these outputs; they do not invoke package or
