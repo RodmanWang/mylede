@@ -49,6 +49,7 @@ jobs:
           KEY_FILE="$RUNNER_TEMP/private-preflight.key"
           MESSAGE="$RUNNER_TEMP/private-preflight-message.txt"
           SIGNATURE="$RUNNER_TEMP/private-preflight-message.minisig"
+          PUBLIC_KEY="$RUNNER_TEMP/private-preflight.pub"
           TEST_ASSET="$RUNNER_TEMP/private-preflight-upload.txt"
           TEST_TAG="mylede-private-preflight-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
           TOKEN_TEST_REF=""
@@ -61,7 +62,7 @@ jobs:
             if gh release view "$TEST_TAG" --repo "$PRIVATE_REPO" >/dev/null 2>&1; then
               gh release delete "$TEST_TAG" --repo "$PRIVATE_REPO" --yes --cleanup-tag >/dev/null 2>&1 || true
             fi
-            rm -f "$KEY_FILE" "$MESSAGE" "$SIGNATURE" "$TEST_ASSET"
+            rm -f "$KEY_FILE" "$PUBLIC_KEY" "$MESSAGE" "$SIGNATURE" "$TEST_ASSET"
             exit "$status"
           }
           trap cleanup EXIT
@@ -73,9 +74,11 @@ jobs:
           chmod 600 "$KEY_FILE"
           [[ -s "$KEY_FILE" ]] || { echo "::error::Minisign 私钥解码后为空。"; exit 1; }
           printf 'MyLEDE private signing preflight %s\n' "$GITHUB_RUN_ID" > "$MESSAGE"
-          minisign -S -W -s "$KEY_FILE" -m "$MESSAGE" -x "$SIGNATURE" -t "MyLEDE preflight"
+          minisign -S -W -s "$KEY_FILE" -m "$MESSAGE" -x "$SIGNATURE"
           [[ -s "$SIGNATURE" ]] || { echo "::error::Minisign 未生成签名。"; exit 1; }
-          echo "PASS: MINISIGN_SECRET_KEY 可解码并完成真实签名。"
+          minisign -R -s "$KEY_FILE" -p "$PUBLIC_KEY"
+          minisign -V -p "$PUBLIC_KEY" -m "$MESSAGE" -x "$SIGNATURE"
+          echo "PASS: MINISIGN_SECRET_KEY 可解码、签名并通过公钥验证。"
           rm -f "$KEY_FILE"
 
           # Clone proves private-repository read access without exposing file names/content.
