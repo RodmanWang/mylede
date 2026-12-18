@@ -78,12 +78,6 @@ mkdir -p "$GH_CONFIG_DIR"
 gh auth setup-git --hostname github.com
 GIT_TERMINAL_PROMPT=0 git clone --depth=1 "https://github.com/$PRIVATE_REPO.git" "$PRIVATE_CHECKOUT"
 
-PRIVATE_FILES="$PRIVATE_CHECKOUT/files"
-[[ -d "$PRIVATE_FILES" && ! -L "$PRIVATE_FILES" ]] || skip "Private repository has no files/ overlay yet; public firmware remains the only release."
-if ! find "$PRIVATE_FILES" -mindepth 1 -print -quit | grep -q .; then
-  skip "Private files/ overlay is empty; public firmware remains the only release."
-fi
-
 PRIVATE_COMMIT="$(git -C "$PRIVATE_CHECKOUT" rev-parse HEAD)"
 PRIVATE_COMMIT_SHORT="${PRIVATE_COMMIT:0:12}"
 [[ "$PRIVATE_COMMIT" =~ ^[0-9a-f]{40}$ ]] || fail "Invalid private configuration commit metadata"
@@ -97,6 +91,12 @@ if ! gh api --method POST "repos/$PRIVATE_REPO/git/refs" \
 fi
 gh api --method DELETE "repos/$PRIVATE_REPO/git/refs/$TOKEN_TEST_REF" >/dev/null
 TOKEN_TEST_REF=""
+
+PRIVATE_FILES="$PRIVATE_CHECKOUT/files"
+[[ -d "$PRIVATE_FILES" && ! -L "$PRIVATE_FILES" ]] || skip "Private repository has no files/ overlay yet; public firmware remains the only release."
+if ! find "$PRIVATE_FILES" -mindepth 1 -print -quit | grep -q .; then
+  skip "Private files/ overlay is empty; public firmware remains the only release."
+fi
 
 mapfile -t BUILD_VALUES < <(python3 - "$PUBLIC_INPUT/build-meta.json" <<'PY'
 import json, re, sys
