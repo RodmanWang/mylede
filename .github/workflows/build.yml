@@ -1,4 +1,4 @@
-name: 编译并发布 MyLEDE 固件
+name: MyLEDE：源码预检、单 Runner 完整编译与发布
 
 on:
   workflow_dispatch:
@@ -34,7 +34,7 @@ on:
         required: false
         default: false
       rebuild_toolchain:
-        description: 兼容旧设置：强制执行一次完整固件构建，不再单独拆分工具链任务
+        description: 旧版兼容选项：强制执行一次完整固件构建（不再单独构建工具链）
         type: boolean
         required: false
         default: false
@@ -48,7 +48,7 @@ permissions:
 
 jobs:
   source_check:
-    name: 预检：锁定全部源码版本
+    name: ① 源码预检（独立轻量 Runner，不编译固件）
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -586,7 +586,7 @@ jobs:
 
 
   firmware:
-    name: 单 Runner：完整编译公开固件并生成个人固件
+    name: ② 固件完整构建（唯一编译 Runner：公开版 + 个人版）
     needs: source_check
     if: needs.source_check.outputs.skip_build != 'true'
     runs-on: ubuntu-24.04
@@ -1178,7 +1178,7 @@ jobs:
           key: lede-dl-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}-full
 
   publish:
-    name: 构建任务三：签名清单并发布 GitHub 固件
+    name: ③ 公开版签名与 GitHub Release（独立发布 Runner，不编译）
     needs: [source_check, firmware]
     if: >-
       always() &&
