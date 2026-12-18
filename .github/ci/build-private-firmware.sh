@@ -77,8 +77,7 @@ fi
 
 PRIVATE_COMMIT="$(git -C "$PRIVATE_CHECKOUT" rev-parse HEAD)"
 PRIVATE_COMMIT_SHORT="${PRIVATE_COMMIT:0:12}"
-PRIVATE_COMMIT_EPOCH="$(git -C "$PRIVATE_CHECKOUT" show -s --format=%ct HEAD)"
-[[ "$PRIVATE_COMMIT" =~ ^[0-9a-f]{40}$ && "$PRIVATE_COMMIT_EPOCH" =~ ^[0-9]+$ ]] || fail "Invalid private configuration commit metadata"
+[[ "$PRIVATE_COMMIT" =~ ^[0-9a-f]{40}$ ]] || fail "Invalid private configuration commit metadata"
 
 mapfile -t BUILD_VALUES < <(python3 - "$PUBLIC_INPUT/build-meta.json" <<'PY'
 import json, re, sys
@@ -105,8 +104,12 @@ PY
 )
 (( ${#BUILD_VALUES[@]} == 4 )) || fail "Could not read the locked build metadata"
 PUBLIC_VERSION="${BUILD_VALUES[0]}"
-PRIVATE_VERSION="${PUBLIC_VERSION}.${PRIVATE_COMMIT_EPOCH}"
-PRIVATE_TAG="mylede-personal-v${PUBLIC_VERSION}-${PRIVATE_COMMIT_SHORT}"
+# Keep the exact 14-digit version/tag contract expected by the existing
+# MyUpdate validator. Generate a later timestamp after the public build ends,
+# so a public-to-personal OTA is detected as an available version.
+PRIVATE_VERSION="$(TZ=Asia/Shanghai date +'%Y%m%d%H%M%S')"
+[[ "$PRIVATE_VERSION" =~ ^[0-9]{14}$ && "$PRIVATE_VERSION" > "$PUBLIC_VERSION" ]] || fail "Private OTA version is not later than the public build version"
+PRIVATE_TAG="mylede-v${PRIVATE_VERSION}"
 MINISIGN_VERSION="${BUILD_VALUES[2]}"
 MINISIGN_SHA256="${BUILD_VALUES[3]}"
 
