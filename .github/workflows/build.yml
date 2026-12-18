@@ -48,7 +48,7 @@ permissions:
 
 jobs:
   build:
-    name: 单 Runner：源码预检、完整编译、个人固件与公开发布
+    name: 完整固件编译
     runs-on: ubuntu-24.04
     timeout-minutes: 360
     env:
