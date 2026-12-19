@@ -80,9 +80,8 @@ print(f'已设置根文件系统分区：{rootfs} MB')
 print('已关闭 libsodium 最小化构建，以保留 minisign 所需的 scrypt API。')
 PY
 
-# 让 Kconfig 规范化配置，再检查固定值及 libsodium API 配置是否被接受。
-make defconfig
-
+# 保留脚本写入的配置，不再运行第二次 defconfig 覆盖或重算配置。
+# 直接校验 .config，随后交由 make 编译。
 for entry in \
     "CONFIG_TARGET_KERNEL_PARTSIZE=$KERNEL_PARTSIZE" \
     "CONFIG_TARGET_ROOTFS_PARTSIZE=$ROOTFS_PARTSIZE"; do
