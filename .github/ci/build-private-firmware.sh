@@ -284,6 +284,8 @@ chmod 600 "$KEY_FILE"
   -m "$PRIVATE_INPUT/manifest.json" \
   -x "$PRIVATE_INPUT/manifest.minisig" \
   -t 'MyLEDE firmware release'
+bash "$GITHUB_WORKSPACE/.github/ci/verify-release-signature.sh" \
+  "$MINISIGN_BIN" "$PRIVATE_INPUT/manifest.json" "$PRIVATE_INPUT/manifest.minisig"
 rm -f "$KEY_FILE"
 
 python3 "$GITHUB_WORKSPACE/tests/ota/validate_release.py" \
