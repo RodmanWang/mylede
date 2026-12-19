@@ -10,7 +10,7 @@ fi
 MINISIGN_BIN="$1"
 MANIFEST="$2"
 SIGNATURE="$3"
-PUBLIC_KEY="${GITHUB_WORKSPACE:-$(cd "$(dirname "$0")/../.." && pwd)}/build-config/minisign.pub"
+PUBLIC_KEY="${MINISIGN_PUBLIC_KEY_FILE:-${GITHUB_WORKSPACE:-$(cd "$(dirname "$0")/../.." && pwd)}/build-config/minisign.pub}"
 
 fail() {
   echo "::error::$*" >&2
