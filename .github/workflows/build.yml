@@ -1439,13 +1439,20 @@ jobs:
             exit 1
           fi
           KEY_FILE="$RUNNER_TEMP/minisign.key"
+          trap 'rm -f "$KEY_FILE"' EXIT
+          umask 077
           printf '%s' "$MINISIGN_SECRET_KEY" | base64 --decode > "$KEY_FILE"
           chmod 600 "$KEY_FILE"
           minisign -S -W -s "$KEY_FILE" \
             -m "$GITHUB_WORKSPACE/release-input/manifest.json" \
             -x "$GITHUB_WORKSPACE/release-input/manifest.minisig" \
             -t 'MyLEDE firmware release'
+          bash .github/ci/verify-release-signature.sh \
+            "$(command -v minisign)" \
+            "$GITHUB_WORKSPACE/release-input/manifest.json" \
+            "$GITHUB_WORKSPACE/release-input/manifest.minisig"
           rm -f "$KEY_FILE"
+          trap - EXIT
 
 
       - name: 验证已签名的 OTA 发布文件
