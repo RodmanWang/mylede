@@ -1422,6 +1422,9 @@ jobs:
             -m "$TEST_DIR/message.txt" -x "$TEST_DIR/message.minisig"
           "$MINISIGN_BIN" -V -p "$TEST_DIR/test.pub" \
             -m "$TEST_DIR/message.txt" -x "$TEST_DIR/message.minisig"
+          MINISIGN_PUBLIC_KEY_FILE="$TEST_DIR/test.pub" \
+            bash .github/ci/verify-release-signature.sh \
+            "$MINISIGN_BIN" "$TEST_DIR/message.txt" "$TEST_DIR/message.minisig"
           rm -rf "$TEST_DIR"
           echo "$INSTALL_DIR/bin" >> "$GITHUB_PATH"
           echo "已从校验通过的上游源码构建并验证 Minisign $MINISIGN_VERSION。"
