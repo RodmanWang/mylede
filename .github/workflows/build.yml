@@ -900,6 +900,30 @@ jobs:
           echo '::warning::缓存校验失败，已清理缓存目录；后续 make 将从源码重新构建工具链。'
 
 
+      - name: 准备并验证 LEDE host tools 与交叉编译工具链
+        if: steps.decision.outputs.skip_build != 'true'
+        env:
+          TOOLCHAIN: ${{ steps.toolchain_cache_key.outputs.toolchain }}
+          CACHE_HIT: ${{ steps.toolchain_cache.outputs.cache-hit || 'false' }}
+          CACHE_VALID: ${{ steps.toolchain_cache_validation.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          cd /home/ubuntu
+          bash /home/ubuntu/scripts/09-prepare-toolchain.sh
+
+
+      - name: 保存已验证的 LEDE host tools 与交叉编译工具链缓存
+        if: success() && steps.decision.outputs.skip_build != 'true' && (steps.toolchain_cache.outputs.cache-hit != 'true' || steps.toolchain_cache_validation.outcome != 'success')
+        uses: actions/cache/save@v6
+        continue-on-error: true
+        with:
+          path: |
+            /home/ubuntu/lede/staging_dir/host
+            /home/ubuntu/lede/staging_dir/${{ steps.toolchain_cache_key.outputs.toolchain }}
+          key: ${{ steps.toolchain_cache_key.outputs.key }}
+
+
       - name: 在当前 Runner 完成 LEDE 完整原生编译
         if: steps.decision.outputs.skip_build != 'true'
         id: firmware_build
@@ -993,17 +1017,6 @@ jobs:
           wait "$WATCHDOG_PID" 2>/dev/null || true
           df -hT /
           exit "$BUILD_STATUS"
-
-      - name: 保存已校验的 LEDE host tools 与交叉编译工具链缓存
-        if: success() && steps.decision.outputs.skip_build != 'true'
-        uses: actions/cache/save@v6
-        continue-on-error: true
-        with:
-          path: |
-            /home/ubuntu/lede/staging_dir/host
-            /home/ubuntu/lede/staging_dir/${{ steps.toolchain_cache_key.outputs.toolchain }}
-          key: ${{ steps.toolchain_cache_key.outputs.key }}
-
 
 
       - name: 编译失败时上传固件编译日志
