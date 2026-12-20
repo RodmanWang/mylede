@@ -1037,22 +1037,22 @@ jobs:
                   ["git", "rev-parse", f"{mylede_build_commit}^"], text=True
               ).strip()
           fingerprint_input = [
-              f"LEDE\\t{lede_commit}",
-              f"FEEDS_CONF_SHA256\\t{feeds_sha256}",
-              f"MYLEDE_COMMIT\\t{mylede_build_commit}",
-              f"BUILD_TARGET\\t{os.environ['BUILD_TARGET']}",
-              f"KERNEL_VERSION\\t{os.environ.get('KERNEL_VERSION', '')}",
-              f"KERNEL_PARTSIZE\\t{os.environ['KERNEL_PARTSIZE']}",
-              f"ROOTFS_PARTSIZE\\t{os.environ['ROOTFS_PARTSIZE']}",
-              f"UPSTREAM_LAN_IP\\t{os.environ['UPSTREAM_LAN_IP']}",
-              f"LAN_IP\\t{os.environ['LAN_IP']}",
-              f"CHANGE_LAN_IP\\t{os.environ['CHANGE_LAN_IP']}",
+              f"LEDE\t{lede_commit}",
+              f"FEEDS_CONF_SHA256\t{feeds_sha256}",
+              f"MYLEDE_COMMIT\t{mylede_build_commit}",
+              f"BUILD_TARGET\t{os.environ['BUILD_TARGET']}",
+              f"KERNEL_VERSION\t{os.environ.get('KERNEL_VERSION', '')}",
+              f"KERNEL_PARTSIZE\t{os.environ['KERNEL_PARTSIZE']}",
+              f"ROOTFS_PARTSIZE\t{os.environ['ROOTFS_PARTSIZE']}",
+              f"UPSTREAM_LAN_IP\t{os.environ['UPSTREAM_LAN_IP']}",
+              f"LAN_IP\t{os.environ['LAN_IP']}",
+              f"CHANGE_LAN_IP\t{os.environ['CHANGE_LAN_IP']}",
           ]
           fingerprint_input.extend(
               sorted(lock_file.read_text(encoding="utf-8").splitlines())
           )
           fingerprint = __import__("hashlib").sha256(
-              ("\\n".join(fingerprint_input) + "\\n").encode("utf-8")
+              ("\n".join(fingerprint_input) + "\n").encode("utf-8")
           ).hexdigest()
           outputs["fingerprint"] = fingerprint
           print(f"本次实际构建源码指纹：{fingerprint}")
