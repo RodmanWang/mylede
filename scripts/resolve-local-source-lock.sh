@@ -64,8 +64,14 @@ for raw_line in feeds_file.read_text(encoding="utf-8").splitlines():
         feed_ref = f"refs/heads/{feed_branch}"
     else:
         feed_url, feed_ref = source, "HEAD"
-    feed_commit = resolve(feed_url, feed_ref, f"feed:{feed_name}")
-    rows.append((f"feed:{feed_name}", feed_url, feed_ref, feed_commit))
+    feed_dir = topdir / "feeds" / feed_name
+    if not (feed_dir / ".git").exists():
+        raise SystemExit(f"已更新的 feed 工作树不存在：{feed_dir}")
+    actual_url = git("-C", str(feed_dir), "remote", "get-url", "origin")
+    actual_commit = git("-C", str(feed_dir), "rev-parse", "HEAD")
+    if not re.fullmatch(r"[0-9a-f]{40}", actual_commit):
+        raise SystemExit(f"feed 工作树提交 SHA 无效：{feed_name} {actual_commit!r}")
+    rows.append((f"feed:{feed_name}", actual_url, feed_ref, actual_commit))
 
 for name, path, variable in (
     ("plugin:smartdns", repo_root / "smartdns/Makefile", "PKG_SOURCE_URL"),
