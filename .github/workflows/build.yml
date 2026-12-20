@@ -911,7 +911,26 @@ jobs:
         run: |
           set -Eeuo pipefail
           cd /home/ubuntu
-          bash /home/ubuntu/scripts/09-prepare-toolchain.sh
+          PREP_LOG="$RUNNER_TEMP/lede-toolchain-preparation.log"
+          setsid bash -o pipefail -c \
+            'timeout --signal=INT --kill-after=30s 45m bash /home/ubuntu/scripts/09-prepare-toolchain.sh 2>&1 | tee "$1"' \
+            _ "$PREP_LOG" &
+          PREP_PID=$!
+          PREP_PGID="$(ps -o pgid= -p "$PREP_PID" | tr -d ' ')"
+          [[ -n "$PREP_PGID" ]] || { echo '::error::无法识别工具链准备进程组。'; exit 1; }
+          while ps -p "$PREP_PID" -o stat= | grep -qv '^Z'; do
+            AVAILABLE_KB="$(df -Pk / | awk 'NR == 2 {print $4}')"
+            if [[ -n "$AVAILABLE_KB" ]] && (( AVAILABLE_KB < 5242880 )); then
+              echo '::error::工具链准备期间根分区可用空间低于 5 GiB，正在停止进程组。'
+              kill -TERM -- "-$PREP_PGID" 2>/dev/null || true
+              sleep 5
+              kill -KILL -- "-$PREP_PGID" 2>/dev/null || true
+              wait "$PREP_PID" || true
+              exit 1
+            fi
+            sleep 30
+          done
+          wait "$PREP_PID"
 
 
       - name: 保存已验证的 LEDE host tools 与交叉编译工具链缓存
