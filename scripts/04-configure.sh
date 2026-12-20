@@ -143,7 +143,7 @@ if change_lan_ip:
     other_pattern = re.compile(
         rb'^[ \t]*\*\) ipad=\$\{ipaddr:-"'
         rb'[0-9]{1,3}\.[0-9]{1,3}'
-        rb'\.\$\(\(addr_offset\+\+)\)\.1'
+        rb'\.\$\(\(addr_offset\+\+\)\)\.1'
         rb'"\} ;;[ \t]*(?:\r?\n)?$'
     )
     lan_hits = [i for i, line in enumerate(lines) if lan_pattern.match(line)]
