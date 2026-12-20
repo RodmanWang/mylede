@@ -629,10 +629,9 @@ jobs:
         run: bash .github/ci/prepare-workspace.sh
 
 
-      - name: 克隆指定版本的 LEDE 源码
+      - name: 克隆 LEDE 上游默认分支最新源码
         if: steps.decision.outputs.skip_build != 'true'
         env:
-          LEDE_COMMIT: ${{ steps.detect.outputs.lede_commit }}
           LEDE_REF: ${{ steps.detect.outputs.lede_ref }}
         run: bash .github/ci/clone-pinned-lede.sh
 
@@ -726,7 +725,6 @@ jobs:
           KERNEL_VERSION: ${{ inputs.kernel_version }}
           CHANGE_LAN_IP: ${{ steps.detect.outputs.change_lan_ip }}
           LAN_IP: ${{ steps.detect.outputs.lan_ip }}
-          MYLEDE_SOURCE_LOCK: /home/ubuntu/source-revisions.tsv
         shell: bash
         run: |
           set -Eeuo pipefail
