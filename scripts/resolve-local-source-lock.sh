@@ -48,6 +48,25 @@ def resolve(url, ref, label):
     raise SystemExit(f"无法解析 {label}：{url} {ref}")
 
 rows = []
+
+# Capture every configured feed at its actual remote branch HEAD.
+feeds_file = topdir / "feeds.conf.default"
+for raw_line in feeds_file.read_text(encoding="utf-8").splitlines():
+    line = raw_line.strip()
+    if not line or line.startswith("#"):
+        continue
+    fields = line.split()
+    if len(fields) < 3 or not fields[0].startswith("src-git"):
+        continue
+    feed_name, source = fields[1], fields[2]
+    if ";" in source:
+        feed_url, feed_branch = source.rsplit(";", 1)
+        feed_ref = f"refs/heads/{feed_branch}"
+    else:
+        feed_url, feed_ref = source, "HEAD"
+    feed_commit = resolve(feed_url, feed_ref, f"feed:{feed_name}")
+    rows.append((f"feed:{feed_name}", feed_url, feed_ref, feed_commit))
+
 for name, path, variable in (
     ("plugin:smartdns", repo_root / "smartdns/Makefile", "PKG_SOURCE_URL"),
     ("plugin:smartdns_webui", repo_root / "smartdns/Makefile", "SMARTDNS_WEBUI_SOURCE_URL"),
