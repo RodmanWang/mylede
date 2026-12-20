@@ -76,19 +76,6 @@ for name, path, variable in (
     commit = resolve(url, "HEAD", name)
     rows.append((name, url, "HEAD", commit))
 
-feeds_script = (repo_root / "scripts/03-update-feeds.sh").read_text(encoding="utf-8")
-match = re.search(r"""OPENCLASH_FEED=['"]src-git[ \t]+([^ \t'"]+)[ \t]+([^'"]+)['"]""", feeds_script)
-if not match:
-    raise SystemExit("无法从 scripts/03-update-feeds.sh 解析 OPENCLASH_FEED")
-feed_name, feed_source = match.groups()
-if ";" in feed_source:
-    feed_url, branch = feed_source.rsplit(";", 1)
-    ref = f"refs/heads/{branch}"
-else:
-    feed_url, ref = feed_source, "HEAD"
-commit = resolve(feed_url, ref, f"feed:{feed_name}")
-rows.append((f"feed:{feed_name}", feed_url, ref, commit))
-
 lede_url = git("remote", "get-url", "origin", cwd=topdir)
 lede_commit = git("rev-parse", "HEAD", cwd=topdir)
 branch = git("branch", "--show-current", cwd=topdir)
