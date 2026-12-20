@@ -903,6 +903,7 @@ jobs:
 
       - name: 准备并验证 LEDE host tools 与交叉编译工具链
         if: steps.decision.outputs.skip_build != 'true'
+        id: toolchain_prepare
         env:
           TOOLCHAIN: ${{ steps.toolchain_cache_key.outputs.toolchain }}
           CACHE_HIT: ${{ steps.toolchain_cache.outputs.cache-hit || 'false' }}
@@ -931,6 +932,16 @@ jobs:
             sleep 30
           done
           wait "$PREP_PID"
+
+
+      - name: 工具链准备失败时上传日志
+        if: always() && steps.toolchain_prepare.outcome == 'failure'
+        uses: actions/upload-artifact@v4
+        with:
+          name: lede-toolchain-preparation-log
+          path: ${{ runner.temp }}/lede-toolchain-preparation.log
+          if-no-files-found: ignore
+          retention-days: 7
 
 
       - name: 保存已验证的 LEDE host tools 与交叉编译工具链缓存
