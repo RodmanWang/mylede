@@ -63,31 +63,7 @@ done
 
 echo "========== 3/7 配置 feeds 并安装所需软件包 =========="
 
-# ============================================================
-# 配置 OpenClash feed
-# ============================================================
-
-python3 - "$FEEDS_CONF" "$OPENCLASH_FEED" <<'PY'
-from pathlib import Path
-import sys
-
-path = Path(sys.argv[1])
-entry = sys.argv[2].encode()
-
-data = path.read_bytes()
-lines = data.splitlines()
-
-if entry in lines:
-    print("OpenClash feed 已存在，无需重复添加。")
-else:
-    if data and not data.endswith(b"\n"):
-        data += b"\n"
-
-    data += entry + b"\n"
-    path.write_bytes(data)
-
-    print("已添加 OpenClash dev feed。")
-PY
+# OpenClash feed is added only after the initial upstream feeds update.
 
 # ============================================================
 # 初始化日志
@@ -431,6 +407,261 @@ else
 
 fi
 
+
+fi
+
+# Add OpenClash dev only after the initial update, then perform the second full update.
+python3 - "$FEEDS_CONF" "$OPENCLASH_FEED" <<'PY'
+from pathlib import Path
+import sys
+path = Path(sys.argv[1])
+entry = sys.argv[2].encode()
+data = path.read_bytes()
+if entry not in data.splitlines():
+    if data and not data.endswith(b"\n"):
+        data += b"\n"
+    data += entry + b"\n"
+    path.write_bytes(data)
+    print("已添加 OpenClash dev feed。")
+else:
+    print("OpenClash dev feed 已存在。")
+PY
+
+echo "========== 第二次更新所有 feeds =========="
+if ! run_feeds_update; then
+    show_error_log
+    exit 1
+fi
+
+# Record the actual revisions after the live upstream/feed updates.
+SOURCE_LOCK="${MYLEDE_SOURCE_LOCK:-/home/ubuntu/source-revisions.tsv}"
+bash "$SCRIPT_DIR/resolve-local-source-lock.sh" "$TOPDIR" "$SOURCE_LOCK"
+
+echo
+
+    for feed_dir in "$TOPDIR"/feeds/*; do
+
+        [[ -d "$feed_dir" ]] || continue
+
+        # 跳过不是 Git 仓库的目录
+        if ! git -C "$feed_dir" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+            continue
+        fi
+
+        ((total += 1))
+
+        echo
+        echo "------------------------------------------------------------"
+        echo "检查 feeds 仓库：$feed_dir"
+        echo "------------------------------------------------------------"
+
+        # OpenClash 固定使用 origin/dev
+        if [[ "$feed_dir" == "$OPENCLASH_DIR" ]]; then
+
+            remote="origin"
+            branch="$OPENCLASH_BRANCH"
+
+        else
+
+            # 优先获取当前分支配置的上游远程分支
+            upstream="$(
+                git -C "$feed_dir" \
+                    rev-parse --abbrev-ref --symbolic-full-name '@{upstream}' \
+                    2>/dev/null || true
+            )"
+
+            if [[ -n "$upstream" ]]; then
+
+                remote="${upstream%%/*}"
+                branch="${upstream#*/}"
+
+            else
+
+                # 没有上游配置时，使用当前本地分支
+                current_branch="$(
+                    git -C "$feed_dir" branch --show-current 2>/dev/null || true
+                )"
+
+                remote="origin"
+
+                if [[ -n "$current_branch" ]]; then
+
+                    branch="$current_branch"
+
+                else
+
+                    # Detached HEAD 时，尝试使用 origin/HEAD
+                    remote_head="$(
+                        git -C "$feed_dir" \
+                            symbolic-ref --short refs/remotes/origin/HEAD \
+                            2>/dev/null || true
+                    )"
+
+                    if [[ -n "$remote_head" ]]; then
+
+                        branch="${remote_head#origin/}"
+
+                    else
+
+                        # 最后尝试查询远程默认分支
+                        remote_head="$(
+                            git ls-remote --symref origin HEAD 2>/dev/null |
+                                awk '$1 == "ref:" && $3 == "HEAD" {
+                                    sub("refs/heads/", "", $2)
+                                    print $2
+                                    exit
+                                }' || true
+                        )"
+
+                        if [[ -n "$remote_head" ]]; then
+                            branch="$remote_head"
+                        else
+                            echo "错误：无法确定仓库的远程分支。" >&2
+                            ((failed += 1))
+                            continue
+                        fi
+                    fi
+                fi
+            fi
+        fi
+
+        # 检查远程地址
+        remote_url="$(
+            git -C "$feed_dir" remote get-url "$remote" 2>/dev/null || true
+        )"
+
+        if [[ -z "$remote_url" ]]; then
+            echo "错误：找不到远程仓库 $remote，跳过。" >&2
+            ((failed += 1))
+            continue
+        fi
+
+        echo "远程仓库：$remote"
+        echo "远程地址：$remote_url"
+        echo "目标分支：$branch"
+
+        # 获取远程最新提交
+        if ! retry_git git -C "$feed_dir" fetch --prune "$remote" "$branch"; then
+
+            echo "错误：获取远程分支失败：$feed_dir" >&2
+            ((failed += 1))
+            continue
+
+        fi
+
+        # 强制将本地仓库重置为远程最新提交
+        if ! git -C "$feed_dir" reset --hard FETCH_HEAD; then
+
+            echo "错误：Git reset 执行失败：$feed_dir" >&2
+            ((failed += 1))
+            continue
+
+        fi
+
+        # 清理未跟踪文件及目录
+        if ! git -C "$feed_dir" clean -fd; then
+
+            echo "错误：Git clean 执行失败：$feed_dir" >&2
+            ((failed += 1))
+            continue
+
+        fi
+
+        echo "成功：仓库已与远程分支保持一致。"
+
+        ((success += 1))
+
+    done
+
+    echo
+    echo "============================================================"
+    echo "             feeds 强制同步统计"
+    echo "============================================================"
+
+    echo "检测到的 Git 仓库：$total"
+    echo "同步成功：$success"
+    echo "同步失败：$failed"
+
+    echo "============================================================"
+
+    if (( failed > 0 )); then
+        echo "错误：部分 feeds 仓库未能完成同步。" >&2
+        return 1
+    fi
+
+    echo "所有 feeds 仓库强制同步完成。"
+
+    return 0
+}
+
+# ============================================================
+# 第一次执行 feeds 更新
+# ============================================================
+
+echo
+echo "========== 开始更新所有 feeds =========="
+
+if run_feeds_update; then
+
+    echo
+    echo "所有 feeds 更新成功。"
+
+else
+
+    FEEDS_STATUS=$?
+
+    echo
+    echo "========== feeds 更新失败 =========="
+
+    # 只在确认属于 Git 冲突时进行破坏性同步
+    if is_git_conflict; then
+
+        echo "检测到 Git 本地修改或分支冲突。"
+        echo "准备强制同步所有 feeds 仓库。"
+
+        if ! force_sync_all_feeds; then
+
+            echo "错误：无法完成所有 feeds 仓库的强制同步。" >&2
+            show_error_log
+            exit 1
+
+        fi
+
+        # 清除旧错误日志，重新记录第二次更新
+        : > "$FEEDS_LOG"
+
+        echo
+        echo "========== 强制同步完成，重新更新所有 feeds =========="
+
+        if run_feeds_update; then
+
+            echo
+            echo "强制同步后，所有 feeds 更新成功。"
+
+        else
+
+            FEEDS_STATUS=$?
+
+            echo "错误：强制同步后 feeds 仍然更新失败。" >&2
+            show_error_log
+
+            exit "$FEEDS_STATUS"
+
+        fi
+
+    else
+
+        echo "错误：feeds 更新失败，但未检测到明确的 Git 本地修改冲突。" >&2
+        echo "为避免误删本地数据，本次不执行强制同步。" >&2
+
+        show_error_log
+
+        exit "$FEEDS_STATUS"
+
+    fi
+
+fi
+
 # ============================================================
 # 将所有 feed 固定到 source_check 预检得到的精确 commit
 # ============================================================
@@ -523,28 +754,6 @@ for path in \
 
 done
 
-# ============================================================
-# 安装所有 feeds 软件包
-# ============================================================
-
+# Package installation is deferred until all personal source configuration is complete.
 echo
-echo "========== 安装所有 feeds 软件包 =========="
-
-echo "提示：开始安装所有 feeds 中的软件包链接。"
-
-./scripts/feeds install -a
-
-echo
-echo "提示：确保从 OpenClash feed 安装 luci-app-openclash。"
-
-./scripts/feeds install -p OpenClash luci-app-openclash
-
-# ============================================================
-# 完成
-# ============================================================
-
-echo
-echo "============================================================"
-echo "       3/7 feeds 更新及软件包安装全部完成"
-echo "============================================================"
-
+echo "========== feeds 同步完成；将在个人配置后统一安装软件包 =========="
