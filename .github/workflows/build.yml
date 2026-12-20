@@ -238,7 +238,18 @@ jobs:
           echo "锁定源码 LAN 默认地址：$UPSTREAM_LAN_IP；本次固件 LAN 地址：$LAN_IP"
           FEEDS_FILE="$LEDE_PREFLIGHT_REPO/feeds.conf.default"
           [[ -s "$FEEDS_FILE" ]] || { echo '::error::锁定的 LEDE 工作树中 feeds.conf.default 不存在或为空。'; exit 1; }
-          FEEDS_SHA256="$(sha256sum "$FEEDS_FILE" | awk '{print $1}')"
+          # Hash the normalized feeds.conf.default that the build will use after
+          # adding exactly one OpenClash dev source in scripts/03-update-feeds.sh.
+          FEEDS_SHA256="$(python3 - "$FEEDS_FILE" <<'PY'
+          import hashlib, sys
+          from pathlib import Path
+          path = Path(sys.argv[1])
+          lines = path.read_bytes().splitlines()
+          lines = [line for line in lines if not line.lstrip().startswith(b"src-git OpenClash ")]
+          lines.append(b"src-git OpenClash https://github.com/vernesong/OpenClash.git;dev")
+          print(hashlib.sha256(b"\\n".join(lines) + b"\\n").hexdigest())
+          PY
+          )"
 
           python3 - "$FEEDS_FILE" "$RUNNER_TEMP/source-repositories.tsv" "$GITHUB_WORKSPACE" "$RUNNER_TEMP/minisign-repository.txt" <<'PY'
           import re, sys
