@@ -41,7 +41,7 @@ def cache_key():
         stream.write(f"key={key}\n")
         stream.write(f"toolchain={toolchain}\n")
         stream.write(f"cross={cross}\n")
-        stream.write(f"enabled={re.sub(r'\\s+', '', enabled)}\n")
+                stream.write("enabled=" + re.sub(r"\\s+", "", enabled) + "\\n")
     print(f"工具链缓存指纹：{key}")
     print(f"缓存目录：staging_dir/host、staging_dir/{toolchain}")
 
