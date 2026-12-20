@@ -34,7 +34,12 @@ def cache_key():
             Path("/etc/os-release").read_text(encoding="utf-8"),
             output("gcc", "-dumpfullversion"),
             output("getconf", "GNU_LIBC_VERSION")]
-    payload = [1, host, settings(), trees, config]
+    source_lock = Path(os.environ.get("MYLEDE_SOURCE_LOCK", "/home/ubuntu/source-revisions.tsv"))
+    if not source_lock.is_file():
+        raise RuntimeError(f"MyLEDE source lock is missing: {source_lock}")
+    mylede = [os.environ.get("GITHUB_SHA", "unknown"),
+              hashlib.sha256(source_lock.read_bytes()).hexdigest()]
+    payload = [2, host, settings(), trees, config, mylede]
     digest = hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
     key = f"mylede-toolchain-{board}-{subtarget}-{digest}"
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as stream:
