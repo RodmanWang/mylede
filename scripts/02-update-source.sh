@@ -128,7 +128,8 @@ if ! retry_git git pull; then
         -e /dl \
         -e /package/smartdns \
         -e /package/lean/luci-app-smartdns \
-        -e /package/lean/luci-app-myupdate
+        -e /package/lean/luci-app-myupdate \
+        -e /package/lean/minisign
 
     ensure_link "$TOPDIR/package/smartdns" "$SMARTDNS_SRC" yes
     ensure_link "$TOPDIR/package/lean/luci-app-smartdns" "$LUCI_SRC" yes

@@ -238,7 +238,18 @@ jobs:
           echo "锁定源码 LAN 默认地址：$UPSTREAM_LAN_IP；本次固件 LAN 地址：$LAN_IP"
           FEEDS_FILE="$LEDE_PREFLIGHT_REPO/feeds.conf.default"
           [[ -s "$FEEDS_FILE" ]] || { echo '::error::锁定的 LEDE 工作树中 feeds.conf.default 不存在或为空。'; exit 1; }
-          FEEDS_SHA256="$(sha256sum "$FEEDS_FILE" | awk '{print $1}')"
+          # Hash the normalized feeds.conf.default that the build will use after
+          # adding exactly one OpenClash dev source in scripts/03-update-feeds.sh.
+          FEEDS_SHA256="$(python3 - "$FEEDS_FILE" <<'PY'
+          import hashlib, sys
+          from pathlib import Path
+          path = Path(sys.argv[1])
+          lines = path.read_bytes().splitlines()
+          lines = [line for line in lines if not line.lstrip().startswith(b"src-git OpenClash ")]
+          lines.append(b"src-git OpenClash https://github.com/vernesong/OpenClash.git;dev")
+          print(hashlib.sha256(b"\n".join(lines) + b"\n").hexdigest())
+          PY
+          )"
 
           python3 - "$FEEDS_FILE" "$RUNNER_TEMP/source-repositories.tsv" "$GITHUB_WORKSPACE" "$RUNNER_TEMP/minisign-repository.txt" <<'PY'
           import re, sys
@@ -629,10 +640,9 @@ jobs:
         run: bash .github/ci/prepare-workspace.sh
 
 
-      - name: 克隆指定版本的 LEDE 源码
+      - name: 克隆 LEDE 上游默认分支最新源码
         if: steps.decision.outputs.skip_build != 'true'
         env:
-          LEDE_COMMIT: ${{ steps.detect.outputs.lede_commit }}
           LEDE_REF: ${{ steps.detect.outputs.lede_ref }}
         run: bash .github/ci/clone-pinned-lede.sh
 
@@ -726,7 +736,6 @@ jobs:
           KERNEL_VERSION: ${{ inputs.kernel_version }}
           CHANGE_LAN_IP: ${{ steps.detect.outputs.change_lan_ip }}
           LAN_IP: ${{ steps.detect.outputs.lan_ip }}
-          MYLEDE_SOURCE_LOCK: /home/ubuntu/source-revisions.tsv
         shell: bash
         run: |
           set -Eeuo pipefail
@@ -946,6 +955,14 @@ jobs:
       - name: 记录本次编译使用的精确源码版本
         id: plugin_source_revisions
         if: (success()) && steps.decision.outputs.skip_build != 'true'
+        env:
+          BUILD_TARGET: x86_64
+          KERNEL_VERSION: ${{ inputs.kernel_version }}
+          KERNEL_PARTSIZE: ${{ inputs.kernel_partsize || steps.last_partition_defaults.outputs.kernel_partsize || '256' }}
+          ROOTFS_PARTSIZE: ${{ inputs.rootfs_partsize || steps.last_partition_defaults.outputs.rootfs_partsize || '4096' }}
+          LAN_IP: ${{ steps.detect.outputs.lan_ip }}
+          UPSTREAM_LAN_IP: ${{ steps.detect.outputs.upstream_lan_ip }}
+          CHANGE_LAN_IP: ${{ steps.detect.outputs.change_lan_ip }}
         shell: bash
         run: |
           set -Eeuo pipefail
@@ -958,8 +975,8 @@ jobs:
           if not lock_file.is_file():
               raise SystemExit(f"immutable source lock file is missing: {lock_file}")
 
-          # Read the same immutable commit locks that were resolved before the
-          # build and used by the package Makefiles. Never infer a full SHA from
+          # Read the source revision snapshot generated from the actual LEDE and feed
+          # checkouts immediately before the build. Never infer a full SHA from
           # shortened archive names in dl/.
           locked = {}
           for line in lock_file.read_text(encoding="utf-8").splitlines():
@@ -997,7 +1014,7 @@ jobs:
               outputs[output_name] = commit
               outputs[f"{output_name}_url"] = url
               outputs[f"{output_name}_ref"] = ref
-              print(f"{output_name}: {commit} ({url}, locked ref: {ref})")
+              print(f"{output_name}: {commit} ({url}, configured ref: {ref})")
 
           outputs["lede_url"] = locked["LEDE"][0]
           outputs["lede_ref"] = locked["LEDE"][1]
@@ -1011,6 +1028,45 @@ jobs:
           outputs["minisign_url"] = minisign_url
           outputs["minisign_version"] = minisign_version
           outputs["minisign_sha256"] = minisign_sha256
+
+          # Recompute the fingerprint from the exact checked-out source revisions
+          # that were used by the build, not from the earlier preflight snapshot.
+          lede_commit = locked["LEDE"][2]
+          feeds_sha256 = __import__("hashlib").sha256(
+              Path("/home/ubuntu/lede/feeds.conf.default").read_bytes()
+          ).hexdigest()
+          mylede_build_commit = os.environ["GITHUB_SHA"]
+          import subprocess
+          while subprocess.check_output(
+              ["git", "log", "-1", "--format=%s", mylede_build_commit],
+              text=True,
+          ).strip() in (
+              "ci(build): remember last successful firmware partition layout",
+              "ci(build): add isolated private firmware release",
+          ):
+              mylede_build_commit = subprocess.check_output(
+                  ["git", "rev-parse", f"{mylede_build_commit}^"], text=True
+              ).strip()
+          fingerprint_input = [
+              f"LEDE\t{lede_commit}",
+              f"FEEDS_CONF_SHA256\t{feeds_sha256}",
+              f"MYLEDE_COMMIT\t{mylede_build_commit}",
+              f"BUILD_TARGET\t{os.environ['BUILD_TARGET']}",
+              f"KERNEL_VERSION\t{os.environ.get('KERNEL_VERSION', '')}",
+              f"KERNEL_PARTSIZE\t{os.environ['KERNEL_PARTSIZE']}",
+              f"ROOTFS_PARTSIZE\t{os.environ['ROOTFS_PARTSIZE']}",
+              f"UPSTREAM_LAN_IP\t{os.environ['UPSTREAM_LAN_IP']}",
+              f"LAN_IP\t{os.environ['LAN_IP']}",
+              f"CHANGE_LAN_IP\t{os.environ['CHANGE_LAN_IP']}",
+          ]
+          fingerprint_input.extend(
+              sorted(lock_file.read_text(encoding="utf-8").splitlines())
+          )
+          fingerprint = __import__("hashlib").sha256(
+              ("\n".join(fingerprint_input) + "\n").encode("utf-8")
+          ).hexdigest()
+          outputs["fingerprint"] = fingerprint
+          print(f"本次实际构建源码指纹：{fingerprint}")
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as stream:
               for name, value in outputs.items():
                   stream.write(f"{name}={value}\n")
@@ -1022,7 +1078,7 @@ jobs:
         env:
           BUILD_VERSION: ${{ steps.build_version.outputs.version }}
           BUILD_TAG: ${{ steps.build_version.outputs.tag }}
-          SOURCE_FINGERPRINT: ${{ steps.detect.outputs.fingerprint }}
+          SOURCE_FINGERPRINT: ${{ steps.plugin_source_revisions.outputs.fingerprint }}
           LEDE_COMMIT: ${{ steps.plugin_source_revisions.outputs.lede_commit }}
           LEDE_REF: ${{ steps.plugin_source_revisions.outputs.lede_ref }}
           LEDE_SOURCE_URL: ${{ steps.plugin_source_revisions.outputs.lede_url }}

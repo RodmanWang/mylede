@@ -48,6 +48,45 @@ def resolve(url, ref, label):
     raise SystemExit(f"无法解析 {label}：{url} {ref}")
 
 rows = []
+
+# Capture every configured feed at its actual remote branch HEAD.
+feeds_file = topdir / "feeds.conf.default"
+if feeds_file.is_file():
+    feed_lines = feeds_file.read_text(encoding="utf-8").splitlines()
+else:
+    # Lightweight local fixtures and legacy callers may not have run feeds update.
+    # Resolve the managed OpenClash feed declaration from the MyLEDE script.
+    feeds_script = repo_root / "scripts/03-update-feeds.sh"
+    script_text = feeds_script.read_text(encoding="utf-8") if feeds_script.is_file() else ""
+    match = re.search(r"^OPENCLASH_FEED=['\\\"]([^'\\\"]+)['\\\"]", script_text, re.MULTILINE)
+    feed_lines = [match.group(1)] if match else []
+
+for raw_line in feed_lines:
+    line = raw_line.strip()
+    if not line or line.startswith("#"):
+        continue
+    fields = line.split()
+    if len(fields) < 3 or not fields[0].startswith("src-git"):
+        continue
+    feed_name, source = fields[1], fields[2]
+    if ";" in source:
+        feed_url, feed_branch = source.rsplit(";", 1)
+        feed_ref = f"refs/heads/{feed_branch}"
+    else:
+        feed_url, feed_ref = source, "HEAD"
+    feed_dir = topdir / "feeds" / feed_name
+    if (feed_dir / ".git").exists():
+        actual_url = git("-C", str(feed_dir), "remote", "get-url", "origin")
+        actual_commit = git("-C", str(feed_dir), "rev-parse", "HEAD")
+        if not re.fullmatch(r"[0-9a-f]{40}", actual_commit):
+            raise SystemExit(f"feed 工作树提交 SHA 无效：{feed_name} {actual_commit!r}")
+    else:
+        # Before feeds are checked out, resolve the configured ref without
+        # pretending a local feed checkout exists.
+        actual_url = feed_url
+        actual_commit = resolve(feed_url, feed_ref, f"feed:{feed_name}")
+    rows.append((f"feed:{feed_name}", actual_url, feed_ref, actual_commit))
+
 for name, path, variable in (
     ("plugin:smartdns", repo_root / "smartdns/Makefile", "PKG_SOURCE_URL"),
     ("plugin:smartdns_webui", repo_root / "smartdns/Makefile", "SMARTDNS_WEBUI_SOURCE_URL"),
@@ -56,19 +95,6 @@ for name, path, variable in (
     url = github_repo_url(make_value(path, variable), name)
     commit = resolve(url, "HEAD", name)
     rows.append((name, url, "HEAD", commit))
-
-feeds_script = (repo_root / "scripts/03-update-feeds.sh").read_text(encoding="utf-8")
-match = re.search(r"""OPENCLASH_FEED=['"]src-git[ \t]+([^ \t'"]+)[ \t]+([^'"]+)['"]""", feeds_script)
-if not match:
-    raise SystemExit("无法从 scripts/03-update-feeds.sh 解析 OPENCLASH_FEED")
-feed_name, feed_source = match.groups()
-if ";" in feed_source:
-    feed_url, branch = feed_source.rsplit(";", 1)
-    ref = f"refs/heads/{branch}"
-else:
-    feed_url, ref = feed_source, "HEAD"
-commit = resolve(feed_url, ref, f"feed:{feed_name}")
-rows.append((f"feed:{feed_name}", feed_url, ref, commit))
 
 lede_url = git("remote", "get-url", "origin", cwd=topdir)
 lede_commit = git("rev-parse", "HEAD", cwd=topdir)
