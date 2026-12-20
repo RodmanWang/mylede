@@ -26,6 +26,41 @@ for entry in "KERNEL_PARTSIZE=$KERNEL_PARTSIZE" "ROOTFS_PARTSIZE=$ROOTFS_PARTSIZ
 done
 cd "$TOPDIR"
 
+echo "========== 个人配置完成后，最终同步并安装全部 feeds =========="
+./scripts/feeds update -a
+./scripts/feeds install -a
+./scripts/feeds install -p OpenClash luci-app-openclash
+
+# feeds 最终同步后再次记录真实版本，供构建元数据和 Release 源码列表使用。
+SOURCE_LOCK="${MYLEDE_SOURCE_LOCK:-/home/ubuntu/source-revisions.tsv}"
+SCRIPT_DIR="${SCRIPT_DIR:-/home/ubuntu/scripts}"
+bash "$SCRIPT_DIR/resolve-local-source-lock.sh" "$TOPDIR" "$SOURCE_LOCK"
+
+# 移除上游 feeds 中与独立 OpenClash / SmartDNS 源重复的源码目录。
+for path in \
+  "$TOPDIR/feeds/luci/applications/luci-app-openclash" \
+  "$TOPDIR/feeds/luci/applications/luci-app-smartdns" \
+  "$TOPDIR/feeds/packages/net/smartdns"; do
+  if [[ -L "$path" ]]; then
+    rm -- "$path"
+  elif [[ -d "$path" ]]; then
+    rm -rf -- "$path"
+  fi
+done
+
+# 同时移除 feeds install -a 创建的重复包链接。
+for path in \
+  "$TOPDIR/package/feeds/luci/luci-app-openclash" \
+  "$TOPDIR/package/feeds/luci/luci-app-smartdns" \
+  "$TOPDIR/package/feeds/packages/smartdns"; do
+  if [[ -L "$path" ]]; then
+    rm -- "$path"
+  elif [[ -e "$path" ]]; then
+    echo "错误：重复包安装路径不是软链接：$path" >&2
+    exit 1
+  fi
+done
+
 echo "========== 清理临时配置并重新生成 x86_64 编译配置 =========="
 
 # bd.sh 已经按顺序执行完 feeds 和源码配置；这里仅负责正式固件构建前
