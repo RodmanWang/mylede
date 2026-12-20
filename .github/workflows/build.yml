@@ -975,8 +975,8 @@ jobs:
           if not lock_file.is_file():
               raise SystemExit(f"immutable source lock file is missing: {lock_file}")
 
-          # Read the same immutable commit locks that were resolved before the
-          # build and used by the package Makefiles. Never infer a full SHA from
+          # Read the source revision snapshot generated from the actual LEDE and feed
+          # checkouts immediately before the build. Never infer a full SHA from
           # shortened archive names in dl/.
           locked = {}
           for line in lock_file.read_text(encoding="utf-8").splitlines():
@@ -1014,7 +1014,7 @@ jobs:
               outputs[output_name] = commit
               outputs[f"{output_name}_url"] = url
               outputs[f"{output_name}_ref"] = ref
-              print(f"{output_name}: {commit} ({url}, locked ref: {ref})")
+              print(f"{output_name}: {commit} ({url}, configured ref: {ref})")
 
           outputs["lede_url"] = locked["LEDE"][0]
           outputs["lede_ref"] = locked["LEDE"][1]
