@@ -887,7 +887,7 @@ jobs:
         run: |
           set -Eeuo pipefail
           cd /home/ubuntu/lede
-          python3 /home/ubuntu/.github/ci/toolchain-cache.py validate
+          python3 "$GITHUB_WORKSPACE/.github/ci/toolchain-cache.py" validate
 
 
       - name: 丢弃未通过校验的工具链缓存
