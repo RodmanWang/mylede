@@ -19,7 +19,7 @@ def settings():
     values = output("make", "-s", "val.BOARD", "val.SUBTARGET",
                     "val.TOOLCHAIN_DIR_NAME", "val.TARGET_CROSS",
                     "val.tools_enabled", "val.TARGET_CFLAGS").splitlines()
-    if len(values) != 6 or any(not value for value in values):
+    if len(values) != 6 or any(not value for value in values[:5]):
         raise RuntimeError(f"Unexpected LEDE toolchain settings: {values!r}")
     return values
 
