@@ -18,13 +18,13 @@ def output(*args):
 def settings():
     values = output("make", "-s", "val.BOARD", "val.SUBTARGET",
                     "val.TOOLCHAIN_DIR_NAME", "val.TARGET_CROSS",
-                    "val.tools_enabled").splitlines()
-    if len(values) != 5 or any(not value for value in values):
+                    "val.tools_enabled", "val.TARGET_CFLAGS").splitlines()
+    if len(values) != 6 or any(not value for value in values):
         raise RuntimeError(f"Unexpected LEDE toolchain settings: {values!r}")
     return values
 
 def cache_key():
-    board, subtarget, toolchain, cross, enabled = settings()
+    board, subtarget, toolchain, cross, enabled, target_cflags = settings()
     paths = ["Makefile", "rules.mk", "config", "include", "scripts",
              "tools", "toolchain", "target/linux/generic",
              f"target/linux/{board}", f"target/linux/{board}/{subtarget}"]
@@ -39,7 +39,7 @@ def cache_key():
         raise RuntimeError(f"MyLEDE source lock is missing: {source_lock}")
     mylede = [os.environ.get("GITHUB_SHA", "unknown"),
               hashlib.sha256(source_lock.read_bytes()).hexdigest()]
-    payload = [2, host, settings(), trees, config, mylede]
+    payload = [3, host, settings(), trees, config, mylede]
     digest = hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
     key = f"mylede-toolchain-{board}-{subtarget}-{digest}"
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as stream:
