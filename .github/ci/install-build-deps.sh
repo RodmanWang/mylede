@@ -1,69 +1,21 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
-
-# Shared, version-controlled host dependency list for the single complete build runner.
-# The runner OS is pinned to ubuntu-24.04 in build.yml.
-
+sudo apt update -y
+sudo DEBIAN_FRONTEND=noninteractive apt full-upgrade -y
 PACKAGES=(
-  build-essential
-  clang
-  llvm
-  flex
-  bison
-  g++
-  gawk
-  gcc-multilib
-  g++-multilib
-  gettext
-  git
-  libncurses-dev
-  libncurses5-dev
-  libssl-dev
-  python3
-  python3-dev
-  python3-setuptools
-  python-is-python3
-  rsync
-  unzip
-  zlib1g-dev
-  file
-  wget
-  curl
-  time
-  perl
-  subversion
-  swig
-  xsltproc
-  libelf-dev
-  libglib2.0-dev
-  libgmp-dev
-  libmpc-dev
-  libmpfr-dev
-  libreadline-dev
-  libtool
-  autopoint
-  autoconf
-  automake
-  cmake
-  pkgconf
-  qemu-utils
-  squashfs-tools
-  device-tree-compiler
-  patch
-  gperf
-  help2man
-  asciidoc
-  xmlto
-  zstd
-  ca-certificates
+  ack antlr3 asciidoc autoconf automake autopoint binutils bison build-essential
+  bzip2 ccache clang cmake cpio curl device-tree-compiler flex gawk gcc-multilib
+  g++-multilib gettext genisoimage git gperf haveged help2man intltool libc6-dev-i386
+  libelf-dev libfuse-dev libglib2.0-dev libgmp3-dev libltdl-dev libmpc-dev libmpfr-dev
+  libncurses5-dev libncursesw5-dev libpython3-dev libreadline-dev libssl-dev libtool
+  llvm lrzsz libnsl-dev ninja-build p7zip p7zip-full patch pkgconf python3
+  python3-pyelftools python3-setuptools qemu-utils rsync scons squashfs-tools
+  subversion swig texinfo uglifyjs upx-ucl unzip vim wget xmlto xxd xz-utils zlib1g-dev
+  ca-certificates file libsodium-dev nodejs npm perl pkg-config python-is-python3 time xsltproc zstd
 )
-
-sudo apt-get update
-sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "${PACKAGES[@]}"
+sudo DEBIAN_FRONTEND=noninteractive apt install -y --no-install-recommends "${PACKAGES[@]}"
 sudo apt-get clean
 sudo rm -rf /var/lib/apt/lists/* /var/cache/apt/archives/*.deb
-
-echo '========== 主机编译依赖安装完成 =========='
+echo '========== Ubuntu 24.04 / LEDE 编译依赖安装完成 =========='
 git --version
 python3 --version
-zstd --version | head -n 1
