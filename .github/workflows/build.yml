@@ -247,7 +247,7 @@ jobs:
           lines = path.read_bytes().splitlines()
           lines = [line for line in lines if not line.lstrip().startswith(b"src-git OpenClash ")]
           lines.append(b"src-git OpenClash https://github.com/vernesong/OpenClash.git;dev")
-          print(hashlib.sha256(b"\\n".join(lines) + b"\\n").hexdigest())
+          print(hashlib.sha256(b"\n".join(lines) + b"\n").hexdigest())
           PY
           )"
 
