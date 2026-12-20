@@ -51,7 +51,17 @@ rows = []
 
 # Capture every configured feed at its actual remote branch HEAD.
 feeds_file = topdir / "feeds.conf.default"
-for raw_line in feeds_file.read_text(encoding="utf-8").splitlines():
+if feeds_file.is_file():
+    feed_lines = feeds_file.read_text(encoding="utf-8").splitlines()
+else:
+    # Lightweight local fixtures and legacy callers may not have run feeds update.
+    # Resolve the managed OpenClash feed declaration from the MyLEDE script.
+    feeds_script = repo_root / "scripts/03-update-feeds.sh"
+    script_text = feeds_script.read_text(encoding="utf-8") if feeds_script.is_file() else ""
+    match = re.search(r"^OPENCLASH_FEED=['\\\"]([^'\\\"]+)['\\\"]", script_text, re.MULTILINE)
+    feed_lines = [match.group(1)] if match else []
+
+for raw_line in feed_lines:
     line = raw_line.strip()
     if not line or line.startswith("#"):
         continue
@@ -65,12 +75,16 @@ for raw_line in feeds_file.read_text(encoding="utf-8").splitlines():
     else:
         feed_url, feed_ref = source, "HEAD"
     feed_dir = topdir / "feeds" / feed_name
-    if not (feed_dir / ".git").exists():
-        raise SystemExit(f"已更新的 feed 工作树不存在：{feed_dir}")
-    actual_url = git("-C", str(feed_dir), "remote", "get-url", "origin")
-    actual_commit = git("-C", str(feed_dir), "rev-parse", "HEAD")
-    if not re.fullmatch(r"[0-9a-f]{40}", actual_commit):
-        raise SystemExit(f"feed 工作树提交 SHA 无效：{feed_name} {actual_commit!r}")
+    if (feed_dir / ".git").exists():
+        actual_url = git("-C", str(feed_dir), "remote", "get-url", "origin")
+        actual_commit = git("-C", str(feed_dir), "rev-parse", "HEAD")
+        if not re.fullmatch(r"[0-9a-f]{40}", actual_commit):
+            raise SystemExit(f"feed 工作树提交 SHA 无效：{feed_name} {actual_commit!r}")
+    else:
+        # Before feeds are checked out, resolve the configured ref without
+        # pretending a local feed checkout exists.
+        actual_url = feed_url
+        actual_commit = resolve(feed_url, feed_ref, f"feed:{feed_name}")
     rows.append((f"feed:{feed_name}", actual_url, feed_ref, actual_commit))
 
 for name, path, variable in (
