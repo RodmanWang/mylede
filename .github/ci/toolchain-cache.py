@@ -51,7 +51,7 @@ def cache_key():
     print(f"缓存目录：staging_dir/host、staging_dir/{toolchain}")
 
 def validate():
-    board, subtarget, toolchain, cross, enabled = settings()
+    board, subtarget, toolchain, cross, enabled, target_cflags = settings()
     enabled_key = re.sub(r"\s+", "", enabled)
     host = STAGING / "host"
     tool = STAGING / toolchain
