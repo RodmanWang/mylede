@@ -865,7 +865,8 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
-          python3 .github/ci/toolchain-cache.py key
+          cd /home/ubuntu/lede
+          python3 "$GITHUB_WORKSPACE/.github/ci/toolchain-cache.py" key
 
 
       - name: 恢复 LEDE host tools 与交叉编译工具链缓存
