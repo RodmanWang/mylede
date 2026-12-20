@@ -11,7 +11,7 @@ PACKAGES=(
   llvm lrzsz libnsl-dev ninja-build p7zip p7zip-full patch pkgconf python3
   python3-pyelftools python3-setuptools qemu-utils rsync scons squashfs-tools
   subversion swig texinfo uglifyjs upx-ucl unzip vim wget xmlto xxd xz-utils zlib1g-dev
-  ca-certificates file libsodium-dev nodejs npm perl pkg-config python-is-python3 time xsltproc zstd
+  ca-certificates file libsodium-dev perl pkg-config python-is-python3 time xsltproc zstd
 )
 sudo DEBIAN_FRONTEND=noninteractive apt install -y --no-install-recommends "${PACKAGES[@]}"
 sudo apt-get clean
