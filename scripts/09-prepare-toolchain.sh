@@ -21,9 +21,13 @@ else
     run_make_goal tools/flock/compile
     run_make_goal tools/download
     run_make_goal toolchain/download
-    run_make_goal package/download
-    run_make_goal target/download
+fi
 
+# Package and target source archives are needed on cache hits as well.
+run_make_goal package/download
+run_make_goal target/download
+
+if [[ "$CACHE_HIT" != "true" || "$CACHE_VALID" != "true" ]]; then
     stamp="$TOPDIR/staging_dir/$TOOLCHAIN/stamp/.toolchain_compile"
     make -j"$(nproc)" -l"$(($(nproc) + 2))" "$stamp" || make -j1 V=s "$stamp"
 fi
