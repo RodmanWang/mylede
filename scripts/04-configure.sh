@@ -133,11 +133,18 @@ if change_lan_ip:
     rel = "package/base-files/files/bin/config_generate"
     path, original = read(rel)
     lines = original.splitlines(keepends=True)
+    # Match the LAN default generically so rerunning this step is safe.
     lan_pattern = re.compile(
-        rb'^[ \t]*lan\) ipad=\$\{ipaddr:-"192\.168\.1\.1"\} ;;[ \t]*(?:\r?\n)?$'
+        rb'^[ \t]*lan\) ipad=\$\{ipaddr:-"'
+        rb'[0-9]{1,3}(?:\.[0-9]{1,3}){3}'
+        rb'"\} ;;[ \t]*(?:\r?\n)?$'
     )
+    # Accept any existing two-octet prefix; rewrite it to this run's LAN prefix.
     other_pattern = re.compile(
-        rb'^[ \t]*\*\) ipad=\$\{ipaddr:-"192\.168\.\$\(\(addr_offset\+\+\)\)\.1"\} ;;[ \t]*(?:\r?\n)?$'
+        rb'^[ \t]*\*\) ipad=\$\{ipaddr:-"'
+        rb'[0-9]{1,3}\.[0-9]{1,3}'
+        rb'\.\$\(\(addr_offset\+\+\)\)\.1'
+        rb'"\} ;;[ \t]*(?:\r?\n)?$'
     )
     lan_hits = [i for i, line in enumerate(lines) if lan_pattern.match(line)]
     other_hits = [i for i, line in enumerate(lines) if other_pattern.match(line)]
@@ -159,7 +166,7 @@ if change_lan_ip:
     staged[path] = [original, b"".join(lines)]
     print(f"LAN 地址已设置为 {lan_ip}；其他静态接口将使用 {prefix}.<offset>.1")
 else:
-    print("LAN 地址保持 LEDE 上游默认 192.168.1.1")
+    print(f"LAN 地址保持 LEDE 上游默认值：{lan_ip}")
 
 
 # 4. x86 专用软件包统一写入 target/linux/x86/Makefile 的 DEFAULT_PACKAGES。
