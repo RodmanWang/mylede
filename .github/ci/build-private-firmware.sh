@@ -175,7 +175,7 @@ if ! {
 fi
 chmod 700 "$FILES_DIR" "$PRIVATE_CHECKOUT" "$PRIVATE_INPUT" 2>/dev/null || true
 
-log "Applying private files/ overlay from commit $PRIVATE_COMMIT_SHORT"
+log "Private overlay staged; file names and contents are not printed."
 log "Verifying that the private build uses the exact public source revisions"
 python3 - "$PUBLIC_INPUT/build-meta.json" "$TOPDIR" <<'PY'
 import json, subprocess, sys
@@ -460,18 +460,22 @@ manifest.minisig.base64:$SIGNATURE_B64
 -->
 EOF
 
-if gh release view "$PRIVATE_TAG" --repo "$PRIVATE_REPO" >/dev/null 2>&1; then
-  gh release upload "$PRIVATE_TAG" "$PRIVATE_IMAGE" --repo "$PRIVATE_REPO" --clobber
-  gh release edit "$PRIVATE_TAG" --repo "$PRIVATE_REPO" \
-    --title "MyLEDE ${PRIVATE_VERSION}" \
-    --notes-file "$PRIVATE_INPUT/release-notes.md" \
-    --latest
-else
-  gh release create "$PRIVATE_TAG" "$PRIVATE_IMAGE" \
-    --repo "$PRIVATE_REPO" \
-    --title "MyLEDE ${PRIVATE_VERSION}" \
-    --notes-file "$PRIVATE_INPUT/release-notes.md" \
-    --latest
+if ! {
+  if gh release view "$PRIVATE_TAG" --repo "$PRIVATE_REPO" >/dev/null 2>&1; then
+    gh release upload "$PRIVATE_TAG" "$PRIVATE_IMAGE" --repo "$PRIVATE_REPO" --clobber
+    gh release edit "$PRIVATE_TAG" --repo "$PRIVATE_REPO" \
+      --title "MyLEDE ${PRIVATE_VERSION}" \
+      --notes-file "$PRIVATE_INPUT/release-notes.md" \
+      --latest
+  else
+    gh release create "$PRIVATE_TAG" "$PRIVATE_IMAGE" \
+      --repo "$PRIVATE_REPO" \
+      --title "MyLEDE ${PRIVATE_VERSION}" \
+      --notes-file "$PRIVATE_INPUT/release-notes.md" \
+      --latest
+  fi
+} >/dev/null 2>&1; then
+  fail "Private Release publishing failed; command output is suppressed."
 fi
 
 # Assert the private Release exposes exactly one downloadable asset and keeps
@@ -494,5 +498,5 @@ print("Private Release contract verified: one firmware asset and embedded signed
 PY
 
 [[ "$(sha256sum "$PUBLIC_IMAGE" | awk '{print $1}')" == "$PUBLIC_IMAGE_SHA" ]] || fail "Public staged firmware image changed before private job completion"
-log "Published private OTA Release: https://github.com/$PRIVATE_REPO/releases/tag/$PRIVATE_TAG"
+log "Private OTA Release published successfully."
 log "Private firmware is not uploaded as an Actions artifact and is not published to the public repository."
