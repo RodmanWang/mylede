@@ -1563,10 +1563,10 @@ jobs:
       # their public artifact first; private-only rebuilds skip that upload.
       # Failures are non-blocking so the existing public publish path is unaffected.
 
-      - name: 使用私有 files overlay 重打包并发布个人固件
+      - name: 使用私有 files overlay 完整编译并发布个人固件
         if: (success() && github.ref == 'refs/heads/main' && steps.decision.outputs.skip_build != 'true') && steps.decision.outputs.skip_build != 'true'
         continue-on-error: true
-        timeout-minutes: 45
+        timeout-minutes: 300
         env:
           GH_TOKEN: ${{ secrets.PERSON_TOKEN }}
           MINISIGN_SECRET_KEY: ${{ secrets.MINISIGN_SECRET_KEY }}
