@@ -135,13 +135,8 @@ fi
 
 echo "分区配置检查通过：Kernel=${KERNEL_PARTSIZE} MB，Rootfs=${ROOTFS_PARTSIZE} MB。"
 
-if [[ "${1:-}" == "--prepare" ]]; then
-    echo '========== feeds 与 .config 准备完成；等待工具链缓存恢复 =========='
-    exit 0
-fi
-
 echo '========== 配置及主机工具检查通过，开始完整固件编译 =========='
-make V=s -j"$(nproc)"
+make V=s -j4
 
 echo '========== 固件编译完成 =========='
 echo "固件输出目录：$TOPDIR/bin/targets/x86/64"
