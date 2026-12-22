@@ -28,7 +28,7 @@ cd "$TOPDIR"
 
 echo "========== 使用已安装并配置完成的 feeds 准备固件编译 =========="
 
-# feeds 最终同步后再次记录真实版本，供构建元数据和 Release 源码列表使用。
+# feeds 安装及源码配置完成后再次记录真实版本，供构建元数据和 Release 源码列表使用。
 SOURCE_LOCK="${MYLEDE_SOURCE_LOCK:-/home/ubuntu/source-revisions.tsv}"
 SCRIPT_DIR="${SCRIPT_DIR:-/home/ubuntu/scripts}"
 bash "$SCRIPT_DIR/resolve-local-source-lock.sh" "$TOPDIR" "$SOURCE_LOCK"
