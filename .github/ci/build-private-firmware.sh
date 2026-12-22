@@ -166,57 +166,154 @@ chmod 700 "$FILES_DIR" "$PRIVATE_CHECKOUT" "$PRIVATE_INPUT" 2>/dev/null || true
 log "Private overlay staged; file names and contents are not printed."
 log "Verifying that the private build uses the exact public source revisions"
 python3 - "$PUBLIC_INPUT/build-meta.json" "$TOPDIR" <<'PY'
-import json, subprocess, sys
+import json
+import os
+import re
+import subprocess
+import sys
 from pathlib import Path
+from urllib.parse import urlparse
 
 meta = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
 root = Path(sys.argv[2])
 lock_path = Path("/home/ubuntu/source-revisions.tsv")
 if not lock_path.is_file():
-    raise SystemExit(f"Public source lock is missing: {lock_path}")
+    raise SystemExit("Public source lock is missing")
+
+def canonical_url(value):
+    value = value.strip()
+    if value.startswith("git@github.com:"):
+        value = "https://github.com/" + value.split(":", 1)[1]
+    parsed = urlparse(value)
+    if parsed.scheme not in ("https", "http") or parsed.netloc.lower() not in ("github.com", "www.github.com"):
+        raise SystemExit("Source lock contains an unsupported repository URL")
+    path = parsed.path.strip("/").removesuffix(".git")
+    if not re.fullmatch(r"[^/]+/[^/]+", path):
+        raise SystemExit("Source lock contains an invalid GitHub repository URL")
+    return "https://github.com/" + path.lower()
+
 locked = {}
-for line in lock_path.read_text(encoding="utf-8").splitlines():
+for line_number, line in enumerate(lock_path.read_text(encoding="utf-8").splitlines(), 1):
     fields = line.split("\t")
     if len(fields) != 4:
-        raise SystemExit(f"Invalid source-lock row: {line!r}")
+        raise SystemExit(f"Invalid source-lock record at line {line_number}")
     name, url, ref, commit = fields
-    if name in locked:
-        raise SystemExit(f"Duplicate source-lock entry: {name}")
-    locked[name] = commit
+    if not name or not ref or name in locked:
+        raise SystemExit("Source lock contains an empty or duplicate record")
+    if name == "MINISIGN_RELEASE":
+        if not re.fullmatch(r"[0-9a-f]{64}", commit):
+            raise SystemExit("Minisign source archive digest in source lock is invalid")
+        locked[name] = (url, ref, commit)
+    else:
+        if not re.fullmatch(r"[0-9a-f]{40}", commit):
+            raise SystemExit(f"Git commit in source lock is invalid for {name}")
+        locked[name] = (canonical_url(url), ref, commit)
 
-expected_lock = {
-    "LEDE": meta["lede_commit"],
-    "feed:packages": meta["sources"]["packages"],
-    "feed:luci": meta["sources"]["luci"],
-    "feed:OpenClash": meta["sources"]["openclash"],
-    "plugin:smartdns": meta["sources"]["smartdns"],
-    "plugin:smartdns_webui": meta["sources"]["smartdns_webui"],
-    "plugin:luci_app_smartdns": meta["sources"]["luci_app_smartdns"],
+# The public build metadata independently records the seven source repositories
+# exposed in its release manifest. Require exact agreement with the full lock.
+metadata_repositories = meta.get("source_repositories")
+if not isinstance(metadata_repositories, dict):
+    raise SystemExit("Public build metadata has no source repository map")
+metadata_to_lock = {
+    "lede": "LEDE",
+    "packages": "feed:packages",
+    "luci": "feed:luci",
+    "openclash": "feed:OpenClash",
+    "smartdns": "plugin:smartdns",
+    "smartdns_webui": "plugin:smartdns_webui",
+    "luci_app_smartdns": "plugin:luci_app_smartdns",
 }
-for name, expected in expected_lock.items():
-    actual = locked.get(name)
-    if actual != expected:
-        raise SystemExit(f"{name}: source lock mismatch: expected {expected}, got {actual}")
-    print(f"{name}: {actual}")
+for metadata_name, lock_name in metadata_to_lock.items():
+    record = metadata_repositories.get(metadata_name)
+    if not isinstance(record, dict) or lock_name not in locked:
+        raise SystemExit(f"Public metadata or source lock is missing {metadata_name}")
+    expected = (
+        canonical_url(record.get("url", "")),
+        record.get("ref", ""),
+        record.get("commit", ""),
+    )
+    if locked[lock_name] != expected:
+        raise SystemExit(f"Public metadata and source lock disagree for {metadata_name}")
 
-# Confirm that the main source and installed feeds still point at the exact
-# commits recorded in the public build metadata. Custom package source commits
-# are checked through the immutable source lock above; their folders are not
-# necessarily Git worktrees.
-checkout_checks = [
-    ("LEDE", root, meta["lede_commit"]),
-    ("packages feed", root / "feeds/packages", meta["sources"]["packages"]),
-    ("LuCI feed", root / "feeds/luci", meta["sources"]["luci"]),
-    ("OpenClash feed", root / "feeds/OpenClash", meta["sources"]["openclash"]),
-]
-for label, path, expected in checkout_checks:
-    if not (path / ".git").exists():
-        raise SystemExit(f"{label}: source checkout is missing: {path}")
-    actual = subprocess.check_output(
-        ["git", "-C", str(path), "rev-parse", "HEAD"], text=True
-    ).strip()
-    if actual != expected:
-        raise SystemExit(f"{label}: checked-out revision changed: expected {expected}, got {actual}")
+if locked.get("LEDE", (None, None, None))[2] != meta.get("lede_commit"):
+    raise SystemExit("LEDE commit in public metadata does not match the source lock")
+
+# Enumerate every Git checkout under feeds/ and package/, following package
+# symlinks to the external local source checkouts. Ignore build products and
+# never print repository paths, filenames, or private overlay information.
+checkouts = {}
+visited = set()
+for scan_root in (root / "feeds", root / "package"):
+    if not scan_root.exists():
+        raise SystemExit("A required source checkout root is missing")
+    for current, dirs, files in os.walk(scan_root, topdown=True, followlinks=True):
+        current_path = Path(current)
+        try:
+            real = current_path.resolve()
+        except OSError:
+            dirs[:] = []
+            continue
+        if real in visited:
+            dirs[:] = []
+            continue
+        visited.add(real)
+        dirs[:] = [d for d in dirs if d not in {".git", "build_dir", "staging_dir", "tmp", "dl"}]
+        git_marker = current_path / ".git"
+        if git_marker.exists():
+            try:
+                remote = subprocess.check_output(
+                    ["git", "-C", str(current_path), "remote", "get-url", "origin"],
+                    text=True, stderr=subprocess.DEVNULL,
+                ).strip()
+                head = subprocess.check_output(
+                    ["git", "-C", str(current_path), "rev-parse", "HEAD"],
+                    text=True, stderr=subprocess.DEVNULL,
+                ).strip()
+                remote_key = canonical_url(remote)
+            except (subprocess.CalledProcessError, SystemExit):
+                raise SystemExit("A source Git checkout could not be verified")
+            if not re.fullmatch(r"[0-9a-f]{40}", head):
+                raise SystemExit("A source Git checkout has an invalid HEAD")
+            checkouts.setdefault(remote_key, []).append(head)
+
+# Verify every feed in the source lock, not just the three feeds exposed in
+# release metadata. Also verify every locked plugin repository when its Git
+# checkout is present under the source/package trees.
+for name, (url, ref, commit) in locked.items():
+    if name in ("LEDE", "MINISIGN_RELEASE"):
+        continue
+    if name.startswith("feed:"):
+        feed_name = name.split(":", 1)[1]
+        feed_path = root / "feeds" / feed_name
+        if not (feed_path / ".git").exists():
+            raise SystemExit(f"Locked feed checkout is missing: {feed_name}")
+        actual = subprocess.check_output(
+            ["git", "-C", str(feed_path), "rev-parse", "HEAD"],
+            text=True, stderr=subprocess.DEVNULL,
+        ).strip()
+        if actual != commit:
+            raise SystemExit(f"Feed HEAD differs from the public source lock: {feed_name}")
+    elif name.startswith("plugin:"):
+        matching = checkouts.get(url, [])
+        if matching and any(head != commit for head in matching):
+            raise SystemExit(f"Plugin checkout HEAD differs from the public source lock: {name}")
+
+# Confirm the LEDE checkout itself and all matching repositories discovered
+# above. URL-based matching catches additional/custom feeds and plugin worktrees.
+actual_lede = subprocess.check_output(
+    ["git", "-C", str(root), "rev-parse", "HEAD"],
+    text=True, stderr=subprocess.DEVNULL,
+).strip()
+if actual_lede != locked["LEDE"][2]:
+    raise SystemExit("LEDE HEAD differs from the public source lock")
+for name, (url, ref, commit) in locked.items():
+    if name == "MINISIGN_RELEASE":
+        continue
+    matching = checkouts.get(url, [])
+    if matching and any(head != commit for head in matching):
+        raise SystemExit(f"An upstream checkout differs from the public source lock: {name}")
+
+print(f"Verified {len(locked) - 1} upstream Git source locks against the public build snapshot.")
 PY
 
 # Reuse every generated product from the successful public build. Do not
