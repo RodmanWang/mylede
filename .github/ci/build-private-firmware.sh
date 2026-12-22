@@ -323,44 +323,10 @@ manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\
 print(f"Private OTA manifest: version={version}, tag={tag}, image_size={image_path.stat().st_size}")
 PY
 
-# Rebuild Minisign from the exact source archive locked and verified by
-# source_check. This mirrors the public Release signing toolchain.
-sudo apt-get update
-sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends libsodium-dev
-MINISIGN_ARCHIVE="/home/ubuntu/dl/minisign-${MINISIGN_VERSION}.tar.gz"
-[[ -s "$MINISIGN_ARCHIVE" ]] || fail "Missing locked Minisign source archive: $MINISIGN_ARCHIVE"
-printf '%s  %s\n' "$MINISIGN_SHA256" "$MINISIGN_ARCHIVE" | sha256sum --check -
-MINISIGN_SOURCE="$RUNNER_TEMP/private-minisign-source"
-MINISIGN_BUILD="$RUNNER_TEMP/private-minisign-build"
-MINISIGN_INSTALL="$RUNNER_TEMP/private-minisign-install"
-mkdir -p "$MINISIGN_SOURCE"
-tar -xzf "$MINISIGN_ARCHIVE" --strip-components=1 -C "$MINISIGN_SOURCE"
-python3 - "$MINISIGN_SOURCE/CMakeLists.txt" "$MINISIGN_VERSION" <<'PY'
-import re, sys
-from pathlib import Path
-source = Path(sys.argv[1]).read_text(encoding="utf-8")
-fields = {}
-for name in ("MAJOR", "MINOR", "PATCH"):
-    prefix = f'set(CPACK_PACKAGE_VERSION_{name} "'
-    line = next((item for item in source.splitlines() if item.startswith(prefix)), None)
-    if line is None:
-        raise SystemExit(f"Minisign source lacks version field {name}")
-    value = line[len(prefix):].split('"', 1)[0]
-    if not re.fullmatch(r"[0-9]+", value):
-        raise SystemExit(f"Invalid Minisign version field {name}: {value!r}")
-    fields[name.lower()] = value
-source_version = ".".join(fields[name] for name in ("major", "minor", "patch"))
-if ".".join(source_version.split(".")[:2]) != ".".join(sys.argv[2].split(".")[:2]):
-    raise SystemExit(f"Minisign source version mismatch: {source_version}")
-PY
-cmake -S "$MINISIGN_SOURCE" -B "$MINISIGN_BUILD" \
-  -DCMAKE_BUILD_TYPE=Release \
-  -DCMAKE_INSTALL_PREFIX="$MINISIGN_INSTALL" \
-  -DBUILD_STATIC_EXECUTABLES=OFF
-cmake --build "$MINISIGN_BUILD" --parallel "$(nproc)"
-cmake --install "$MINISIGN_BUILD"
-MINISIGN_BIN="$MINISIGN_INSTALL/bin/minisign"
-[[ -x "$MINISIGN_BIN" ]] || fail "Locked Minisign build did not produce an executable"
+# Reuse the Minisign executable already built, smoke-tested and used to sign
+# the public Release earlier in this same workflow.
+MINISIGN_BIN="$(command -v minisign || true)"
+[[ -n "$MINISIGN_BIN" && -x "$MINISIGN_BIN" ]] || fail "The verified public-build Minisign executable is unavailable"
 
 printf '%s' "$MINISIGN_SECRET_KEY" | base64 --decode > "$KEY_FILE"
 chmod 600 "$KEY_FILE"
