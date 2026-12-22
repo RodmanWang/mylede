@@ -392,15 +392,6 @@ for symbol, value in ((b"TARGET_KERNEL_PARTSIZE", 256), (b"TARGET_ROOTFS_PARTSIZ
         raise RuntimeError("Cannot update " + symbol.decode() + " x86 default")
 staged[path][1] = b"".join(lines)
 
-path, original = read("package/lean/default-settings/files/zzz-default-settings")
-updated = original.replace(b"DISTRIB_DESCRIPTION='LEDE '", b"DISTRIB_DESCRIPTION='OpenWRT '")
-updated = updated.replace(b'OPENWRT_RELEASE="LEDE R@BUILD_DATE@"',
-                          b'OPENWRT_RELEASE="OpenWRT R@BUILD_DATE@"')
-if (b"DISTRIB_DESCRIPTION='OpenWRT '" not in updated
-        or b'OPENWRT_RELEASE="OpenWRT R@BUILD_DATE@"' not in updated):
-    raise RuntimeError("Cannot set the VM's OpenWRT default system description")
-staged[path][1] = updated
-
 def disable_named_config_defaults(rel, names):
     path, original = read(rel)
     lines = original.splitlines(keepends=True)
