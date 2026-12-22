@@ -23,18 +23,8 @@ on:
         type: string
         required: false
         default: '192.168.23.1'
-      force_rebuild:
-        description: 忽略成功编译记录，强制重新编译并发布公开版和个人版
-        type: boolean
-        required: false
-        default: false
       force_private_rebuild:
         description: 仅编译并发布个人版，不上传公开固件 Artifact 或发布公开 Release（仍需在本次 Runner 重新编译）
-        type: boolean
-        required: false
-        default: false
-      rebuild_toolchain:
-        description: 旧版兼容选项：强制执行一次完整固件构建（不再单独构建工具链）
         type: boolean
         required: false
         default: false
@@ -541,60 +531,26 @@ jobs:
           retention-days: 1
 
 
-      - name: 准备成功编译标记缓存目录
-        shell: bash
-        run: mkdir -p "$RUNNER_TEMP/lede-build-state"
-
-
-      - name: 恢复成功编译标记
-        id: successful_build
-        uses: actions/cache/restore@v6
-        with:
-          path: ${{ runner.temp }}/lede-build-state
-          key: lede-success-${{ steps.detect.outputs.fingerprint }}
-          restore-keys: |
-            lede-success-${{ steps.detect.outputs.fingerprint }}-
-
-
-      - name: 判断是否需要重新编译
+      - name: 判断本次编译与发布范围
         id: decision
         env:
-          FORCE_REBUILD: ${{ inputs.force_rebuild }}
           FORCE_PRIVATE_REBUILD: ${{ inputs.force_private_rebuild }}
-          REBUILD_TOOLCHAIN: ${{ inputs.rebuild_toolchain }}
-          SOURCE_FINGERPRINT: ${{ steps.detect.outputs.fingerprint }}
-          SUCCESSFUL_BUILD_MARKER: ${{ runner.temp }}/lede-build-state/successful-source-fingerprint.txt
         shell: bash
         run: |
           set -Eeuo pipefail
-          MARKER_MATCH=false
-          if [[ -s "$SUCCESSFUL_BUILD_MARKER" ]] && grep -Fxq "$SOURCE_FINGERPRINT" "$SUCCESSFUL_BUILD_MARKER"; then
-            MARKER_MATCH=true
-          fi
-
-          if [[ "$FORCE_REBUILD" == 'true' || "$REBUILD_TOOLCHAIN" == 'true' ]]; then
-            echo 'skip_build=false' >> "$GITHUB_OUTPUT"
-            echo 'skip_public_publish=false' >> "$GITHUB_OUTPUT"
-            echo '已请求公开版和个人版强制重新编译。'
+          if [[ "$GITHUB_EVENT_NAME" == 'push' && "$(git log -1 --format=%s "$GITHUB_SHA")" == "ci(build): add isolated private firmware release" ]]; then
+            echo 'skip_build=true' >> "$GITHUB_OUTPUT"
+            echo 'skip_public_publish=true' >> "$GITHUB_OUTPUT"
+            echo '仅合并个人固件工作流代码：不触发重复编译或发布。'
           elif [[ "$FORCE_PRIVATE_REBUILD" == 'true' ]]; then
             echo 'skip_build=false' >> "$GITHUB_OUTPUT"
             echo 'skip_public_publish=true' >> "$GITHUB_OUTPUT"
-            echo '已请求个人版专用构建：不上传公开固件 Artifact，也不发布公开 Release。'
-          elif [[ "$GITHUB_EVENT_NAME" == 'push' && "$(git log -1 --format=%s "$GITHUB_SHA")" == "ci(build): add isolated private firmware release" ]]; then
-            echo 'skip_build=true' >> "$GITHUB_OUTPUT"
-            echo 'skip_public_publish=true' >> "$GITHUB_OUTPUT"
-            echo '仅合并了个人固件工作流代码：不触发公开编译或发布。'
-          elif [[ "$MARKER_MATCH" == 'true' ]]; then
-            echo 'skip_build=true' >> "$GITHUB_OUTPUT"
-            echo 'skip_public_publish=true' >> "$GITHUB_OUTPUT"
-            echo '当前源码指纹对应的版本已成功编译。'
+            echo '执行完整个人版构建；不上传公开固件 Artifact，也不发布公开 Release。'
           else
             echo 'skip_build=false' >> "$GITHUB_OUTPUT"
             echo 'skip_public_publish=false' >> "$GITHUB_OUTPUT"
-            echo '源码版本已变化，或不存在成功编译标记，需要开始编译。'
+            echo '每次工作流运行均执行完整固件编译，不使用成功编译标记跳过。'
           fi
-
-
 
 
       - name: 清理运行器磁盘空间
@@ -673,44 +629,6 @@ jobs:
             lede-dl-${{ runner.os }}-
 
 
-      - name: 安装并校验预检阶段锁定的 minisign 源码归档
-        if: steps.decision.outputs.skip_build != 'true'
-        shell: bash
-        run: |
-          set -Eeuo pipefail
-          python3 - "$RUNNER_TEMP/source-lock" /home/ubuntu/source-revisions.tsv /home/ubuntu/dl <<'PY'
-          import hashlib, re, shutil, sys
-          from pathlib import Path
-
-          artifact_dir, lock_path, download_dir = map(Path, sys.argv[1:])
-          entries = [
-              line.split("\t")
-              for line in lock_path.read_text(encoding="utf-8").splitlines()
-              if line.startswith("MINISIGN_RELEASE\t")
-          ]
-          if len(entries) != 1 or len(entries[0]) != 4:
-              raise SystemExit("源码锁定清单必须且只能包含一条有效的 MINISIGN_RELEASE")
-          _, _, version, expected_sha256 = entries[0]
-          if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._+-]*", version):
-              raise SystemExit(f"无效的 minisign 版本号：{version!r}")
-          if not re.fullmatch(r"[0-9a-f]{64}", expected_sha256):
-              raise SystemExit("源码锁定清单中的 minisign SHA-256 无效")
-          archive = artifact_dir / f"minisign-{version}.tar.gz"
-          if not archive.is_file() or archive.stat().st_size == 0:
-              raise SystemExit(f"源码锁定工件缺少 minisign 归档：{archive}")
-          actual_sha256 = hashlib.sha256(archive.read_bytes()).hexdigest()
-          if actual_sha256 != expected_sha256:
-              raise SystemExit(
-                  f"minisign 源码归档 SHA-256 不匹配：预期 {expected_sha256}，实际 {actual_sha256}"
-              )
-          download_dir.mkdir(parents=True, exist_ok=True)
-          target = download_dir / archive.name
-          shutil.copyfile(archive, target)
-          target.chmod(0o644)
-          print(f"已安装并校验预检阶段锁定的 minisign 源码归档：{version}")
-          PY
-
-
       - name: 写入 MyUpdate 固件版本信息
         if: steps.decision.outputs.skip_build != 'true'
         id: build_version
@@ -750,6 +668,44 @@ jobs:
             bash "/home/ubuntu/scripts/$script"
             df -hT /
           done
+
+
+      - name: 安装并校验预检阶段锁定的 minisign 源码归档
+        if: steps.decision.outputs.skip_build != 'true'
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          python3 - "$RUNNER_TEMP/source-lock" /home/ubuntu/source-revisions.tsv /home/ubuntu/dl <<'PY'
+          import hashlib, re, shutil, sys
+          from pathlib import Path
+
+          artifact_dir, lock_path, download_dir = map(Path, sys.argv[1:])
+          entries = [
+              line.split("\t")
+              for line in lock_path.read_text(encoding="utf-8").splitlines()
+              if line.startswith("MINISIGN_RELEASE\t")
+          ]
+          if len(entries) != 1 or len(entries[0]) != 4:
+              raise SystemExit("源码锁定清单必须且只能包含一条有效的 MINISIGN_RELEASE")
+          _, _, version, expected_sha256 = entries[0]
+          if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._+-]*", version):
+              raise SystemExit(f"无效的 minisign 版本号：{version!r}")
+          if not re.fullmatch(r"[0-9a-f]{64}", expected_sha256):
+              raise SystemExit("源码锁定清单中的 minisign SHA-256 无效")
+          archive = artifact_dir / f"minisign-{version}.tar.gz"
+          if not archive.is_file() or archive.stat().st_size == 0:
+              raise SystemExit(f"源码锁定工件缺少 minisign 归档：{archive}")
+          actual_sha256 = hashlib.sha256(archive.read_bytes()).hexdigest()
+          if actual_sha256 != expected_sha256:
+              raise SystemExit(
+                  f"minisign 源码归档 SHA-256 不匹配：预期 {expected_sha256}，实际 {actual_sha256}"
+              )
+          download_dir.mkdir(parents=True, exist_ok=True)
+          target = download_dir / archive.name
+          shutil.copyfile(archive, target)
+          target.chmod(0o644)
+          print(f"已安装并校验预检阶段锁定的 minisign 源码归档：{version}")
+          PY
 
 
       - name: 读取并显示已锁定 LEDE 源码中的分区默认值
@@ -859,102 +815,6 @@ jobs:
           bash /home/ubuntu/scripts/07-build.sh --prepare
 
 
-      - name: 计算已校验工具链缓存指纹
-        if: steps.decision.outputs.skip_build != 'true'
-        id: toolchain_cache_key
-        shell: bash
-        run: |
-          set -Eeuo pipefail
-          cd /home/ubuntu/lede
-          python3 "$GITHUB_WORKSPACE/.github/ci/toolchain-cache.py" key
-
-
-      - name: 恢复 LEDE host tools 与交叉编译工具链缓存
-        if: steps.decision.outputs.skip_build != 'true'
-        id: toolchain_cache
-        uses: actions/cache/restore@v6
-        with:
-          path: |
-            /home/ubuntu/lede/staging_dir/host
-            /home/ubuntu/lede/staging_dir/${{ steps.toolchain_cache_key.outputs.toolchain }}
-          key: ${{ steps.toolchain_cache_key.outputs.key }}
-
-
-      - name: 校验恢复的 host tools 与交叉编译器
-        if: steps.decision.outputs.skip_build != 'true' && steps.toolchain_cache.outputs.cache-hit == 'true'
-        id: toolchain_cache_validation
-        continue-on-error: true
-        shell: bash
-        run: |
-          set -Eeuo pipefail
-          cd /home/ubuntu/lede
-          python3 "$GITHUB_WORKSPACE/.github/ci/toolchain-cache.py" validate
-
-
-      - name: 丢弃未通过校验的工具链缓存
-        if: steps.decision.outputs.skip_build != 'true' && steps.toolchain_cache.outputs.cache-hit == 'true' && steps.toolchain_cache_validation.outcome != 'success'
-        shell: bash
-        run: |
-          set -Eeuo pipefail
-          rm -rf /home/ubuntu/lede/staging_dir/host
-          rm -rf "/home/ubuntu/lede/staging_dir/${{ steps.toolchain_cache_key.outputs.toolchain }}"
-          echo '::warning::缓存校验失败，已清理缓存目录；后续 make 将从源码重新构建工具链。'
-
-
-      - name: 准备并验证 LEDE host tools 与交叉编译工具链
-        if: steps.decision.outputs.skip_build != 'true'
-        id: toolchain_prepare
-        env:
-          TOOLCHAIN: ${{ steps.toolchain_cache_key.outputs.toolchain }}
-          CACHE_HIT: ${{ steps.toolchain_cache.outputs.cache-hit || 'false' }}
-          CACHE_VALID: ${{ steps.toolchain_cache_validation.outcome == 'success' }}
-        shell: bash
-        run: |
-          set -Eeuo pipefail
-          cd /home/ubuntu
-          PREP_LOG="$RUNNER_TEMP/lede-toolchain-preparation.log"
-          setsid bash -o pipefail -c \
-            'timeout --signal=INT --kill-after=30s 45m bash /home/ubuntu/scripts/09-prepare-toolchain.sh 2>&1 | tee "$1"' \
-            _ "$PREP_LOG" &
-          PREP_PID=$!
-          PREP_PGID="$(ps -o pgid= -p "$PREP_PID" | tr -d ' ')"
-          [[ -n "$PREP_PGID" ]] || { echo '::error::无法识别工具链准备进程组。'; exit 1; }
-          while ps -p "$PREP_PID" -o stat= | grep -qv '^Z'; do
-            AVAILABLE_KB="$(df -Pk / | awk 'NR == 2 {print $4}')"
-            if [[ -n "$AVAILABLE_KB" ]] && (( AVAILABLE_KB < 5242880 )); then
-              echo '::error::工具链准备期间根分区可用空间低于 5 GiB，正在停止进程组。'
-              kill -TERM -- "-$PREP_PGID" 2>/dev/null || true
-              sleep 5
-              kill -KILL -- "-$PREP_PGID" 2>/dev/null || true
-              wait "$PREP_PID" || true
-              exit 1
-            fi
-            sleep 30
-          done
-          wait "$PREP_PID"
-
-
-      - name: 工具链准备失败时上传日志
-        if: always() && steps.toolchain_prepare.outcome == 'failure'
-        uses: actions/upload-artifact@v4
-        with:
-          name: lede-toolchain-preparation-log
-          path: ${{ runner.temp }}/lede-toolchain-preparation.log
-          if-no-files-found: ignore
-          retention-days: 7
-
-
-      - name: 保存已验证的 LEDE host tools 与交叉编译工具链缓存
-        if: success() && steps.decision.outputs.skip_build != 'true' && (steps.toolchain_cache.outputs.cache-hit != 'true' || steps.toolchain_cache_validation.outcome != 'success')
-        uses: actions/cache/save@v6
-        continue-on-error: true
-        with:
-          path: |
-            /home/ubuntu/lede/staging_dir/host
-            /home/ubuntu/lede/staging_dir/${{ steps.toolchain_cache_key.outputs.toolchain }}
-          key: ${{ steps.toolchain_cache_key.outputs.key }}
-
-
       - name: 在当前 Runner 完成 LEDE 完整原生编译
         if: steps.decision.outputs.skip_build != 'true'
         id: firmware_build
@@ -967,7 +827,7 @@ jobs:
           cd /home/ubuntu
           BUILD_LOG="$RUNNER_TEMP/lede-firmware-build.log"
           echo "完整构建将在同一 Runner 中执行：主机工具、交叉工具链、软件包、内核和固件镜像。"
-          echo "工具链缓存命中时复用已校验的 host tools 与交叉编译器；未命中或校验失败时由 LEDE make 自动重建。"
+          echo "不恢复 host tools 或交叉工具链编译缓存；由本次 Runner 上的 LEDE make 从头构建全部依赖。"
           setsid bash -o pipefail -c \
             'timeout --signal=INT --kill-after=30s 310m bash /home/ubuntu/scripts/08-compile.sh 2>&1 | tee "$1"' \
             _ "$BUILD_LOG" &
@@ -1344,7 +1204,6 @@ jobs:
         run: bash .github/ci/build-private-firmware.sh
 
 
-
       - name: 保存本次 LEDE 下载缓存
         if: (success()) && steps.decision.outputs.skip_build != 'true'
         uses: actions/cache/save@v6
@@ -1352,7 +1211,6 @@ jobs:
         with:
           path: /home/ubuntu/dl
           key: lede-dl-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}-full
-
 
 
       - name: 下载待发布的固件文件
@@ -1363,14 +1221,12 @@ jobs:
           path: release-input
 
 
-
       - name: 下载预检阶段锁定的 Minisign 源码归档
         if: success() && steps.decision.outputs.skip_public_publish != 'true'
         uses: actions/download-artifact@v7
         with:
           name: 源码版本锁定清单
           path: ${{ runner.temp }}/minisign-source-lock
-
 
 
       - name: 生成发布清单与 SHA256 校验值
@@ -1758,21 +1614,3 @@ jobs:
           fi
 
 
-      - name: 准备成功编译的源码指纹标记
-        if: success() && steps.decision.outputs.skip_public_publish != 'true'
-        env:
-          SOURCE_FINGERPRINT: ${{ steps.detect.outputs.fingerprint }}
-        shell: bash
-        run: |
-          set -Eeuo pipefail
-          mkdir -p "$RUNNER_TEMP/lede-build-state"
-          printf '%s\n' "$SOURCE_FINGERPRINT" > "$RUNNER_TEMP/lede-build-state/successful-source-fingerprint.txt"
-
-
-      - name: 保存成功编译的源码指纹
-        if: success() && steps.decision.outputs.skip_public_publish != 'true'
-        uses: actions/cache/save@v6
-        continue-on-error: true
-        with:
-          path: ${{ runner.temp }}/lede-build-state
-          key: lede-success-${{ steps.detect.outputs.fingerprint }}
