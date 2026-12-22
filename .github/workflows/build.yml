@@ -847,114 +847,6 @@ jobs:
           echo "根文件系统分区：${ROOTFS_PARTSIZE} MiB"
 
 
-      - name: 准备 feeds 与最终 LEDE 编译配置
-        if: steps.decision.outputs.skip_build != 'true'
-        env:
-          KERNEL_PARTSIZE: ${{ inputs.kernel_partsize || steps.last_partition_defaults.outputs.kernel_partsize || '256' }}
-          ROOTFS_PARTSIZE: ${{ inputs.rootfs_partsize || steps.last_partition_defaults.outputs.rootfs_partsize || '4096' }}
-        shell: bash
-        run: |
-          set -Eeuo pipefail
-          cd /home/ubuntu
-          bash /home/ubuntu/scripts/07-build.sh --prepare
-
-
-      - name: 计算已校验工具链缓存指纹
-        if: steps.decision.outputs.skip_build != 'true'
-        id: toolchain_cache_key
-        shell: bash
-        run: |
-          set -Eeuo pipefail
-          cd /home/ubuntu/lede
-          python3 "$GITHUB_WORKSPACE/.github/ci/toolchain-cache.py" key
-
-
-      - name: 恢复 LEDE host tools 与交叉编译工具链缓存
-        if: steps.decision.outputs.skip_build != 'true'
-        id: toolchain_cache
-        uses: actions/cache/restore@v6
-        with:
-          path: |
-            /home/ubuntu/lede/staging_dir/host
-            /home/ubuntu/lede/staging_dir/${{ steps.toolchain_cache_key.outputs.toolchain }}
-          key: ${{ steps.toolchain_cache_key.outputs.key }}
-
-
-      - name: 校验恢复的 host tools 与交叉编译器
-        if: steps.decision.outputs.skip_build != 'true' && steps.toolchain_cache.outputs.cache-hit == 'true'
-        id: toolchain_cache_validation
-        continue-on-error: true
-        shell: bash
-        run: |
-          set -Eeuo pipefail
-          cd /home/ubuntu/lede
-          python3 "$GITHUB_WORKSPACE/.github/ci/toolchain-cache.py" validate
-
-
-      - name: 丢弃未通过校验的工具链缓存
-        if: steps.decision.outputs.skip_build != 'true' && steps.toolchain_cache.outputs.cache-hit == 'true' && steps.toolchain_cache_validation.outcome != 'success'
-        shell: bash
-        run: |
-          set -Eeuo pipefail
-          rm -rf /home/ubuntu/lede/staging_dir/host
-          rm -rf "/home/ubuntu/lede/staging_dir/${{ steps.toolchain_cache_key.outputs.toolchain }}"
-          echo '::warning::缓存校验失败，已清理缓存目录；后续 make 将从源码重新构建工具链。'
-
-
-      - name: 准备并验证 LEDE host tools 与交叉编译工具链
-        if: steps.decision.outputs.skip_build != 'true'
-        id: toolchain_prepare
-        env:
-          TOOLCHAIN: ${{ steps.toolchain_cache_key.outputs.toolchain }}
-          CACHE_HIT: ${{ steps.toolchain_cache.outputs.cache-hit || 'false' }}
-          CACHE_VALID: ${{ steps.toolchain_cache_validation.outcome == 'success' }}
-        shell: bash
-        run: |
-          set -Eeuo pipefail
-          cd /home/ubuntu
-          PREP_LOG="$RUNNER_TEMP/lede-toolchain-preparation.log"
-          setsid bash -o pipefail -c \
-            'timeout --signal=INT --kill-after=30s 45m bash /home/ubuntu/scripts/09-prepare-toolchain.sh 2>&1 | tee "$1"' \
-            _ "$PREP_LOG" &
-          PREP_PID=$!
-          PREP_PGID="$(ps -o pgid= -p "$PREP_PID" | tr -d ' ')"
-          [[ -n "$PREP_PGID" ]] || { echo '::error::无法识别工具链准备进程组。'; exit 1; }
-          while ps -p "$PREP_PID" -o stat= | grep -qv '^Z'; do
-            AVAILABLE_KB="$(df -Pk / | awk 'NR == 2 {print $4}')"
-            if [[ -n "$AVAILABLE_KB" ]] && (( AVAILABLE_KB < 5242880 )); then
-              echo '::error::工具链准备期间根分区可用空间低于 5 GiB，正在停止进程组。'
-              kill -TERM -- "-$PREP_PGID" 2>/dev/null || true
-              sleep 5
-              kill -KILL -- "-$PREP_PGID" 2>/dev/null || true
-              wait "$PREP_PID" || true
-              exit 1
-            fi
-            sleep 30
-          done
-          wait "$PREP_PID"
-
-
-      - name: 工具链准备失败时上传日志
-        if: always() && steps.toolchain_prepare.outcome == 'failure'
-        uses: actions/upload-artifact@v4
-        with:
-          name: lede-toolchain-preparation-log
-          path: ${{ runner.temp }}/lede-toolchain-preparation.log
-          if-no-files-found: ignore
-          retention-days: 7
-
-
-      - name: 保存已验证的 LEDE host tools 与交叉编译工具链缓存
-        if: success() && steps.decision.outputs.skip_build != 'true' && (steps.toolchain_cache.outputs.cache-hit != 'true' || steps.toolchain_cache_validation.outcome != 'success')
-        uses: actions/cache/save@v6
-        continue-on-error: true
-        with:
-          path: |
-            /home/ubuntu/lede/staging_dir/host
-            /home/ubuntu/lede/staging_dir/${{ steps.toolchain_cache_key.outputs.toolchain }}
-          key: ${{ steps.toolchain_cache_key.outputs.key }}
-
-
       - name: 在当前 Runner 完成 LEDE 完整原生编译
         if: steps.decision.outputs.skip_build != 'true'
         id: firmware_build
@@ -967,9 +859,9 @@ jobs:
           cd /home/ubuntu
           BUILD_LOG="$RUNNER_TEMP/lede-firmware-build.log"
           echo "完整构建将在同一 Runner 中执行：主机工具、交叉工具链、软件包、内核和固件镜像。"
-          echo "工具链缓存命中时复用已校验的 host tools 与交叉编译器；未命中或校验失败时由 LEDE make 自动重建。"
+          echo "按虚拟机脚本顺序，由 LEDE make 在当前 Runner 内原生准备主机工具、交叉工具链、软件包、内核和固件镜像。"
           setsid bash -o pipefail -c \
-            'timeout --signal=INT --kill-after=30s 310m bash /home/ubuntu/scripts/08-compile.sh 2>&1 | tee "$1"' \
+            'timeout --signal=INT --kill-after=30s 310m bash /home/ubuntu/scripts/07-build.sh 2>&1 | tee "$1"' \
             _ "$BUILD_LOG" &
           BUILD_PID=$!
           BUILD_PGID="$(ps -o pgid= -p "$BUILD_PID" | tr -d ' ')"
