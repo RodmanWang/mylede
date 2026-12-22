@@ -42,6 +42,40 @@ def read(rel):
     staged[path] = [data, data]
     return path, data
 
+# 与虚拟机脚本保持一致：固定 x86 镜像分区默认值。
+path, original = read("config/Config-images.in")
+image_lines = original.splitlines(keepends=True)
+
+def set_x86_default(lines, name, value):
+    pattern = re.compile(
+        rb"^[ \\t]*config[ \\t]+" + name.encode() + rb"[ \\t]*(?:\\r?\\n)?$"
+    )
+    starts = [i for i, line in enumerate(lines) if pattern.match(line)]
+    if len(starts) != 1:
+        raise RuntimeError(f"{name} 的 config 定义数量不是 1，停止修改。")
+    start = starts[0]
+    end = next((i for i in range(start + 1, len(lines))
+                if re.match(rb"^[ \\t]*(?:config|menuconfig)[ \\t]+", lines[i])),
+               len(lines))
+    candidates = []
+    for i in range(start + 1, end):
+        active_line = lines[i].partition(b"#")[0]
+        if re.match(rb"^[ \\t]*default[ \\t]+", active_line) and re.search(rb"\\bTARGET_x86\\b", active_line):
+            candidates.append(i)
+    if len(candidates) != 1:
+        raise RuntimeError(f"{name} 中 TARGET_x86 default 数量为 {len(candidates)}，停止修改。")
+    i = candidates[0]
+    lines[i], count = re.subn(
+        rb"^([ \\t]*default[ \\t]+)[0-9]+",
+        lambda m: m.group(1) + str(value).encode(),
+        lines[i], count=1)
+    if count != 1:
+        raise RuntimeError(f"无法安全修改 {name} 的默认值。")
+
+set_x86_default(image_lines, "TARGET_KERNEL_PARTSIZE", 256)
+set_x86_default(image_lines, "TARGET_ROOTFS_PARTSIZE", 4096)
+staged[path][1] = b"".join(image_lines)
+
 # 1. 保留 include/target.mk 中原有的路由器默认 LuCI 插件。
 path, original = read("include/target.mk")
 lines = original.splitlines(keepends=True)
@@ -127,6 +161,70 @@ for variable in (b"KERNEL_PATCHVER", b"KERNEL_TESTING_PATCHVER"):
     lines[i] = match.group(1) + selected.encode() + match.group(2) + (match.group(3) or b"")
 staged[path][1] = b"".join(lines)
 print(f"x86 内核版本：{selected}（{'Actions 指定' if kernel_version else '源码最高可用版本'}）")
+
+# 与虚拟机脚本一致，统一系统发行版显示名称。
+path, original = read("package/lean/default-settings/files/zzz-default-settings")
+updated = original.replace(
+    b"DISTRIB_DESCRIPTION='LEDE '",
+    b"DISTRIB_DESCRIPTION='OpenWRT '",
+).replace(
+    b'OPENWRT_RELEASE="LEDE R@BUILD_DATE@"',
+    b'OPENWRT_RELEASE="OpenWRT R@BUILD_DATE@"',
+)
+if b"DISTRIB_DESCRIPTION='OpenWRT '" not in updated or b'OPENWRT_RELEASE="OpenWRT R@BUILD_DATE@"' not in updated:
+    raise RuntimeError("系统描述配置无法确认已正确设置；停止修改。")
+staged[path][1] = updated
+
+# 与虚拟机脚本一致，关闭 Rclone 指定二级功能及 SSR-Plus x86_64 默认启用项。
+def disable_named_config_defaults(rel, names):
+    path, original = read(rel)
+    lines = original.splitlines(keepends=True)
+    starts = [i for i, line in enumerate(lines)
+              if re.match(rb"^[ \\t]*(?:config|menuconfig)[ \\t]+", line)]
+    if not starts:
+        raise RuntimeError(f"{rel} 中找不到 config/menuconfig 配置段。")
+    boundaries = starts + [len(lines)]
+    section_map = {name: [] for name in names}
+    changed = 0
+    for pos, section_start in enumerate(starts):
+        section_end = boundaries[pos + 1]
+        header = lines[section_start].lower()
+        for name in names:
+            if name.lower() in header:
+                section_map[name].append((section_start, section_end))
+    for name, matches in section_map.items():
+        if len(matches) != 1:
+            raise RuntimeError(f"{rel} 中 {name.decode()} 配置段数量为 {len(matches)}，不是 1。")
+    for matches in section_map.values():
+        section_start, section_end = matches[0]
+        for i in range(section_start, section_end):
+            lines[i], count = re.subn(
+                rb"^([ \\t]*default[ \\t]+)y(?=([ \\t]|$))",
+                rb"\\1n", lines[i], count=1, flags=re.IGNORECASE)
+            changed += count
+    staged[path][1] = b"".join(lines)
+    print(f"{rel}：已将 {changed} 个指定子功能 default y 改为 default n。")
+
+disable_named_config_defaults(
+    "feeds/luci/applications/luci-app-rclone/Makefile",
+    [b"rclone-webui", b"rclone-ng"],
+)
+
+def disable_ssr_x86_64_defaults(rel):
+    path, original = read(rel)
+    lines = original.splitlines(keepends=True)
+    changed = 0
+    for i, line in enumerate(lines):
+        active_line = line.partition(b"#")[0]
+        if (re.match(rb"^[ \\t]*default[ \\t]+y\\b", active_line, re.IGNORECASE)
+                and re.search(rb"(?<![A-Za-z0-9_])x86_64(?![A-Za-z0-9_])", active_line, re.IGNORECASE)):
+            lines[i], count = re.subn(rb"^(\\s*default\\s+)y\\b", rb"\\1n",
+                                      line, count=1, flags=re.IGNORECASE)
+            changed += count
+    staged[path][1] = b"".join(lines)
+    print(f"{rel}：已将 {changed} 个 x86_64 条件默认启用项改为 default n。")
+
+disable_ssr_x86_64_defaults("feeds/helloworld/luci-app-ssr-plus/Makefile")
 
 # 3. 只有显式开启时才修改基础系统实际使用的 config_generate。
 if change_lan_ip:
