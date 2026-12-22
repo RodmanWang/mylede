@@ -3,10 +3,10 @@
   "kernel_partsize_mib": 256,
   "rootfs_partsize_mib": 4096,
   "upstream_defaults_mib": {
-    "kernel_partsize": 64,
-    "rootfs_partsize": 448
+    "kernel_partsize": 256,
+    "rootfs_partsize": 4096
   },
-  "manifest_tag": "mylede-v20261222113524",
-  "manifest_version": "20261222113524",
+  "manifest_tag": "mylede-v20261222234443",
+  "manifest_version": "20261222234443",
   "manifest_schema_version": 2
 }

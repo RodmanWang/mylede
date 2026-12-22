@@ -9,12 +9,12 @@ on:
         required: false
         default: ''
       kernel_partsize:
-        description: 内核分区大小（MiB）；上游源码默认为 64 MiB（上次成功 Manifest 记录）
+        description: 内核分区大小（MiB）；上游源码默认为 256 MiB（上次成功 Manifest 记录）
         type: string
         required: false
         default: '256'
       rootfs_partsize:
-        description: 根文件系统分区大小（MiB）；上游源码默认为 448 MiB（上次成功 Manifest 记录）
+        description: 根文件系统分区大小（MiB）；上游源码默认为 4096 MiB（上次成功 Manifest 记录）
         type: string
         required: false
         default: '4096'
