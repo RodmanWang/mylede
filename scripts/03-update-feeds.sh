@@ -91,4 +91,4 @@ done
 echo "========== 安装全部 feeds 软件包 =========="
 ./scripts/feeds install -a
 ./scripts/feeds install -p OpenClash luci-app-openclash
-echo "========== feeds 两阶段更新完成；软件包安装留待个人配置完成后执行 =========="
+echo "========== feeds 两阶段更新、去重及软件包安装完成 =========="
