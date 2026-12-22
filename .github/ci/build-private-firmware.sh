@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Build and publish the private-overlay firmware after the public firmware
-# artifact has already been uploaded. This script never writes to release-input/.
+# Build and publish the private-overlay firmware after the public Release is
+# published. This script never writes to release-input/.
 set -Eeuo pipefail
 umask 077
 
@@ -28,6 +28,8 @@ PUBLIC_IMAGE="$PUBLIC_INPUT/openwrt-x86-64-generic-squashfs-combined-efi.img.gz"
 PUBLIC_IMAGE_SHA="$(sha256sum "$PUBLIC_IMAGE" | awk '{print $1}')"
 
 [[ -d "$TOPDIR" && -s "$TOPDIR/.config" ]] || fail "LEDE build tree or final .config is missing"
+PUBLIC_CONFIG_SHA="$(sha256sum "$TOPDIR/.config" | awk '{print $1}')"
+[[ "$PUBLIC_CONFIG_SHA" =~ ^[0-9a-f]{64}$ ]] || fail "Could not fingerprint the public .config"
 [[ -d "$FILES_DIR" ]] || fail "Shared files overlay directory is missing"
 [[ -d "$TOPDIR/files" ]] || fail "LEDE files overlay link is missing"
 [[ "$(readlink -f "$TOPDIR/files")" == "$(readlink -f "$FILES_DIR")" ]] || fail "LEDE files overlay does not point to $FILES_DIR"
@@ -46,6 +48,7 @@ KEY_FILE="$RUNNER_TEMP/private-minisign.key"
 RESTORE_DONE=0
 TOKEN_TEST_REF=""
 restore_public_outputs() {
+  mkdir -p "$TARGET_DIR"
   cp -f "$PUBLIC_TARGET_BACKUP/firmware.img.gz" "$PUBLIC_TARGET_IMAGE"
   cp -f "$PUBLIC_TARGET_BACKUP/version.buildinfo" "$PUBLIC_TARGET_VERSION"
   find "$FILES_DIR" -mindepth 1 -maxdepth 1 -exec rm -rf -- {} +
@@ -65,14 +68,6 @@ cleanup_private_step() {
 trap cleanup_private_step EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM HUP
-
-# Confirm that the already-built kernel and package archives exist. The two
-# install targets below consume these outputs; they do not invoke package or
-# kernel compilation targets.
-KERNEL_IMAGE="$(find "$TOPDIR/build_dir" -type f -path '*/arch/x86/boot/bzImage' -print -quit 2>/dev/null || true)"
-[[ -n "$KERNEL_IMAGE" && -s "$KERNEL_IMAGE" ]] || fail "Prebuilt x86 bzImage not found; refusing any fallback compilation"
-PACKAGE_ARCHIVE="$(find "$TOPDIR/bin/packages" -type f \( -name '*.ipk' -o -name '*.apk' \) -print -quit 2>/dev/null || true)"
-[[ -n "$PACKAGE_ARCHIVE" ]] || fail "Prebuilt package archives not found; refusing any fallback compilation"
 
 export GH_TOKEN GH_PROMPT_DISABLED=1
 export GH_CONFIG_DIR="$RUNNER_TEMP/gh-private-config"
@@ -143,13 +138,49 @@ printf '%s\n' "$PRIVATE_VERSION" > "$FILES_DIR/etc/myupdate/build-version"
 chmod 0644 "$FILES_DIR/etc/myupdate/build-version"
 
 log "Applying private files/ overlay from commit $PRIVATE_COMMIT_SHORT"
-log "Reinstalling already-built packages and regenerating only the rootfs/image"
-if ! make -C "$TOPDIR" package/install V=s > "$RUNNER_TEMP/private-package-install.log" 2>&1; then
-  fail "Private package/rootfs installation failed; detailed logs are kept off the public Actions log."
+log "Verifying that the private build uses the exact public source revisions"
+python3 - "$PUBLIC_INPUT/build-meta.json" "$TOPDIR" <<'PY'
+import json, subprocess, sys
+from pathlib import Path
+
+meta = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+root = Path(sys.argv[2])
+checks = [
+    ("LEDE", root, meta["lede_commit"]),
+    ("packages feed", root / "feeds/packages", meta["sources"]["packages"]),
+    ("LuCI feed", root / "feeds/luci", meta["sources"]["luci"]),
+    ("OpenClash feed", root / "feeds/OpenClash", meta["sources"]["openclash"]),
+    ("SmartDNS", Path("/home/ubuntu/smartdns"), meta["sources"]["smartdns"]),
+    ("LuCI App SmartDNS", Path("/home/ubuntu/luci-app-smartdns"), meta["sources"]["luci_app_smartdns"]),
+]
+for label, path, expected in checks:
+    if not (path / ".git").exists():
+        raise SystemExit(f"{label}: source checkout is missing: {path}")
+    actual = subprocess.check_output(
+        ["git", "-C", str(path), "rev-parse", "HEAD"], text=True
+    ).strip()
+    if actual != expected:
+        raise SystemExit(f"{label}: source revision changed: expected {expected}, got {actual}")
+    print(f"{label}: {actual}")
+PY
+
+# Keep the public configuration byte-for-byte identical. Clear only generated
+# build outputs so the following make rebuilds host tools, toolchain, packages,
+# kernel and image from the same checked-out sources and the same .config.
+CURRENT_CONFIG_SHA="$(sha256sum "$TOPDIR/.config" | awk '{print $1}')"
+[[ "$CURRENT_CONFIG_SHA" == "$PUBLIC_CONFIG_SHA" ]] || fail "The public .config changed before the private build"
+rm -rf -- "$TOPDIR/build_dir" "$TOPDIR/staging_dir" "$TOPDIR/bin" "$TOPDIR/tmp"
+[[ -s "$TOPDIR/.config" ]] || fail "The public .config was removed while cleaning generated build outputs"
+CURRENT_CONFIG_SHA="$(sha256sum "$TOPDIR/.config" | awk '{print $1}')"
+[[ "$CURRENT_CONFIG_SHA" == "$PUBLIC_CONFIG_SHA" ]] || fail "The public .config changed while cleaning generated build outputs"
+
+log "Starting a complete private firmware build with the unchanged public .config"
+if ! bash /home/ubuntu/scripts/08-compile.sh > "$RUNNER_TEMP/private-full-build.log" 2>&1; then
+  tail -n 100 "$RUNNER_TEMP/private-full-build.log" >&2 || true
+  fail "Complete private firmware build failed; the full log is retained in RUNNER_TEMP."
 fi
-if ! make -C "$TOPDIR" target/linux/install V=s > "$RUNNER_TEMP/private-image-install.log" 2>&1; then
-  fail "Private x86 image regeneration failed; detailed logs are kept off the public Actions log."
-fi
+CURRENT_CONFIG_SHA="$(sha256sum "$TOPDIR/.config" | awk '{print $1}')"
+[[ "$CURRENT_CONFIG_SHA" == "$PUBLIC_CONFIG_SHA" ]] || fail "The .config changed during the private full build"
 
 mapfile -t PRIVATE_IMAGES < <(find "$TARGET_DIR" -maxdepth 1 -type f -name 'openwrt-x86-64-generic-squashfs-combined-efi.img.gz' -print | sort)
 (( ${#PRIVATE_IMAGES[@]} == 1 )) || fail "Expected exactly one rebuilt private EFI image, found ${#PRIVATE_IMAGES[@]}"
@@ -159,8 +190,7 @@ PRIVATE_IMAGE="$PRIVATE_INPUT/openwrt-x86-64-generic-squashfs-combined-efi.img.g
 cp -f "${PRIVATE_IMAGES[0]}" "$PRIVATE_IMAGE"
 [[ -s "$PRIVATE_IMAGE" ]] || fail "Private firmware image is empty"
 cp -f "$PUBLIC_INPUT/version.buildinfo" "$PRIVATE_INPUT/version.buildinfo"
-# Restore the original public image path immediately; the public release artifact
-# was already uploaded and the build workspace remains in its public state.
+# Restore the original public image path; the public Release is already published.
 restore_public_outputs
 RESTORE_DONE=1
 
