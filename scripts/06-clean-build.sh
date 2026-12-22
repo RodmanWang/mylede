@@ -21,7 +21,11 @@ for root in "$TOPDIR/build_dir" "$TOPDIR/staging_dir"; do
             \( -name 'smartdns' \
                -o -name 'smartdns-*' \
                -o -name 'luci-app-smartdns' \
-               -o -name 'luci-app-smartdns-*' \) \
+               -o -name 'luci-app-smartdns-*' \
+               -o -name 'luci-app-myupdate' \
+               -o -name 'luci-app-myupdate-*' \
+               -o -name 'minisign' \
+               -o -name 'minisign-*' \) \
             -prune -print0
     )
 done
