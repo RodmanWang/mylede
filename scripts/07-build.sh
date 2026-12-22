@@ -113,7 +113,24 @@ if [[ "${1:-}" == "--prepare" ]]; then
 fi
 
 echo '========== 配置及主机工具检查通过，开始完整固件编译 =========='
-make V=s -j4
+JOBS="$(nproc)"
+if [[ ! "$JOBS" =~ ^[1-9][0-9]*$ ]]; then
+    echo "警告：无法读取有效的 Runner CPU 数量，回退到 -j1。" >&2
+    JOBS=1
+fi
+echo "检测到 Runner 可用 CPU 数量：$JOBS，首次编译使用 -j$JOBS。"
 
-echo '========== 固件编译完成 =========='
+if make V=s -j"$JOBS"; then
+    echo "并行编译（-j$JOBS）成功。"
+else
+    FIRST_STATUS=$?
+    echo "::warning::并行编译（-j$JOBS）失败，退出码：$FIRST_STATUS。保留以上完整日志，现自动使用 -j1 V=s 重试。"
+    if make -j1 V=s; then
+        echo '串行诊断编译（-j1 V=s）成功。'
+    else
+        RETRY_STATUS=$?
+        echo "::error::串行诊断编译（-j1 V=s）也失败，退出码：$RETRY_STATUS。首次并行编译日志仍保留在本次工作流日志中。" >&2
+        exit "$RETRY_STATUS"
+    fi
+fi
 echo "固件输出目录：$TOPDIR/bin/targets/x86/64"
