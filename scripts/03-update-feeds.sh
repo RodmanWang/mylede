@@ -61,4 +61,34 @@ while IFS=$'\t' read -r source_name source_url source_ref source_commit; do
     echo "源码锁定：$source_name $source_commit ($source_ref)"
 done < "$SOURCE_LOCK"
 
+echo "========== 移除官方 feed 中重复的 OpenClash 和 SmartDNS =========="
+for path in \
+    "$TOPDIR/feeds/luci/applications/luci-app-openclash" \
+    "$TOPDIR/feeds/luci/applications/luci-app-smartdns" \
+    "$TOPDIR/feeds/packages/net/smartdns"; do
+    if [[ -L "$path" ]]; then
+        rm -- "$path"
+    elif [[ -d "$path" ]]; then
+        rm -rf -- "$path"
+    elif [[ -e "$path" ]]; then
+        echo "错误：官方源码路径不是目录：$path" >&2
+        exit 1
+    fi
+done
+
+for path in \
+    "$TOPDIR/package/feeds/luci/luci-app-openclash" \
+    "$TOPDIR/package/feeds/luci/luci-app-smartdns" \
+    "$TOPDIR/package/feeds/packages/smartdns"; do
+    if [[ -L "$path" ]]; then
+        rm -- "$path"
+    elif [[ -e "$path" ]]; then
+        echo "错误：重复包安装路径不是软链接：$path" >&2
+        exit 1
+    fi
+done
+
+echo "========== 安装全部 feeds 软件包 =========="
+./scripts/feeds install -a
+./scripts/feeds install -p OpenClash luci-app-openclash
 echo "========== feeds 两阶段更新完成；软件包安装留待个人配置完成后执行 =========="
