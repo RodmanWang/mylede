@@ -531,10 +531,6 @@ jobs:
           retention-days: 1
 
 
-
-
-
-
       - name: 判断本次编译与发布范围
         id: decision
         env:
@@ -555,8 +551,6 @@ jobs:
             echo 'skip_public_publish=false' >> "$GITHUB_OUTPUT"
             echo '每次工作流运行均执行完整固件编译，不使用成功编译标记跳过。'
           fi
-
-
 
 
       - name: 清理运行器磁盘空间
@@ -674,7 +668,6 @@ jobs:
             bash "/home/ubuntu/scripts/$script"
             df -hT /
           done
-
 
 
       - name: 安装并校验预检阶段锁定的 minisign 源码归档
@@ -820,20 +813,6 @@ jobs:
           set -Eeuo pipefail
           cd /home/ubuntu
           bash /home/ubuntu/scripts/07-build.sh --prepare
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 
       - name: 在当前 Runner 完成 LEDE 完整原生编译
@@ -1225,7 +1204,6 @@ jobs:
         run: bash .github/ci/build-private-firmware.sh
 
 
-
       - name: 保存本次 LEDE 下载缓存
         if: (success()) && steps.decision.outputs.skip_build != 'true'
         uses: actions/cache/save@v6
@@ -1233,7 +1211,6 @@ jobs:
         with:
           path: /home/ubuntu/dl
           key: lede-dl-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}-full
-
 
 
       - name: 下载待发布的固件文件
@@ -1244,14 +1221,12 @@ jobs:
           path: release-input
 
 
-
       - name: 下载预检阶段锁定的 Minisign 源码归档
         if: success() && steps.decision.outputs.skip_public_publish != 'true'
         uses: actions/download-artifact@v7
         with:
           name: 源码版本锁定清单
           path: ${{ runner.temp }}/minisign-source-lock
-
 
 
       - name: 生成发布清单与 SHA256 校验值
@@ -1637,7 +1612,5 @@ jobs:
           else
             echo "本次分区值与持久化默认值相同，无需提交更新。"
           fi
-
-
 
 
