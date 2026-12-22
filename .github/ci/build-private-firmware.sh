@@ -51,6 +51,7 @@ cp -f "$PUBLIC_TARGET_VERSION" "$PUBLIC_TARGET_BACKUP/version.buildinfo"
 cp -a "$FILES_DIR/." "$PUBLIC_FILES_BACKUP/"
 KEY_FILE="$RUNNER_TEMP/private-minisign.key"
 RESTORE_DONE=0
+PRIVATE_BUILD_STARTED=0
 TOKEN_TEST_REF=""
 restore_public_outputs() {
   {
@@ -68,8 +69,31 @@ cleanup_private_step() {
     gh api --method DELETE "repos/$PRIVATE_REPO/git/refs/$TOKEN_TEST_REF" >/dev/null 2>&1 || true
   fi
   if [[ "$RESTORE_DONE" != 1 ]]; then
-    restore_public_outputs || echo "::warning::Could not restore public image outputs after private full-build failure."
+    if restore_public_outputs; then
+      RESTORE_DONE=1
+    else
+      echo "::warning::Could not restore public image outputs after private full-build failure."
+    fi
   fi
+  # After a private build, remove generated private build products and leave
+  # only the already-published public image/version in the workspace.
+  if [[ "$PRIVATE_BUILD_STARTED" == 1 && "$RESTORE_DONE" == 1 ]]; then
+    if {
+      rm -rf -- "$TOPDIR/build_dir" "$TOPDIR/staging_dir" "$TOPDIR/tmp" "$TOPDIR/bin"
+      mkdir -p "$TARGET_DIR"
+      cp -f "$PUBLIC_TARGET_BACKUP/firmware.img.gz" "$PUBLIC_TARGET_IMAGE"
+      cp -f "$PUBLIC_TARGET_BACKUP/version.buildinfo" "$PUBLIC_TARGET_VERSION"
+    } >/dev/null 2>&1; then
+      :
+    else
+      echo "::warning::Private build workspace cleanup was incomplete; details are suppressed."
+    fi
+  fi
+  # Remove private source, firmware, signing material and local build logs.
+  rm -rf -- "$PRIVATE_CHECKOUT" "$PRIVATE_INPUT" "$GH_CONFIG_DIR" \
+    "$RUNNER_TEMP/private-minisign-source" "$RUNNER_TEMP/private-minisign-build" \
+    "$RUNNER_TEMP/private-minisign-install" "$RUNNER_TEMP/private-source-notes.md" \
+    "$RUNNER_TEMP/private-full-build.log" >/dev/null 2>&1 || true
   exit "$status"
 }
 trap cleanup_private_step EXIT
@@ -218,6 +242,7 @@ CURRENT_CONFIG_SHA="$(sha256sum "$TOPDIR/.config" | awk '{print $1}')"
 [[ "$CURRENT_CONFIG_SHA" == "$PUBLIC_CONFIG_SHA" ]] || fail "The public .config changed while cleaning generated build outputs"
 
 log "Starting a complete private firmware build with the unchanged public .config"
+PRIVATE_BUILD_STARTED=1
 PRIVATE_BUILD_LOG="$RUNNER_TEMP/private-full-build.log"
 if ! bash /home/ubuntu/scripts/08-compile.sh > "$PRIVATE_BUILD_LOG" 2>&1; then
   chmod 600 "$PRIVATE_BUILD_LOG" 2>/dev/null || true
