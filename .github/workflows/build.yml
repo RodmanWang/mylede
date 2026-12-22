@@ -1189,13 +1189,6 @@ jobs:
           compression-level: 0
           retention-days: 1
 
-      - name: 下载待发布的固件文件
-        if: success() && steps.decision.outputs.skip_public_publish != 'true'
-        uses: actions/download-artifact@v7
-        with:
-          name: 固件发布文件
-          path: release-input
-
 
       - name: 下载预检阶段锁定的 Minisign 源码归档
         if: success() && steps.decision.outputs.skip_public_publish != 'true'
