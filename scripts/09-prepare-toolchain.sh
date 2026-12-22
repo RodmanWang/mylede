@@ -11,7 +11,7 @@ cd "$TOPDIR"
 run_make_goal() {
     local goal="$1"
     echo "========== 准备构建依赖：$goal =========="
-    make -j24 "$goal" || make -j1 V=s "$goal"
+    make -j4 "$goal" || make -j1 V=s "$goal"
 }
 
 if [[ "$CACHE_HIT" == "true" && "$CACHE_VALID" == "true" ]]; then
@@ -29,7 +29,7 @@ run_make_goal target/download
 
 if [[ "$CACHE_HIT" != "true" || "$CACHE_VALID" != "true" ]]; then
     stamp="$TOPDIR/staging_dir/$TOOLCHAIN/stamp/.toolchain_compile"
-    make -j"$(nproc)" -l"$(($(nproc) + 2))" "$stamp" || make -j1 V=s "$stamp"
+    make -j4 -l6 "$stamp" || make -j1 V=s "$stamp"
 fi
 
 python3 "$GITHUB_WORKSPACE/.github/ci/toolchain-cache.py" validate
