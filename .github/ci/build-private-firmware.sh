@@ -61,7 +61,7 @@ cleanup_private_step() {
     gh api --method DELETE "repos/$PRIVATE_REPO/git/refs/$TOKEN_TEST_REF" >/dev/null 2>&1 || true
   fi
   if [[ "$RESTORE_DONE" != 1 ]]; then
-    restore_public_outputs || echo "::warning::Could not restore public image outputs after private repack failure."
+    restore_public_outputs || echo "::warning::Could not restore public image outputs after private full-build failure."
   fi
   exit "$status"
 }
@@ -196,8 +196,8 @@ RESTORE_DONE=1
 
 # The generic public image remains staged in release-input/. On normal public
 # builds its artifact was uploaded before this script; private-only rebuilds skip
-# that upload entirely. Verify the staged image was not changed by the repack.
-[[ "$(sha256sum "$PUBLIC_IMAGE" | awk '{print $1}')" == "$PUBLIC_IMAGE_SHA" ]] || fail "Public staged firmware image changed during private repack"
+# that upload entirely. Verify the staged public image was not changed by the private full build.
+[[ "$(sha256sum "$PUBLIC_IMAGE" | awk '{print $1}')" == "$PUBLIC_IMAGE_SHA" ]] || fail "Public staged firmware image changed during private full build"
 
 python3 - "$PUBLIC_INPUT/build-meta.json" "$PRIVATE_INPUT/build-meta.json" "$PRIVATE_INPUT/manifest.json" "$PRIVATE_IMAGE" "$PRIVATE_VERSION" "$PRIVATE_TAG" <<'PY'
 import hashlib, json, re, sys
