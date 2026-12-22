@@ -205,8 +205,7 @@ CURRENT_CONFIG_SHA="$(sha256sum "$TOPDIR/.config" | awk '{print $1}')"
 
 log "Starting a complete private firmware build with the unchanged public .config"
 if ! bash /home/ubuntu/scripts/08-compile.sh > "$RUNNER_TEMP/private-full-build.log" 2>&1; then
-  tail -n 100 "$RUNNER_TEMP/private-full-build.log" >&2 || true
-  fail "Complete private firmware build failed; the full log is retained in RUNNER_TEMP."
+  fail "Complete private firmware build failed; detailed logs are kept off the public Actions log."
 fi
 CURRENT_CONFIG_SHA="$(sha256sum "$TOPDIR/.config" | awk '{print $1}')"
 [[ "$CURRENT_CONFIG_SHA" == "$PUBLIC_CONFIG_SHA" ]] || fail "The .config changed during the private full build"
