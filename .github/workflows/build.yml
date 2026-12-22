@@ -1562,7 +1562,7 @@ jobs:
       # Run only after the public Release has been published. Private-only runs
       # skip public publication; failures do not affect an already-published public Release.
 
-      - name: 使用私有 files overlay 完整编译并发布个人固件
+      - name: 复用公共编译产物增量编译并发布私有固件
         if: (success() && github.ref == 'refs/heads/main' && steps.decision.outputs.skip_build != 'true') && steps.decision.outputs.skip_build != 'true'
         continue-on-error: true
         timeout-minutes: 300
