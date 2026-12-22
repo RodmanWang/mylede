@@ -25,6 +25,7 @@ readonly FILES_DIR="/home/ubuntu/files"
 readonly PUBLIC_INPUT="$GITHUB_WORKSPACE/release-input"
 readonly PRIVATE_INPUT="$RUNNER_TEMP/private-release-input"
 readonly PRIVATE_CHECKOUT="$RUNNER_TEMP/private-config-checkout"
+readonly GH_CONFIG_DIR="$RUNNER_TEMP/gh-private-config"
 
 [[ -s "$PUBLIC_INPUT/build-meta.json" ]] || fail "Missing public build metadata: $PUBLIC_INPUT/build-meta.json"
 [[ -s "$PUBLIC_INPUT/version.buildinfo" ]] || fail "Missing public version.buildinfo"
@@ -100,8 +101,7 @@ trap cleanup_private_step EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM HUP
 
-export GH_TOKEN GH_PROMPT_DISABLED=1
-export GH_CONFIG_DIR="$RUNNER_TEMP/gh-private-config"
+export GH_TOKEN GH_PROMPT_DISABLED=1 GH_CONFIG_DIR
 mkdir -p "$GH_CONFIG_DIR"
 gh auth setup-git --hostname github.com
 GIT_TERMINAL_PROMPT=0 git clone --depth=1 "https://github.com/$PRIVATE_REPO.git" "$PRIVATE_CHECKOUT"
@@ -122,7 +122,7 @@ TOKEN_TEST_REF=""
 
 PRIVATE_FILES="$PRIVATE_CHECKOUT/files"
 [[ -d "$PRIVATE_FILES" && ! -L "$PRIVATE_FILES" ]] || skip "Private repository has no files/ overlay yet; public firmware remains the only release."
-if ! find "$PRIVATE_FILES" -mindepth 1 -print -quit | grep -q .; then
+if ! find "$PRIVATE_FILES" -mindepth 1 -print -quit 2>/dev/null | grep -q .; then
   skip "Private files/ overlay is empty; public firmware remains the only release."
 fi
 
