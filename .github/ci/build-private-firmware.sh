@@ -225,6 +225,17 @@ PY
 CURRENT_CONFIG_SHA="$(sha256sum "$TOPDIR/.config" | awk '{print $1}')"
 [[ "$CURRENT_CONFIG_SHA" == "$PUBLIC_CONFIG_SHA" ]] || fail "The public .config changed before the private build"
 
+# The LEDE package/install stamp does not include TOPDIR/files in its
+# timestamp inputs. Invalidate only that stamp so package/install recopies the
+# new overlay into TARGET_DIR. Do not clean packages, build_dir or staging_dir.
+mapfile -t PACKAGE_INSTALL_STAMPS < <(
+  find "$TOPDIR/staging_dir" -mindepth 3 -maxdepth 3 -type f \
+    -path '*/stamp/.package_install' -print
+)
+(( ${#PACKAGE_INSTALL_STAMPS[@]} == 1 )) || fail "Could not identify exactly one package/install stamp for the active target"
+rm -f -- "${PACKAGE_INSTALL_STAMPS[0]}"
+
+log "Invalidated only the package/install stamp; existing package and toolchain products remain reusable."
 log "Running make V=s -j$(nproc) -l6 against the reused public build products"
 PRIVATE_BUILD_STARTED=1
 PRIVATE_BUILD_LOG="$RUNNER_TEMP/private-full-build.log"
@@ -243,6 +254,24 @@ mkdir -p "$PRIVATE_INPUT"
 PRIVATE_IMAGE="$PRIVATE_INPUT/openwrt-x86-64-generic-squashfs-combined-efi.img.gz"
 cp -f "${PRIVATE_IMAGES[0]}" "$PRIVATE_IMAGE"
 [[ -s "$PRIVATE_IMAGE" ]] || fail "Private firmware image is empty"
+
+# Verify the generated SquashFS itself, not merely the overlay staging tree.
+# This proves the per-build private version marker survived rootfs assembly.
+mapfile -t ROOTFS_IMAGES < <(
+  find "$TOPDIR/build_dir" -type f -name 'root.squashfs' -print
+)
+(( ${#ROOTFS_IMAGES[@]} == 1 )) || fail "Could not identify exactly one generated root.squashfs for private verification"
+UNSQUASHFS_BIN="$(command -v unsquashfs || true)"
+if [[ -z "$UNSQUASHFS_BIN" || ! -x "$UNSQUASHFS_BIN" ]]; then
+  UNSQUASHFS_BIN="$(find "$TOPDIR/staging_dir/host/bin" -maxdepth 1 -type f -name 'unsquashfs' -print -quit 2>/dev/null || true)"
+fi
+[[ -n "$UNSQUASHFS_BIN" && -x "$UNSQUASHFS_BIN" ]] || fail "unsquashfs is unavailable; refusing to publish an unverified private image"
+ROOTFS_PRIVATE_VERSION="$("$UNSQUASHFS_BIN" -cat "${ROOTFS_IMAGES[0]}" etc/myupdate/build-version 2>/dev/null)" || fail "Private version marker is missing from the generated root filesystem"
+[[ "$ROOTFS_PRIVATE_VERSION" == "$PRIVATE_VERSION" ]] || fail "Generated root filesystem does not contain the expected private version marker"
+
+PRIVATE_IMAGE_SHA="$(sha256sum "$PRIVATE_IMAGE" | awk '{print $1}')"
+[[ "$PRIVATE_IMAGE_SHA" != "$PUBLIC_IMAGE_SHA" ]] || fail "Private firmware image is byte-identical to the public firmware; refusing to publish"
+
 cp -f "$PUBLIC_INPUT/version.buildinfo" "$PRIVATE_INPUT/version.buildinfo"
 # Restore the original public image path; the public Release is already published.
 restore_public_outputs
