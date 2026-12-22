@@ -150,7 +150,7 @@ if not lock_path.is_file():
     raise SystemExit(f"Public source lock is missing: {lock_path}")
 locked = {}
 for line in lock_path.read_text(encoding="utf-8").splitlines():
-    fields = line.split("\\t")
+    fields = line.split("\t")
     if len(fields) != 4:
         raise SystemExit(f"Invalid source-lock row: {line!r}")
     name, url, ref, commit = fields
