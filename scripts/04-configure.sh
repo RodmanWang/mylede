@@ -42,40 +42,6 @@ def read(rel):
     staged[path] = [data, data]
     return path, data
 
-# 与虚拟机脚本保持一致：固定 x86 镜像分区默认值。
-path, original = read("config/Config-images.in")
-image_lines = original.splitlines(keepends=True)
-
-def set_x86_default(lines, name, value):
-    pattern = re.compile(
-        rb"^[ \t]*config[ \t]+" + name.encode() + rb"[ \t]*(?:\r?\n)?$"
-    )
-    starts = [i for i, line in enumerate(lines) if pattern.match(line)]
-    if len(starts) != 1:
-        raise RuntimeError(f"{name} 的 config 定义数量不是 1，停止修改。")
-    start = starts[0]
-    end = next((i for i in range(start + 1, len(lines))
-                if re.match(rb"^[ \t]*(?:config|menuconfig)[ \t]+", lines[i])),
-               len(lines))
-    candidates = []
-    for i in range(start + 1, end):
-        active_line = lines[i].partition(b"#")[0]
-        if re.match(rb"^[ \t]*default[ \t]+", active_line) and re.search(rb"\bTARGET_x86\b", active_line):
-            candidates.append(i)
-    if len(candidates) != 1:
-        raise RuntimeError(f"{name} 中 TARGET_x86 default 数量为 {len(candidates)}，停止修改。")
-    i = candidates[0]
-    lines[i], count = re.subn(
-        rb"^([ \t]*default[ \t]+)[0-9]+",
-        lambda m: m.group(1) + str(value).encode(),
-        lines[i], count=1)
-    if count != 1:
-        raise RuntimeError(f"无法安全修改 {name} 的默认值。")
-
-set_x86_default(image_lines, "TARGET_KERNEL_PARTSIZE", 256)
-set_x86_default(image_lines, "TARGET_ROOTFS_PARTSIZE", 4096)
-staged[path][1] = b"".join(image_lines)
-
 # 1. 保留 include/target.mk 中原有的路由器默认 LuCI 插件。
 path, original = read("include/target.mk")
 lines = original.splitlines(keepends=True)
