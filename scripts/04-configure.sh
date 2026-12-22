@@ -367,6 +367,69 @@ print("  续行格式：全部顶格")
 print("  重复追加：已避免")
 
 
+
+# 5. Match the VM's source-level defaults and package feature selections.
+path, original = read("config/Config-images.in")
+lines = original.splitlines(keepends=True)
+for symbol, value in ((b"TARGET_KERNEL_PARTSIZE", 256), (b"TARGET_ROOTFS_PARTSIZE", 4096)):
+    starts = [i for i, line in enumerate(lines)
+              if re.match(rb"^[ \t]*config[ \t]+" + symbol + rb"[ \t]*(?:\r?\n)?$", line)]
+    if len(starts) != 1:
+        raise RuntimeError(symbol.decode() + " Kconfig definition count is not one")
+    start = starts[0]
+    end = next((i for i in range(start + 1, len(lines))
+                if re.match(rb"^[ \t]*(?:config|menuconfig)[ \t]+", lines[i])), len(lines))
+    candidates = [i for i in range(start + 1, end)
+                  if re.match(rb"^[ \t]*default[ \t]+", lines[i].partition(b"#")[0])
+                  and re.search(rb"\bTARGET_x86\b", lines[i].partition(b"#")[0])]
+    if len(candidates) != 1:
+        raise RuntimeError(symbol.decode() + " TARGET_x86 default count is not one")
+    i = candidates[0]
+    lines[i], count = re.subn(rb"^([ \t]*default[ \t]+)[0-9]+",
+                              lambda m: m.group(1) + str(value).encode(),
+                              lines[i], count=1)
+    if count != 1:
+        raise RuntimeError("Cannot update " + symbol.decode() + " x86 default")
+staged[path][1] = b"".join(lines)
+
+def disable_named_config_defaults(rel, names):
+    path, original = read(rel)
+    lines = original.splitlines(keepends=True)
+    starts = [i for i, line in enumerate(lines)
+              if re.match(rb"^[ \t]*(?:config|menuconfig)[ \t]+", line)]
+    if not starts:
+        raise RuntimeError(rel + " has no config/menuconfig sections")
+    section_map = {name: [] for name in names}
+    boundaries = starts + [len(lines)]
+    for pos, start in enumerate(starts):
+        header = lines[start].lower()
+        for name in names:
+            if name.lower() in header:
+                section_map[name].append((start, boundaries[pos + 1]))
+    for name, matches in section_map.items():
+        if len(matches) != 1:
+            raise RuntimeError(rel + " section count for " + name.decode() + " is not one")
+        start, end = matches[0]
+        for i in range(start, end):
+            lines[i], _ = re.subn(rb"^([ \t]*default[ \t]+)y(?=([ \t]|$))",
+                                  rb"\1n", lines[i], count=1, flags=re.IGNORECASE)
+    staged[path][1] = b"".join(lines)
+
+disable_named_config_defaults(
+    "feeds/luci/applications/luci-app-rclone/Makefile",
+    [b"rclone-webui", b"rclone-ng"],
+)
+
+path, original = read("feeds/helloworld/luci-app-ssr-plus/Makefile")
+lines = original.splitlines(keepends=True)
+for i, line in enumerate(lines):
+    active = line.partition(b"#")[0]
+    if (re.match(rb"^[ \t]*default[ \t]+y\b", active, re.IGNORECASE)
+            and re.search(rb"(?<![A-Za-z0-9_])x86_64(?![A-Za-z0-9_])", active, re.IGNORECASE)):
+        lines[i], _ = re.subn(rb"^(\s*default\s+)y\b", rb"\1n", line,
+                              count=1, flags=re.IGNORECASE)
+staged[path][1] = b"".join(lines)
+
 # 5. 所有上游源码修改均在检查完成后统一写入。
 for path, (old, new) in staged.items():
     if old != new:
