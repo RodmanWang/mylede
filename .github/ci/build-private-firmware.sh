@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Build and publish the private-overlay firmware after the public Release is
-# published. This script never writes to release-input/.
+# Build and publish private-overlay firmware after public Release publication.
+# Reuse the public build tree; only /home/ubuntu/files is replaced.
 set -Eeuo pipefail
 set +x
 umask 077
@@ -76,20 +76,8 @@ cleanup_private_step() {
       echo "::warning::Could not restore public image outputs after private full-build failure."
     fi
   fi
-  # After a private build, remove generated private build products and leave
-  # only the already-published public image/version in the workspace.
-  if [[ "$PRIVATE_BUILD_STARTED" == 1 && "$RESTORE_DONE" == 1 ]]; then
-    if {
-      rm -rf -- "$TOPDIR/build_dir" "$TOPDIR/staging_dir" "$TOPDIR/tmp" "$TOPDIR/bin"
-      mkdir -p "$TARGET_DIR"
-      cp -f "$PUBLIC_TARGET_BACKUP/firmware.img.gz" "$PUBLIC_TARGET_IMAGE"
-      cp -f "$PUBLIC_TARGET_BACKUP/version.buildinfo" "$PUBLIC_TARGET_VERSION"
-    } >/dev/null 2>&1; then
-      :
-    else
-      echo "::warning::Private build workspace cleanup was incomplete; details are suppressed."
-    fi
-  fi
+  # Keep the reused public build tree intact. Only restore the public image
+  # and overlay; the runner is ephemeral and its workspace disappears afterward.
   # Remove private source, firmware, signing material and local build logs.
   rm -rf -- "$PRIVATE_CHECKOUT" "$PRIVATE_INPUT" "$GH_CONFIG_DIR" \
     "$RUNNER_TEMP/private-minisign-source" "$RUNNER_TEMP/private-minisign-build" \
@@ -231,22 +219,18 @@ for label, path, expected in checkout_checks:
         raise SystemExit(f"{label}: checked-out revision changed: expected {expected}, got {actual}")
 PY
 
-# Keep the public configuration byte-for-byte identical. Clear only generated
-# build outputs so the following make rebuilds host tools, toolchain, packages,
-# kernel and image from the same checked-out sources and the same .config.
+# Reuse every generated product from the successful public build. Do not
+# clean build_dir, staging_dir, toolchain, host tools, tmp, or dl. The overlay
+# is the only intended input difference; keep the public .config byte-identical.
 CURRENT_CONFIG_SHA="$(sha256sum "$TOPDIR/.config" | awk '{print $1}')"
 [[ "$CURRENT_CONFIG_SHA" == "$PUBLIC_CONFIG_SHA" ]] || fail "The public .config changed before the private build"
-rm -rf -- "$TOPDIR/build_dir" "$TOPDIR/staging_dir" "$TOPDIR/bin" "$TOPDIR/tmp"
-[[ -s "$TOPDIR/.config" ]] || fail "The public .config was removed while cleaning generated build outputs"
-CURRENT_CONFIG_SHA="$(sha256sum "$TOPDIR/.config" | awk '{print $1}')"
-[[ "$CURRENT_CONFIG_SHA" == "$PUBLIC_CONFIG_SHA" ]] || fail "The public .config changed while cleaning generated build outputs"
 
-log "Starting a complete private firmware build with the unchanged public .config"
+log "Running make V=s -j$(nproc) -l6 against the reused public build products"
 PRIVATE_BUILD_STARTED=1
 PRIVATE_BUILD_LOG="$RUNNER_TEMP/private-full-build.log"
-if ! bash /home/ubuntu/scripts/08-compile.sh > "$PRIVATE_BUILD_LOG" 2>&1; then
+if ! make -C "$TOPDIR" V=s -j"$(nproc)" -l6 > "$PRIVATE_BUILD_LOG" 2>&1; then
   chmod 600 "$PRIVATE_BUILD_LOG" 2>/dev/null || true
-  fail "Complete private firmware build failed; detailed logs remain private on the ephemeral runner."
+  fail "Private firmware incremental build failed; detailed logs remain private on the ephemeral runner."
 fi
 chmod 600 "$PRIVATE_BUILD_LOG"
 CURRENT_CONFIG_SHA="$(sha256sum "$TOPDIR/.config" | awk '{print $1}')"
