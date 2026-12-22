@@ -859,7 +859,6 @@ jobs:
           cd /home/ubuntu
           BUILD_LOG="$RUNNER_TEMP/lede-firmware-build.log"
           echo "完整构建将在同一 Runner 中执行：主机工具、交叉工具链、软件包、内核和固件镜像。"
-          echo "按虚拟机脚本顺序，由 LEDE make 在当前 Runner 内原生准备主机工具、交叉工具链、软件包、内核和固件镜像。"
           setsid bash -o pipefail -c \
             'timeout --signal=INT --kill-after=30s 310m bash /home/ubuntu/scripts/07-build.sh 2>&1 | tee "$1"' \
             _ "$BUILD_LOG" &
