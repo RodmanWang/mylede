@@ -29,7 +29,10 @@ done
 if [[ -d "$TOPDIR/bin" ]]; then
     find "$TOPDIR/bin" -type f \
         \( -name 'smartdns_*.ipk' \
-           -o -name 'luci-app-smartdns_*.ipk' \) \
+           -o -name 'luci-app-smartdns_*.ipk' \
+           -o -name 'luci-app-myupdate_*.ipk' \
+           -o -name 'minisign_*.ipk' \
+           -o -name 'minisign-*.ipk' \) \
         -print -delete
 fi
 
@@ -37,7 +40,10 @@ echo "========== 清理 dl 中旧的 SmartDNS / LuCI SmartDNS 下载文件 =====
 
 if [[ -d "$DL_SRC" ]]; then
     find "$DL_SRC" -maxdepth 1 -type f \
-        \( -name 'smartdns*' -o -name 'luci-app-smartdns*' \) \
+        \( -name 'smartdns*' \
+           -o -name 'luci-app-smartdns*' \
+           -o -name 'luci-app-myupdate*' \
+           -o -name 'minisign*' \) \
         -print -delete
 else
     echo "提示：下载缓存目录不存在，跳过清理：$DL_SRC"
