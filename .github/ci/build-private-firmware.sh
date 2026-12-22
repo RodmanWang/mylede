@@ -145,23 +145,52 @@ from pathlib import Path
 
 meta = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
 root = Path(sys.argv[2])
-checks = [
+lock_path = Path("/home/ubuntu/source-revisions.tsv")
+if not lock_path.is_file():
+    raise SystemExit(f"Public source lock is missing: {lock_path}")
+locked = {}
+for line in lock_path.read_text(encoding="utf-8").splitlines():
+    fields = line.split("\\t")
+    if len(fields) != 4:
+        raise SystemExit(f"Invalid source-lock row: {line!r}")
+    name, url, ref, commit = fields
+    if name in locked:
+        raise SystemExit(f"Duplicate source-lock entry: {name}")
+    locked[name] = commit
+
+expected_lock = {
+    "LEDE": meta["lede_commit"],
+    "feed:packages": meta["sources"]["packages"],
+    "feed:luci": meta["sources"]["luci"],
+    "feed:OpenClash": meta["sources"]["openclash"],
+    "plugin:smartdns": meta["sources"]["smartdns"],
+    "plugin:smartdns_webui": meta["sources"]["smartdns_webui"],
+    "plugin:luci_app_smartdns": meta["sources"]["luci_app_smartdns"],
+}
+for name, expected in expected_lock.items():
+    actual = locked.get(name)
+    if actual != expected:
+        raise SystemExit(f"{name}: source lock mismatch: expected {expected}, got {actual}")
+    print(f"{name}: {actual}")
+
+# Confirm that the main source and installed feeds still point at the exact
+# commits recorded in the public build metadata. Custom package source commits
+# are checked through the immutable source lock above; their folders are not
+# necessarily Git worktrees.
+checkout_checks = [
     ("LEDE", root, meta["lede_commit"]),
     ("packages feed", root / "feeds/packages", meta["sources"]["packages"]),
     ("LuCI feed", root / "feeds/luci", meta["sources"]["luci"]),
     ("OpenClash feed", root / "feeds/OpenClash", meta["sources"]["openclash"]),
-    ("SmartDNS", Path("/home/ubuntu/smartdns"), meta["sources"]["smartdns"]),
-    ("LuCI App SmartDNS", Path("/home/ubuntu/luci-app-smartdns"), meta["sources"]["luci_app_smartdns"]),
 ]
-for label, path, expected in checks:
+for label, path, expected in checkout_checks:
     if not (path / ".git").exists():
         raise SystemExit(f"{label}: source checkout is missing: {path}")
     actual = subprocess.check_output(
         ["git", "-C", str(path), "rev-parse", "HEAD"], text=True
     ).strip()
     if actual != expected:
-        raise SystemExit(f"{label}: source revision changed: expected {expected}, got {actual}")
-    print(f"{label}: {actual}")
+        raise SystemExit(f"{label}: checked-out revision changed: expected {expected}, got {actual}")
 PY
 
 # Keep the public configuration byte-for-byte identical. Clear only generated
