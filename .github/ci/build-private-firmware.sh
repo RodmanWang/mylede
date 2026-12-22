@@ -287,6 +287,12 @@ for name, (url, ref, commit) in locked.items():
         feed_path = root / "feeds" / feed_name
         if not (feed_path / ".git").exists():
             raise SystemExit(f"Locked feed checkout is missing: {feed_name}")
+        feed_remote = subprocess.check_output(
+            ["git", "-C", str(feed_path), "remote", "get-url", "origin"],
+            text=True, stderr=subprocess.DEVNULL,
+        ).strip()
+        if canonical_url(feed_remote) != url:
+            raise SystemExit(f"Feed origin differs from the public source lock: {feed_name}")
         actual = subprocess.check_output(
             ["git", "-C", str(feed_path), "rev-parse", "HEAD"],
             text=True, stderr=subprocess.DEVNULL,
@@ -300,6 +306,12 @@ for name, (url, ref, commit) in locked.items():
 
 # Confirm the LEDE checkout itself and all matching repositories discovered
 # above. URL-based matching catches additional/custom feeds and plugin worktrees.
+lede_remote = subprocess.check_output(
+    ["git", "-C", str(root), "remote", "get-url", "origin"],
+    text=True, stderr=subprocess.DEVNULL,
+).strip()
+if canonical_url(lede_remote) != locked["LEDE"][0]:
+    raise SystemExit("LEDE origin differs from the public source lock")
 actual_lede = subprocess.check_output(
     ["git", "-C", str(root), "rev-parse", "HEAD"],
     text=True, stderr=subprocess.DEVNULL,
