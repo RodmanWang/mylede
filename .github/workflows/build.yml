@@ -1189,30 +1189,6 @@ jobs:
           compression-level: 0
           retention-days: 1
 
-      # Runs after the generic image is staged. Normal public builds upload
-      # their public artifact first; private-only rebuilds skip that upload.
-      # Failures are non-blocking so the existing public publish path is unaffected.
-
-      - name: 使用私有 files overlay 重打包并发布个人固件
-        if: (success() && github.ref == 'refs/heads/main' && steps.decision.outputs.skip_build != 'true') && steps.decision.outputs.skip_build != 'true'
-        continue-on-error: true
-        timeout-minutes: 45
-        env:
-          GH_TOKEN: ${{ secrets.PERSON_TOKEN }}
-          MINISIGN_SECRET_KEY: ${{ secrets.MINISIGN_SECRET_KEY }}
-        shell: bash
-        run: bash .github/ci/build-private-firmware.sh
-
-
-      - name: 保存本次 LEDE 下载缓存
-        if: (success()) && steps.decision.outputs.skip_build != 'true'
-        uses: actions/cache/save@v6
-        continue-on-error: true
-        with:
-          path: /home/ubuntu/dl
-          key: lede-dl-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}-full
-
-
       - name: 下载待发布的固件文件
         if: success() && steps.decision.outputs.skip_public_publish != 'true'
         uses: actions/download-artifact@v7
@@ -1581,6 +1557,31 @@ jobs:
             --title "MyLEDE ${RELEASE_VERSION}" \
             --notes-file release-input/release-notes.md \
             --latest
+
+
+      # Runs after the generic image is staged. Normal public builds upload
+      # their public artifact first; private-only rebuilds skip that upload.
+      # Failures are non-blocking so the existing public publish path is unaffected.
+
+      - name: 使用私有 files overlay 重打包并发布个人固件
+        if: (success() && github.ref == 'refs/heads/main' && steps.decision.outputs.skip_build != 'true') && steps.decision.outputs.skip_build != 'true'
+        continue-on-error: true
+        timeout-minutes: 45
+        env:
+          GH_TOKEN: ${{ secrets.PERSON_TOKEN }}
+          MINISIGN_SECRET_KEY: ${{ secrets.MINISIGN_SECRET_KEY }}
+        shell: bash
+        run: bash .github/ci/build-private-firmware.sh
+
+
+      - name: 保存本次 LEDE 下载缓存
+        if: (success()) && steps.decision.outputs.skip_build != 'true'
+        uses: actions/cache/save@v6
+        continue-on-error: true
+        with:
+          path: /home/ubuntu/dl
+          key: lede-dl-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}-full
+
 
 
       - name: 保存成功构建元数据并更新 Minisign 托底版本
