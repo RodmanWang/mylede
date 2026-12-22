@@ -7,7 +7,7 @@ trap 'status=$?; echo "错误：清理旧编译产物在第 ${LINENO} 行执行�
 TOPDIR="${TOPDIR:-/home/ubuntu/lede}"
 DL_SRC="${DL_SRC:-/home/ubuntu/dl}"
 
-echo "========== 5/6 清理旧的 SmartDNS 编译产物 =========="
+echo "========== 5/6 清理旧的 SmartDNS / MyUpdate / Minisign 编译产物 =========="
 
 for root in "$TOPDIR/build_dir" "$TOPDIR/staging_dir"; do
     [[ -d "$root" ]] || continue
@@ -37,7 +37,8 @@ echo "========== 清理 dl 中旧的 SmartDNS / LuCI SmartDNS 下载文件 =====
 
 if [[ -d "$DL_SRC" ]]; then
     find "$DL_SRC" -maxdepth 1 -type f \
-        \( -name 'smartdns*' -o -name 'luci-app-smartdns*' \) \
+        \( -name 'smartdns*' -o -name 'luci-app-smartdns*' \
+           -o -name 'luci-app-myupdate*' -o -name 'minisign*' \) \
         -print -delete
 else
     echo "提示：下载缓存目录不存在，跳过清理：$DL_SRC"
