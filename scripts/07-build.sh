@@ -108,7 +108,7 @@ fi
 echo "分区配置检查通过：Kernel=${KERNEL_PARTSIZE} MB，Rootfs=${ROOTFS_PARTSIZE} MB。"
 
 if [[ "${1:-}" == "--prepare" ]]; then
-    echo '========== feeds 与 .config 准备完成；等待工具链缓存恢复 =========='
+    echo '========== feeds 与 .config 准备完成；正式 make 将从头构建全部依赖 =========='
     exit 0
 fi
 
