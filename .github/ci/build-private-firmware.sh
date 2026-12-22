@@ -2,7 +2,12 @@
 # Build and publish the private-overlay firmware after the public Release is
 # published. This script never writes to release-input/.
 set -Eeuo pipefail
+set +x
 umask 077
+
+# Private overlay content and generated logs must never be echoed to Actions.
+export GIT_TERMINAL_PROMPT=0
+unset GIT_TRACE GIT_TRACE_SETUP GIT_TRACE_PACKET GIT_TRACE_PERFORMANCE GIT_CURL_VERBOSE
 
 log() { printf '[private-firmware] %s\n' "$*"; }
 fail() { echo "::error::$*" >&2; exit 1; }
@@ -48,11 +53,13 @@ KEY_FILE="$RUNNER_TEMP/private-minisign.key"
 RESTORE_DONE=0
 TOKEN_TEST_REF=""
 restore_public_outputs() {
-  mkdir -p "$TARGET_DIR"
-  cp -f "$PUBLIC_TARGET_BACKUP/firmware.img.gz" "$PUBLIC_TARGET_IMAGE"
-  cp -f "$PUBLIC_TARGET_BACKUP/version.buildinfo" "$PUBLIC_TARGET_VERSION"
-  find "$FILES_DIR" -mindepth 1 -maxdepth 1 -exec rm -rf -- {} +
-  cp -a "$PUBLIC_FILES_BACKUP/." "$FILES_DIR/"
+  {
+    mkdir -p "$TARGET_DIR"
+    cp -f "$PUBLIC_TARGET_BACKUP/firmware.img.gz" "$PUBLIC_TARGET_IMAGE"
+    cp -f "$PUBLIC_TARGET_BACKUP/version.buildinfo" "$PUBLIC_TARGET_VERSION"
+    find "$FILES_DIR" -mindepth 1 -maxdepth 1 -exec rm -rf -- {} +
+    cp -a "$PUBLIC_FILES_BACKUP/." "$FILES_DIR/"
+  } >/dev/null 2>&1
 }
 cleanup_private_step() {
   local status=$?
@@ -131,11 +138,18 @@ MINISIGN_SHA256="${BUILD_VALUES[3]}"
 
 # Replace, do not merge, the shared overlay: only the private repository's
 # files/ tree is allowed into this rootfs. Preserve the standard LEDE overlay.
-find "$FILES_DIR" -mindepth 1 -maxdepth 1 -exec rm -rf -- {} +
-cp -a "$PRIVATE_FILES/." "$FILES_DIR/"
-mkdir -p "$FILES_DIR/etc/myupdate"
-printf '%s\n' "$PRIVATE_VERSION" > "$FILES_DIR/etc/myupdate/build-version"
-chmod 0644 "$FILES_DIR/etc/myupdate/build-version"
+# Suppress filesystem diagnostics here: cp/find errors can contain private
+# overlay filenames. Emit only a generic failure without paths or file content.
+if ! {
+  find "$FILES_DIR" -mindepth 1 -maxdepth 1 -exec rm -rf -- {} +
+  cp -a "$PRIVATE_FILES/." "$FILES_DIR/"
+  mkdir -p "$FILES_DIR/etc/myupdate"
+  printf '%s\n' "$PRIVATE_VERSION" > "$FILES_DIR/etc/myupdate/build-version"
+  chmod 0644 "$FILES_DIR/etc/myupdate/build-version"
+} >/dev/null 2>&1; then
+  fail "Could not stage private overlay; filesystem details are suppressed."
+fi
+chmod 700 "$FILES_DIR" "$PRIVATE_CHECKOUT" "$PRIVATE_INPUT" 2>/dev/null || true
 
 log "Applying private files/ overlay from commit $PRIVATE_COMMIT_SHORT"
 log "Verifying that the private build uses the exact public source revisions"
@@ -204,9 +218,12 @@ CURRENT_CONFIG_SHA="$(sha256sum "$TOPDIR/.config" | awk '{print $1}')"
 [[ "$CURRENT_CONFIG_SHA" == "$PUBLIC_CONFIG_SHA" ]] || fail "The public .config changed while cleaning generated build outputs"
 
 log "Starting a complete private firmware build with the unchanged public .config"
-if ! bash /home/ubuntu/scripts/08-compile.sh > "$RUNNER_TEMP/private-full-build.log" 2>&1; then
-  fail "Complete private firmware build failed; detailed logs are kept off the public Actions log."
+PRIVATE_BUILD_LOG="$RUNNER_TEMP/private-full-build.log"
+if ! bash /home/ubuntu/scripts/08-compile.sh > "$PRIVATE_BUILD_LOG" 2>&1; then
+  chmod 600 "$PRIVATE_BUILD_LOG" 2>/dev/null || true
+  fail "Complete private firmware build failed; detailed logs remain private on the ephemeral runner."
 fi
+chmod 600 "$PRIVATE_BUILD_LOG"
 CURRENT_CONFIG_SHA="$(sha256sum "$TOPDIR/.config" | awk '{print $1}')"
 [[ "$CURRENT_CONFIG_SHA" == "$PUBLIC_CONFIG_SHA" ]] || fail "The .config changed during the private full build"
 
