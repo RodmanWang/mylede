@@ -30,10 +30,7 @@ run_feeds_update() {
     return "$status"
 }
 
-echo "========== 第一次：同步 LEDE 原有 feeds =========="
-run_feeds_update
-
-echo "========== 添加 OpenClash dev feed =========="
+echo "========== 配置 OpenClash dev feed =========="
 python3 - "$FEEDS_CONF" "$OPENCLASH_FEED" <<'PY'
 from pathlib import Path
 import sys
@@ -48,7 +45,9 @@ path.write_bytes(b"\n".join(lines) + b"\n")
 print("feeds.conf.default 已配置 OpenClash dev。")
 PY
 
-echo "========== 第二次：同步包含 OpenClash dev 的全部 feeds =========="
+
+echo "========== 同步包含 OpenClash dev 的全部 feeds =========="
+run_feeds_update
 run_feeds_update
 
 echo "========== 记录当前源码版本 =========="
