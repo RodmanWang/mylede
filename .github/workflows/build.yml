@@ -806,7 +806,7 @@ jobs:
           cd /home/ubuntu
           BUILD_LOG="$RUNNER_TEMP/lede-firmware-build.log"
           echo "完整构建将在同一 Runner 中执行：主机工具、交叉工具链、软件包、内核和固件镜像。"
-          echo "不恢复 host tools 或交叉工具链编译缓存；由本次 Runner 上的 LEDE make 从头构建全部依赖。"
+          echo "若命中兼容缓存，将恢复 host tools 和交叉工具链；未命中则先构建并暂存它们，再继续 LEDE 完整编译。"
           setsid bash -o pipefail -c \
             'timeout --signal=INT --kill-after=30s 310m bash /home/ubuntu/scripts/08-compile.sh 2>&1 | tee "$1"' \
             _ "$BUILD_LOG" &
