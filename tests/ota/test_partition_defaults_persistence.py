@@ -22,12 +22,12 @@ class PartitionDefaultsPersistenceTests(unittest.TestCase):
             "  workflow_dispatch:\n"
             "    inputs:\n"
             "      kernel_partsize:\n"
-            "        description: old kernel hint\n"
+            "        description: 内核分区大小（MiB）；留空时沿用上次成功值\n"
             "        type: string\n"
             "        required: false\n"
             "        default: ''\n"
             "      rootfs_partsize:\n"
-            "        description: old rootfs hint\n"
+            "        description: 根文件系统分区大小（MiB）；留空时沿用上次成功值\n"
             "        type: string\n"
             "        required: false\n"
             "        default: ''\n"
@@ -86,8 +86,9 @@ class PartitionDefaultsPersistenceTests(unittest.TestCase):
         self.assertIn("        default: '384'\n", workflow)
         self.assertIn("        default: '6144'\n", workflow)
         self.assertIn("        default: '192.168.23.1'\n", workflow)
-        self.assertIn("description: old kernel hint", workflow)
-        self.assertIn("description: old rootfs hint", workflow)
+        self.assertIn("description: 内核分区大小（MiB）；上次成功构建值：384 MiB；留空时沿用上次成功值", workflow)
+        self.assertIn("description: 根文件系统分区大小（MiB）；上次成功构建值：6144 MiB；留空时沿用上次成功值", workflow)
+        self.assertIn("description: 自定义 LAN 地址；上次成功构建值：192.168.23.1；留空时沿用上次成功值", workflow)
 
 
     def test_invalid_manifest_does_not_overwrite_existing_defaults(self):
