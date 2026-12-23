@@ -36,9 +36,19 @@ PUBLIC_IMAGE_SHA="$(sha256sum "$PUBLIC_IMAGE" | awk '{print $1}')"
 [[ -d "$TOPDIR" && -s "$TOPDIR/.config" ]] || fail "LEDE build tree or final .config is missing"
 PUBLIC_CONFIG_SHA="$(sha256sum "$TOPDIR/.config" | awk '{print $1}')"
 [[ "$PUBLIC_CONFIG_SHA" =~ ^[0-9a-f]{64}$ ]] || fail "Could not fingerprint the public .config"
-[[ -d "$FILES_DIR" ]] || fail "Shared files overlay directory is missing"
-[[ -d "$TOPDIR/files" ]] || fail "LEDE files overlay link is missing"
-[[ "$(readlink -f "$TOPDIR/files")" == "$(readlink -f "$FILES_DIR")" ]] || fail "LEDE files overlay does not point to $FILES_DIR"
+
+# The public build may not have created /home/ubuntu/files because its
+# files/ overlay is optional. Create only the missing target directory and
+# link; never replace an existing non-symlink path or a link to another target.
+mkdir -p "$FILES_DIR"
+if [[ -L "$TOPDIR/files" ]]; then
+  [[ "$(readlink -f "$TOPDIR/files")" == "$(readlink -f "$FILES_DIR")" ]] || fail "LEDE files overlay points to an unexpected location"
+elif [[ ! -e "$TOPDIR/files" ]]; then
+  ln -s "$FILES_DIR" "$TOPDIR/files"
+else
+  fail "LEDE files path exists but is not the expected shared-overlay symlink"
+fi
+[[ -d "$TOPDIR/files" && "$(readlink -f "$TOPDIR/files")" == "$(readlink -f "$FILES_DIR")" ]] || fail "Could not initialize the LEDE files overlay link"
 TARGET_DIR="$TOPDIR/bin/targets/x86/64"
 [[ -d "$TARGET_DIR" ]] || fail "LEDE x86/64 image output directory is missing"
 PUBLIC_TARGET_IMAGE="$TARGET_DIR/openwrt-x86-64-generic-squashfs-combined-efi.img.gz"
@@ -148,22 +158,22 @@ PRIVATE_TAG="mylede-v${PRIVATE_VERSION}"
 MINISIGN_VERSION="${BUILD_VALUES[2]}"
 MINISIGN_SHA256="${BUILD_VALUES[3]}"
 
-# Copy the private overlay into the standard LEDE source-root files/ directory.
-# TOPDIR/files is verified above to point at FILES_DIR. Merge contents only:
-# preserve existing public files and let same-path private files take precedence.
-# Do not clear the directory or copy the overlay into build_dir/root-x86.
+# Copy the complete private files/ overlay contents to the shared target
+# of the pre-existing LEDE symlink: /home/ubuntu/files.
+# Merge contents without deleting existing files; same-path private files win.
+# The LEDE source path remains /home/ubuntu/lede/files -> /home/ubuntu/files.
 # Suppress filesystem diagnostics because they may expose private file names.
 if ! {
-  cp -a "$PRIVATE_FILES/." "$TOPDIR/files/"
-  mkdir -p "$TOPDIR/files/etc/myupdate"
-  printf '%s\n' "$PRIVATE_VERSION" > "$TOPDIR/files/etc/myupdate/build-version"
-  chmod 0644 "$TOPDIR/files/etc/myupdate/build-version"
+  cp -a "$PRIVATE_FILES/." "$FILES_DIR/"
+  mkdir -p "$FILES_DIR/etc/myupdate"
+  printf '%s\n' "$PRIVATE_VERSION" > "$FILES_DIR/etc/myupdate/build-version"
+  chmod 0644 "$FILES_DIR/etc/myupdate/build-version"
 } >/dev/null 2>&1; then
-  fail "Could not merge private configuration into the LEDE source-root files/ overlay; file details are suppressed."
+  fail "Could not copy private files/ overlay into /home/ubuntu/files; file details are suppressed."
 fi
 chmod 700 "$FILES_DIR" "$PRIVATE_CHECKOUT" "$PRIVATE_INPUT" 2>/dev/null || true
 
-log "Private configuration merged into LEDE source-root files/; existing overlay files are preserved."
+log "Private files/ overlay copied into /home/ubuntu/files; LEDE consumes it through the files/ symlink."
 log "Verifying that the private build uses the exact public source revisions"
 PLUGIN_SOURCE_VERIFICATION="$RUNNER_TEMP/plugin-source-verification.json"
 if ! python3 "$GITHUB_WORKSPACE/.github/ci/verify-plugin-source-archives.py" \
