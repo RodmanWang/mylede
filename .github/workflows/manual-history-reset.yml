@@ -157,7 +157,7 @@ jobs:
           while IFS= read -r branch; do
             [[ -n "$branch" ]] || continue
             encoded_ref="$(python3 -c 'import sys, urllib.parse; print(urllib.parse.quote("heads/" + sys.argv[1], safe=""))' "$branch")"
-            gh api --method DELETE "repos/$GITHUB_REPOSITORY/git/refs/$encoded_ref"
+            gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/refs/$encoded_ref"
             BRANCH_DELETED=$((BRANCH_DELETED + 1))
             echo "已删除非 main 分支：$branch"
           done < "$RUNNER_TEMP/non-main-branches.txt"
