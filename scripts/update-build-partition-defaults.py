@@ -91,25 +91,8 @@ def main() -> None:
     # Partition inputs stay blank in the dispatch form: runtime resolution
     # chooses the last successful Manifest value, then the pinned upstream Kconfig default.
     # Only the LAN input remains a persisted form default.
-    field_updates = [
-        (
-            re.compile(
-                r"(^      lan_ip:\\n"
-                r"        description: )[^
-]*"
-                r"(\\n        type: string\\n"
-                r"        required: false\\n"
-                r"        default: ')[^']*(')",
-                re.MULTILINE,
-            ),
-            (
-                "自定义 LAN 地址（仅 RFC1918 私有 IPv4 有效；"
-                f"上游源码默认为 {parsed_upstream}（上次成功 Manifest 记录）；"
-                "手动输入后立即保存为下次默认值）",
-                str(parsed_lan),
-            ),
-        ),
-    ]
+    # Dispatch defaults are intentionally blank; runtime resolution owns all three inputs.
+    field_updates = []
     for pattern, (description, default_value) in field_updates:
         def replace_field(match: re.Match[str]) -> str:
             return (
