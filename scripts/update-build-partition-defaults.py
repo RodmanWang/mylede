@@ -88,26 +88,51 @@ def main() -> None:
     )
 
     workflow = workflow_path.read_text(encoding="utf-8")
-    # Partition inputs stay blank in the dispatch form: runtime resolution
-    # chooses the last successful Manifest value, then the pinned upstream Kconfig default.
-    # Only the LAN input remains a persisted form default.
-    # Dispatch defaults are intentionally blank; runtime resolution owns all three inputs.
-    field_updates = []
-    for pattern, (description, default_value) in field_updates:
-        def replace_field(match: re.Match[str]) -> str:
-            return (
-                match.group(1)
-                + description
-                + match.group(2)
-                + default_value
-                + match.group(3)
-            )
 
-        workflow, count = pattern.subn(replace_field, workflow, count=1)
-        if count != 1:
+    def update_dispatch_default(text: str, input_name: str, value: str) -> str:
+        # Locate exactly one workflow_dispatch input block and replace only its
+        # default line. GitHub renders these static YAML defaults in the Run form;
+        # runtime resolution remains the fallback for scheduled/blank inputs.
+        header = re.compile(
+            rf"^([ \\t]*){re.escape(input_name)}:[ \\t]*(?:#.*)?(?:\\r?\\n)?$",
+            re.MULTILINE,
+        )
+        matches = list(header.finditer(text))
+        if len(matches) != 1:
             raise SystemExit(
-                f"Could not uniquely update workflow_dispatch field: {pattern.pattern}"
+                f"Could not uniquely locate workflow_dispatch input: {input_name}"
             )
+        match = matches[0]
+        indent = len(match.group(1))
+        next_sibling = re.compile(
+            rf"^[ \\t]{{{indent}}}[A-Za-z0-9_-]+:[ \\t]*(?:#.*)?(?:\\r?\\n)?$",
+            re.MULTILINE,
+        )
+        following = next_sibling.search(text, match.end())
+        block_end = following.start() if following else len(text)
+        block = text[match.start():block_end]
+        defaults = list(re.finditer(
+            r"^([ \\t]*default:[ \\t]*)(.*?)(\\r?\\n)?$",
+            block,
+            re.MULTILINE,
+        ))
+        if len(defaults) != 1:
+            raise SystemExit(
+                f"Expected exactly one default in workflow_dispatch input: {input_name}"
+            )
+        default = defaults[0]
+        newline = default.group(3) or ""
+        replacement = default.group(1) + "'" + value + "'" + newline
+        block = block[:default.start()] + replacement + block[default.end():]
+        return text[:match.start()] + block + text[block_end:]
+
+    dispatch_defaults = {
+        "kernel_partsize": str(fields["kernel_partsize_mib"]),
+        "rootfs_partsize": str(fields["rootfs_partsize_mib"]),
+        "lan_ip": str(parsed_lan),
+    }
+    for input_name, value in dispatch_defaults.items():
+        workflow = update_dispatch_default(workflow, input_name, value)
     workflow_path.write_text(workflow, encoding="utf-8")
 
     print(
@@ -116,8 +141,12 @@ def main() -> None:
         )
     )
     print(
-        "Partition inputs remain runtime-resolved; persisted upstream metadata: "
-        "kernel={} MiB, rootfs={} MiB".format(
+        "Updated workflow_dispatch form defaults: kernel={} MiB, rootfs={} MiB, LAN={}".format(
+            fields["kernel_partsize_mib"], fields["rootfs_partsize_mib"], parsed_lan
+        )
+    )
+    print(
+        "Persisted upstream fallback metadata: kernel={} MiB, rootfs={} MiB".format(
             fields["upstream_kernel"], fields["upstream_rootfs"]
         )
     )
