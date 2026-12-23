@@ -179,13 +179,6 @@ def main() -> None:
     for input_name, (value, description) in dispatch_defaults.items():
         workflow = update_dispatch_default(workflow, input_name, value)
         workflow = update_dispatch_description(workflow, input_name, description)
-
-        "kernel_partsize": str(fields["kernel_partsize_mib"]),
-        "rootfs_partsize": str(fields["rootfs_partsize_mib"]),
-        "lan_ip": str(parsed_lan),
-    }
-    for input_name, value in dispatch_defaults.items():
-        workflow = update_dispatch_default(workflow, input_name, value)
     workflow_path.write_text(workflow, encoding="utf-8")
 
     print(
