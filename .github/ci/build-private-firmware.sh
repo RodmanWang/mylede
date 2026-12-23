@@ -358,30 +358,29 @@ matched_plugin_count = sum(1 for _, _, _, commit, heads in plugin_items if heads
 missing_plugin_count = len(plugin_items) - matched_plugin_count
 
 lines = [
-    "### 发布前源码一致性检测",
+    "### 发布前校验结果",
     "",
-    "| 检查项 | 结果 | 详情 |",
+    "| 检查项目 | 结果 | 摘要 |",
     "|---|---|---|",
-    f"| 公版完整源码锁 | 通过 | 已读取并校验 {git_lock_count} 条 Git 源码锁记录 |",
-    "| 七项上游版本映射 | 通过 | build-meta.json 与源码锁逐项一致（7/7） |",
-    f"| LEDE 主源码 | 通过 | {locked['LEDE'][2][:12]}；仓库地址与 HEAD 均匹配 |",
-    f"| feeds | 通过 | {len(feed_items)} 个锁定 feed 的仓库地址与 HEAD 均匹配 |",
-    f"| package / 软链接工作树扫描 | 通过 | 扫描 {scanned_worktrees} 个 Git 工作树；锁定仓库的匹配项均无版本冲突 |",
-    f"| 插件源码工作树 | {'通过' if missing_plugin_count == 0 else '有未验证项'} | {matched_plugin_count}/{len(plugin_items)} 个插件发现本地 Git 工作树并核对 HEAD；{missing_plugin_count} 个未发现工作树，未将其标记为 HEAD 已验证 |",
-    f"| Minisign 独立 Release 锁 | 通过 | 版本 {minisign_lock[1]}；SHA-256 {minisign_lock[2]}，与公版元数据一致 |",
+    f"| 公版源码锁 | 通过 | 完整读取并校验 {git_lock_count} 条 Git 源码锁记录 |",
+    "| 七项上游版本 | 通过 | build-meta.json 与源码锁逐项一致（7/7） |",
+    f"| LEDE 主源码 | 通过 | HEAD {locked['LEDE'][2][:12]} 与锁定版本一致 |",
+    f"| feeds | 通过 | {len(feed_items)} 个 feed 的仓库地址及 HEAD 均匹配 |",
+    f"| packages / 软链接工作树 | 通过 | 已扫描 {scanned_worktrees} 个 Git 工作树，未发现锁定版本冲突 |",
+    f"| 插件源码 | {'通过' if missing_plugin_count == 0 else '有未验证项'} | {matched_plugin_count}/{len(plugin_items)} 个插件发现本地 Git 工作树；{missing_plugin_count} 个未发现工作树（HEAD 未验证） |",
+    f"| Minisign | 通过 | Release {minisign_lock[1]}；SHA-256 与公版元数据一致 |",
     "",
-    "**锁定 feeds 明细**",
+    "### 私有固件产物校验",
+    "",
+    "| 检查项目 | 结果 |",
+    "|---|---|",
+    "| LEDE .config | 增量编译前后 SHA-256 一致 |",
+    "| 私有 rootfs | 已从生成的 SquashFS 中读取并匹配本次私有版本标记 |",
+    "| 私有固件 | SHA-256 与本轮公版固件不同 |",
+    "| OTA Manifest | 清单与固件镜像通过发布契约校验 |",
+    "| Minisign 签名 | OTA Manifest 签名文件已生成 |",
     "",
 ]
-for name, ref, commit in feed_items:
-    lines.append(f"- {name}：{commit[:12]}（{ref}）")
-lines.extend(["", "**插件源码明细**", ""])
-for name, url, ref, commit, heads in plugin_items:
-    if heads:
-        state = f"HEAD 已核对：{commit[:12]}"
-    else:
-        state = "未发现本地 Git 工作树（HEAD 未验证）"
-    lines.append(f"- {name.split(':', 1)[1]}：{state}")
 report_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 print(f"Verified {git_lock_count} upstream Git source locks against the public build snapshot.")
@@ -598,17 +597,6 @@ EOF
 cat "$RUNNER_TEMP/private-source-notes.md" >> "$PRIVATE_INPUT/release-notes.md"
 printf '\n' >> "$PRIVATE_INPUT/release-notes.md"
 cat "$RUNNER_TEMP/private-preflight-report.md" >> "$PRIVATE_INPUT/release-notes.md"
-cat >> "$PRIVATE_INPUT/release-notes.md" <<EOF
-
-### 私有固件产物检测
-
-- LEDE .config：增量编译前后 SHA-256 一致。
-- 私有 rootfs：已从生成的 SquashFS 中读取并匹配本次私有版本标记。
-- 私有固件：SHA-256 与本轮公版固件不同。
-- OTA Manifest：清单与固件镜像通过发布契约校验。
-- Minisign：已为 OTA Manifest 生成签名文件。
-
-EOF
 
 MANIFEST_B64="$(base64 < "$PRIVATE_INPUT/manifest.json" | tr -d '\n')"
 SIGNATURE_B64="$(base64 < "$PRIVATE_INPUT/manifest.minisig" | tr -d '\n')"
