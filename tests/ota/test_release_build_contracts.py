@@ -109,7 +109,7 @@ class ReleaseBuildContractTests(unittest.TestCase):
         self.assertIn('[[ "$KERNEL_PARTSIZE" =~ ^[1-9][0-9]*$ ]] ||', workflow)
         self.assertIn('[[ "$ROOTFS_PARTSIZE" =~ ^[1-9][0-9]*$ ]] ||', workflow)
         self.assertLess(workflow.index('KERNEL_PARTSIZE="$(awk -F='),
-                        workflow.index("printf 'KERNEL_PARTSIZE\\\\t%s\\\\n'"))
+                        workflow.index('FINGERPRINT="$(sha256sum'))
         self.assertNotIn("|| '256'", workflow)
         self.assertNotIn("|| '4096'", workflow)
         self.assertIn("LAN_IP: ${{ inputs.lan_ip || steps.last_lan_defaults.outputs.lan_ip }}", workflow)
