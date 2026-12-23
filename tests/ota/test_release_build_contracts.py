@@ -123,6 +123,35 @@ class ReleaseBuildContractTests(unittest.TestCase):
         self.assertIn('git push origin "HEAD:${GITHUB_REF}"', workflow)
         self.assertIn("contents: write", workflow)
 
+    def test_manual_lan_default_persistence_accepts_empty_and_nonempty_defaults(self):
+        workflow = (ROOT / ".github/workflows/build.yml").read_text(encoding="utf-8")
+        self.assertIn("r\"        default: ')[^']*('\")", workflow)
+
+        pattern = re.compile(
+            r"(^      lan_ip:\n"
+            r"        description: [^\n]*\n"
+            r"        type: string\n"
+            r"        required: false\n"
+            r"        default: ')[^']*(')",
+            re.MULTILINE,
+        )
+        for previous_default in ("", "192.168.1.1"):
+            with self.subTest(previous_default=previous_default):
+                source = (
+                    "      lan_ip:\n"
+                    "        description: LAN address\n"
+                    "        type: string\n"
+                    "        required: false\n"
+                    f"        default: '{previous_default}'"
+                )
+                updated, count = pattern.subn(
+                    lambda match: match.group(1) + "192.168.23.1" + match.group(2),
+                    source,
+                    count=1,
+                )
+                self.assertEqual(count, 1)
+                self.assertIn("default: '192.168.23.1'", updated)
+
     def test_generated_partition_state_commit_does_not_invalidate_build_fingerprint(self):
         workflow = (ROOT / ".github/workflows/build.yml").read_text(encoding="utf-8")
         self.assertIn("fetch-depth: 0", workflow)
