@@ -144,6 +144,26 @@ jobs:
           [[ "$KEEP_COUNT" =~ ^[1-9][0-9]*$ ]] || { echo '::error::保留数量必须是正整数。'; exit 1; }
           CUTOFF="$(date -u -d "$KEEP_DAYS days ago" +%s)"
 
+          # Phase 1: remove every unprotected branch except main.
+          # Protected branches are intentionally retained; main is never touched.
+          gh api --paginate "repos/$GITHUB_REPOSITORY/branches?per_page=100" \
+            --jq '.[] | select(.name != "main" and .protected != true) | .name' \
+            | sort -u > "$RUNNER_TEMP/non-main-branches.txt"
+
+          BRANCH_DELETED=0
+          BRANCH_SKIPPED_PROTECTED="$(gh api --paginate "repos/$GITHUB_REPOSITORY/branches?per_page=100" \
+            --jq '[.[] | select(.name != "main" and .protected == true)] | length' \
+            | awk '{sum += $1} END {print sum+0}')"
+          while IFS= read -r branch; do
+            [[ -n "$branch" ]] || continue
+            encoded_ref="$(python3 -c 'import sys, urllib.parse; print(urllib.parse.quote("heads/" + sys.argv[1], safe=""))' "$branch")"
+            gh api --method DELETE "repos/$GITHUB_REPOSITORY/git/refs/$encoded_ref"
+            BRANCH_DELETED=$((BRANCH_DELETED + 1))
+            echo "已删除非 main 分支：$branch"
+          done < "$RUNNER_TEMP/non-main-branches.txt"
+
+          echo "第一阶段分支清理完成：删除 $BRANCH_DELETED 个非保护分支；保留 main 和 $BRANCH_SKIPPED_PROTECTED 个受保护分支。"
+
           # First reconcile firmware version tags with the current GitHub Releases.
           # If a Release was manually deleted, remove its now-orphaned mylede-v* tag.
           # Other repository tags (for example toolchain-cache) are intentionally untouched.
