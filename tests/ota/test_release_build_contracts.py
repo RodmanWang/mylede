@@ -2,6 +2,7 @@
 """Regression coverage for repository build/release contracts unaffected by MyUpdate rollback."""
 import io
 import json
+import re
 from pathlib import Path
 import sys
 import tarfile
@@ -18,8 +19,16 @@ class ReleaseBuildContractTests(unittest.TestCase):
     def test_build_records_upstream_defaults_and_effective_partition_sizes_with_source_commits(self):
         workflow = (ROOT / ".github/workflows/build.yml").read_text(encoding="utf-8")
         validator = (ROOT / "tests/ota/validate_release.py").read_text(encoding="utf-8")
-        self.assertIn("上游源码默认为 64 MiB", workflow)
-        self.assertIn("上游源码默认为 448 MiB", workflow)
+
+        # Upstream partition defaults are read from the exact checked-out LEDE
+        # Kconfig, not hard-coded historical values in the workflow description.
+        self.assertIn('source = Path("config/Config-images.in")', workflow)
+        self.assertIn('"TARGET_KERNEL_PARTSIZE": "内核分区"', workflow)
+        self.assertIn('"TARGET_ROOTFS_PARTSIZE": "根文件系统分区"', workflow)
+        self.assertIn('if item[1] and "TARGET_x86" in item[1].split()', workflow)
+        self.assertIn('if value_text.isdigit():', workflow)
+        self.assertIn('stream.write(f"kernel_partsize={kernel_default}\\n")', workflow)
+        self.assertIn('stream.write(f"rootfs_partsize={rootfs_default}\\n")', workflow)
         self.assertIn("id: partition_defaults", workflow)
         self.assertIn('"boot-part" in features.group(1).split()', workflow)
         self.assertIn("'partition_layout': {", workflow)
@@ -43,11 +52,40 @@ class ReleaseBuildContractTests(unittest.TestCase):
     def test_build_uses_last_successful_partition_values_for_auto_and_manual_runs(self):
         workflow = (ROOT / ".github/workflows/build.yml").read_text(encoding="utf-8")
         state = json.loads((ROOT / "build-config/last-successful-partition-layout.json").read_text(encoding="utf-8"))
-        self.assertEqual(state["kernel_partsize_mib"], 256)
-        self.assertEqual(state["rootfs_partsize_mib"], 4096)
-        self.assertIn("steps.last_partition_defaults.outputs.kernel_partsize", workflow)
+
+        # The persisted values advance after successful releases, so validate
+        # their schema and wiring rather than freezing one historical layout.
+        for key in ("kernel_partsize_mib", "rootfs_partsize_mib"):
+            self.assertIsInstance(state.get(key), int)
+            self.assertNotIsInstance(state.get(key), bool)
+            self.assertGreater(state[key], 0)
+        for key in ("kernel_partsize", "rootfs_partsize"):
+            self.assertIsInstance(state.get("upstream_defaults_mib", {}).get(key), int)
+            self.assertGreater(state["upstream_defaults_mib"][key], 0)
+
+        for input_name, state_key in (
+            ("kernel_partsize", "kernel_partsize_mib"),
+            ("rootfs_partsize", "rootfs_partsize_mib"),
+        ):
+            block = re.search(
+                rf"(?ms)^      {input_name}:\\n(.*?)(?=^      [a-z_]+:|\\Z)",
+                workflow,
+            )
+            self.assertIsNotNone(block, f"missing workflow_dispatch input {input_name}")
+            default = re.search(r"(?m)^        default: ['\\"]?(\\d+)['\\"]?\\s*$", block.group(1))
+            self.assertIsNotNone(default, f"missing numeric default for {input_name}")
+            self.assertEqual(int(default.group(1)), state[state_key])
+
+        self.assertIn("id: last_partition_defaults", workflow)
+        self.assertIn("build-config/last-successful-partition-layout.json", workflow)
+        self.assertIn('data.get("kernel_partsize_mib")', workflow)
+        self.assertIn('data.get("rootfs_partsize_mib")', workflow)
+        self.assertIn('data.get("upstream_defaults_mib")', workflow)
+        self.assertIn('not isinstance(value, int) or isinstance(value, bool) or value <= 0', workflow)
         self.assertIn("steps.last_partition_defaults.outputs.kernel_partsize", workflow)
         self.assertIn("steps.last_partition_defaults.outputs.rootfs_partsize", workflow)
+        self.assertIn("inputs.kernel_partsize || steps.last_partition_defaults.outputs.kernel_partsize", workflow)
+        self.assertIn("inputs.rootfs_partsize || steps.last_partition_defaults.outputs.rootfs_partsize", workflow)
         self.assertNotIn("needs.source_check.outputs.", workflow)
         self.assertIn("scripts/update-build-partition-defaults.py", workflow)
         self.assertIn("id: last_lan_defaults", workflow)
@@ -56,8 +94,6 @@ class ReleaseBuildContractTests(unittest.TestCase):
         self.assertIn("build-config/last-successful-lan-address.json", workflow)
         self.assertIn('git push origin "HEAD:${GITHUB_REF}"', workflow)
         self.assertIn("contents: write", workflow)
-        self.assertIn("上游源码默认为 64 MiB", workflow)
-        self.assertIn("上游源码默认为 448 MiB", workflow)
 
     def test_generated_partition_state_commit_does_not_invalidate_build_fingerprint(self):
         workflow = (ROOT / ".github/workflows/build.yml").read_text(encoding="utf-8")
