@@ -398,12 +398,28 @@ mapfile -t ROOTFS_IMAGES < <(find "$TOPDIR/build_dir" -type f -name 'root.squash
 (( ${#ROOTFS_IMAGES[@]} == 1 )) || fail "Could not identify exactly one existing SquashFS rootfs image"
 rm -f -- "${ROOTFS_IMAGES[0]}" "$PUBLIC_TARGET_IMAGE"
 
-log "Running make V=s -j$(nproc) to regenerate the image from the merged rootfs"
+JOBS="$(nproc)"
+if [[ ! "$JOBS" =~ ^[1-9][0-9]*$ ]]; then
+  log "WARNING: Could not determine a valid Runner CPU count; falling back to -j1."
+  JOBS=1
+fi
+log "Detected Runner CPU count: $JOBS; first private image build uses -j$JOBS -l6."
+
 PRIVATE_BUILD_STARTED=1
 PRIVATE_BUILD_LOG="$RUNNER_TEMP/private-full-build.log"
-if ! make -C "$TOPDIR" V=s -j"$(nproc)" > "$PRIVATE_BUILD_LOG" 2>&1; then
+if make -C "$TOPDIR" V=s -j"$JOBS" -l6 > "$PRIVATE_BUILD_LOG" 2>&1; then
+  log "Parallel private image build (-j$JOBS -l6) succeeded."
+else
+  FIRST_STATUS=$?
   chmod 600 "$PRIVATE_BUILD_LOG" 2>/dev/null || true
-  fail "Private firmware incremental build failed; detailed logs remain private on the ephemeral runner."
+  log "WARNING: Parallel private image build (-j$JOBS -l6) failed with exit code $FIRST_STATUS; preserving its complete log and retrying with -j1 -l6 V=s."
+  if make -C "$TOPDIR" -j1 -l6 V=s >> "$PRIVATE_BUILD_LOG" 2>&1; then
+    log "Serial diagnostic private image build (-j1 -l6 V=s) succeeded."
+  else
+    RETRY_STATUS=$?
+    chmod 600 "$PRIVATE_BUILD_LOG" 2>/dev/null || true
+    fail "Serial diagnostic private image build (-j1 -l6 V=s) also failed with exit code $RETRY_STATUS; the complete diagnostic log remains private on the ephemeral runner."
+  fi
 fi
 chmod 600 "$PRIVATE_BUILD_LOG"
 CURRENT_CONFIG_SHA="$(sha256sum "$TOPDIR/.config" | awk '{print $1}')"
