@@ -68,11 +68,11 @@ class ReleaseBuildContractTests(unittest.TestCase):
             ("rootfs_partsize", "rootfs_partsize_mib"),
         ):
             block = re.search(
-                rf"(?ms)^      {input_name}:\\n(.*?)(?=^      [a-z_]+:|\\Z)",
+                rf"(?ms)^      {input_name}:\n(.*?)(?=^      [a-z_]+:|\Z)",
                 workflow,
             )
             self.assertIsNotNone(block, f"missing workflow_dispatch input {input_name}")
-            default = re.search(r"(?m)^        default: ['\\"]?(\\d+)['\\"]?\\s*$", block.group(1))
+            default = re.search(r"(?m)^        default: ['\"]?(\d+)['\"]?\s*$", block.group(1))
             self.assertIsNotNone(default, f"missing numeric default for {input_name}")
             self.assertEqual(int(default.group(1)), state[state_key])
 
