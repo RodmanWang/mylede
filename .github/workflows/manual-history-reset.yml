@@ -256,6 +256,7 @@ jobs:
             echo "- 优先清理无对应 Release 的孤立固件标签：$ORPHAN_TAG_DELETED 个"
             echo "- 删除对应 Git 标签：$TAG_DELETED 个"
             echo "- 删除全部工作流的已完成运行记录：$RUN_DELETED 条"
+            echo "- 第一阶段删除非 main 且未受保护的分支：$BRANCH_DELETED 个；保留 main 和 $BRANCH_SKIPPED_PROTECTED 个受保护分支。"
             echo '- 保留工具链缓存版本、预发布版本、当前清理任务及尚未完成的工作流运行记录。'
             echo '- 每个过期正式版本先删除 Release，再通过 Git References API 显式删除同名 refs/tags 标签。'
           } >> "$GITHUB_STEP_SUMMARY"
