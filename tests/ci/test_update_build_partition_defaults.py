@@ -45,12 +45,15 @@ class UpdateBuildPartitionDefaultsTests(unittest.TestCase):
                 "        type: string\n"
                 "        default: ''\n"
                 "      kernel_partsize:\n"
+                "        description: old kernel hint\n"
                 "        type: string\n"
                 "        default: ''\n"
                 "      rootfs_partsize:\n"
+                "        description: old rootfs hint\n"
                 "        type: string\n"
                 "        default: ''\n"
                 "      lan_ip:\n"
+                "        description: old LAN hint\n"
                 "        type: string\n"
                 "        default: ''\n"
                 "      force_private_rebuild:\n"
@@ -72,6 +75,12 @@ class UpdateBuildPartitionDefaultsTests(unittest.TestCase):
             self.assertIn("      rootfs_partsize:\n        type: string\n        default: '4096'", result)
             self.assertIn("      lan_ip:\n        type: string\n        default: '192.168.23.1'", result)
             self.assertIn("        default: false", result)
+            self.assertIn("当前上次成功构建值：256 MiB", result)
+            self.assertIn("当前 x86 默认值：64 MiB", result)
+            self.assertIn("当前上次成功构建值：4096 MiB", result)
+            self.assertIn("当前 x86 默认值：448 MiB", result)
+            self.assertIn("当前上次成功构建值：192.168.23.1", result)
+            self.assertIn("当前默认值：192.168.1.1", result)
 
             self.assertEqual(
                 json.loads(state.read_text(encoding="utf-8"))["kernel_partsize_mib"],
