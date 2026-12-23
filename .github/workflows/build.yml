@@ -9,12 +9,12 @@ on:
         required: false
         default: ''
       kernel_partsize:
-        description: 内核分区大小（MiB）；默认沿用上次成功构建值，初始本地回退值为 256 MiB
+        description: 内核分区大小（MiB）；默认沿用上次成功构建值（上次成功 Manifest 记录）；上游源码默认值见本次 Actions 运行摘要；无历史记录时初始本地回退值为 256 MiB
         type: string
         required: false
         default: '256'
       rootfs_partsize:
-        description: 根文件系统分区大小（MiB）；默认沿用上次成功构建值，初始本地回退值为 4096 MiB
+        description: 根文件系统分区大小（MiB）；默认沿用上次成功构建值（上次成功 Manifest 记录）；上游源码默认值见本次 Actions 运行摘要；无历史记录时初始本地回退值为 4096 MiB
         type: string
         required: false
         default: '4096'
