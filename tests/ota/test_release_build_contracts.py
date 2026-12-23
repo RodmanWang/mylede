@@ -26,7 +26,7 @@ class ReleaseBuildContractTests(unittest.TestCase):
         self.assertIn('"TARGET_KERNEL_PARTSIZE": "内核分区"', workflow)
         self.assertIn('"TARGET_ROOTFS_PARTSIZE": "根文件系统分区"', workflow)
         self.assertIn('if item[1] and "TARGET_x86" in item[1].split()', workflow)
-        self.assertIn('if value_text.isdigit():', workflow)
+        self.assertIn('if not value_text.isdigit():', workflow)
         self.assertIn('stream.write(f"kernel_partsize={kernel_default}\\n")', workflow)
         self.assertIn('stream.write(f"rootfs_partsize={rootfs_default}\\n")', workflow)
         self.assertIn("id: partition_defaults", workflow)
