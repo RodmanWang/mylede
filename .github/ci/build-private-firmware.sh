@@ -354,16 +354,12 @@ plugin_items = [
     (
         name,
         commit,
-        bool(checkouts.get(url)),
         bool(plugin_archive_verification.get(name, {}).get("verified")),
     )
     for name, (url, ref, commit) in sorted(locked.items()) if name.startswith("plugin:")
 ]
 scanned_worktrees = sum(len(heads) for heads in checkouts.values())
-verified_plugins = sum(
-    1 for _, _, worktree_found, archive_verified in plugin_items
-    if worktree_found or archive_verified
-)
+verified_plugins = sum(1 for _, _, archive_verified in plugin_items if archive_verified)
 missing_plugins = len(plugin_items) - verified_plugins
 lines = [
     "### 发布前校验报告",
@@ -373,7 +369,7 @@ lines = [
     f"| 公版源码锁 | 通过 | 完整读取 {git_lock_count} 条 Git 锁定记录；七项上游版本映射一致（7/7） |",
     f"| LEDE / feeds | 通过 | LEDE {locked['LEDE'][2][:7]}；{len(feed_items)} 个 feed 的仓库地址及 HEAD 均匹配 |",
     f"| packages 工作树 | 通过 | 扫描 {scanned_worktrees} 个 Git 工作树，包含软链接目标；未发现锁定版本冲突 |",
-    f"| 插件源码 | {'通过' if missing_plugins == 0 else '未完全验证'} | {verified_plugins}/{len(plugin_items)} 个插件通过本地 Git HEAD 或下载归档内容校验；{missing_plugins} 个未完成源码校验 |",
+    f"| 插件源码 | {'通过' if missing_plugins == 0 else '未完全验证'} | {verified_plugins}/{len(plugin_items)} 个插件的下载源码归档内容与锁定 commit 一致；{missing_plugins} 个未完成源码校验 |",
     f"| Minisign | 通过 | Release {minisign_lock[1]}；SHA-256 与公版元数据一致 |",
     "| 私有配置 | 通过 | .config 增量编译前后 SHA-256 一致 |",
     "| 私有 rootfs | 通过 | 已从生成的 SquashFS 中读取并匹配本次私有版本标记 |",
