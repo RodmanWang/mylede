@@ -6,7 +6,17 @@ TOPDIR="${TOPDIR:-/home/ubuntu/lede}"
 KERNEL_VERSION="${KERNEL_VERSION:-}"
 CHANGE_LAN_IP="${CHANGE_LAN_IP:-false}"
 LAN_IP="${LAN_IP:-192.168.1.1}"
-export TOPDIR KERNEL_VERSION CHANGE_LAN_IP LAN_IP
+KERNEL_PARTSIZE="${KERNEL_PARTSIZE:-256}"
+ROOTFS_PARTSIZE="${ROOTFS_PARTSIZE:-4096}"
+export TOPDIR KERNEL_VERSION CHANGE_LAN_IP LAN_IP KERNEL_PARTSIZE ROOTFS_PARTSIZE
+for entry in "KERNEL_PARTSIZE=$KERNEL_PARTSIZE" "ROOTFS_PARTSIZE=$ROOTFS_PARTSIZE"; do
+    key="${entry%%=*}"
+    value="${entry#*=}"
+    [[ "$value" =~ ^[1-9][0-9]*$ ]] || {
+        echo "错误：$key 必须是大于 0 的整数 MiB，当前值：$value" >&2
+        exit 1
+    }
+done
 cd "$TOPDIR"
 
 echo "========== 4/6 应用保留的上游设置和 x86 软件包选择 =========="
@@ -371,7 +381,7 @@ print("  重复追加：已避免")
 # 5. Match the VM's source-level defaults and package feature selections.
 path, original = read("config/Config-images.in")
 lines = original.splitlines(keepends=True)
-for symbol, value in ((b"TARGET_KERNEL_PARTSIZE", 256), (b"TARGET_ROOTFS_PARTSIZE", 4096)):
+for symbol, value in ((b"TARGET_KERNEL_PARTSIZE", int(os.environ["KERNEL_PARTSIZE"])), (b"TARGET_ROOTFS_PARTSIZE", int(os.environ["ROOTFS_PARTSIZE"]))):
     starts = [i for i, line in enumerate(lines)
               if re.match(rb"^[ \t]*config[ \t]+" + symbol + rb"[ \t]*(?:\r?\n)?$", line)]
     if len(starts) != 1:

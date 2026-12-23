@@ -35,8 +35,8 @@ bash "$SCRIPT_DIR/resolve-local-source-lock.sh" "$TOPDIR" "$SOURCE_LOCK"
 
 echo "========== 清理临时配置并重新生成 x86_64 编译配置 =========="
 
-# bd.sh 已经按顺序执行完 feeds 和源码配置；这里仅负责正式固件构建前
-# 清理旧临时配置、生成 .config、应用 Actions 输入的分区大小并启动完整编译。
+# 01 至 06 号准备脚本已经完成 feeds 和源码配置；这里清理旧临时配置，
+# 由上游 Kconfig 生成 .config 并校验 Actions 参数，不再直接改写分区配置。
 rm -rf -- "$TOPDIR/tmp"
 rm -f -- "$TOPDIR/.config"
 
@@ -48,42 +48,21 @@ make defconfig
 
 # 按 Actions 输入设置实际分区大小。软件包选择已经由 04-configure.sh 写入
 # target/linux/x86/Makefile 的 DEFAULT_PACKAGES，不在这里重复管理。
-python3 - "$TOPDIR/.config" "$KERNEL_PARTSIZE" "$ROOTFS_PARTSIZE" <<'PY'
+python3 - "$TOPDIR/.config" <<'PY'
 from pathlib import Path
-import re
 import sys
 
 config = Path(sys.argv[1])
-kernel, rootfs = (value.strip() for value in sys.argv[2:4])
-updates = {
-    'CONFIG_TARGET_KERNEL_PARTSIZE': kernel,
-    'CONFIG_TARGET_ROOTFS_PARTSIZE': rootfs,
-}
-data = config.read_text(encoding='utf-8')
-
-for key, value in updates.items():
-    pattern = re.compile(rf'^(?:# )?{re.escape(key)}(?:=.*| is not set)$', re.M)
-    replacement = f'{key}={value}'
-    if pattern.search(data):
-        data = pattern.sub(replacement, data, count=1)
-    else:
-        data += f'\n{replacement}\n'
-
-# minisign 0.11 uses libsodium's legacy scrypt API. The packages feed
-# defaults LIBSODIUM_MINIMAL to y, which hides that API from sodium.h.
 minimal_disabled = '# CONFIG_LIBSODIUM_MINIMAL is not set'
-config_lines = data.splitlines()
-for index, line in enumerate(config_lines):
+lines = config.read_text(encoding='utf-8').splitlines()
+for index, line in enumerate(lines):
     if line.startswith('CONFIG_LIBSODIUM_MINIMAL=') or line == minimal_disabled:
-        config_lines[index] = minimal_disabled
+        lines[index] = minimal_disabled
         break
 else:
-    config_lines.append(minimal_disabled)
-data = '\n'.join(config_lines) + '\n'
+    lines.append(minimal_disabled)
 
-config.write_text(data, encoding='utf-8')
-print(f'已设置内核分区：{kernel} MB')
-print(f'已设置根文件系统分区：{rootfs} MB')
+config.write_text('\n'.join(lines) + '\n', encoding='utf-8')
 print('已关闭 libsodium 最小化构建，以保留 minisign 所需的 scrypt API。')
 PY
 

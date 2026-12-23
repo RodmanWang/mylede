@@ -652,6 +652,8 @@ jobs:
         if: steps.decision.outputs.skip_build != 'true'
         env:
           KERNEL_VERSION: ${{ inputs.kernel_version }}
+          KERNEL_PARTSIZE: ${{ inputs.kernel_partsize || steps.last_partition_defaults.outputs.kernel_partsize || '256' }}
+          ROOTFS_PARTSIZE: ${{ inputs.rootfs_partsize || steps.last_partition_defaults.outputs.rootfs_partsize || '4096' }}
           CHANGE_LAN_IP: ${{ steps.detect.outputs.change_lan_ip }}
           LAN_IP: ${{ steps.detect.outputs.lan_ip }}
         shell: bash
