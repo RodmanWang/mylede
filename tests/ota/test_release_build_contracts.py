@@ -125,7 +125,7 @@ class ReleaseBuildContractTests(unittest.TestCase):
 
     def test_manual_lan_default_persistence_accepts_empty_and_nonempty_defaults(self):
         workflow = (ROOT / ".github/workflows/build.yml").read_text(encoding="utf-8")
-        self.assertIn("r\"        default: ')[^']*('\")", workflow)
+        self.assertIn("default: ')[^\']*(\')", workflow)
 
         pattern = re.compile(
             r"(^      lan_ip:\n"
