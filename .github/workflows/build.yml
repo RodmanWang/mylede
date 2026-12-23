@@ -497,50 +497,6 @@ jobs:
           echo "fingerprint=$FINGERPRINT" >> "$GITHUB_OUTPUT"
 
 
-      - name: 立即保存本次手动 LAN 地址为下次默认值
-        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
-        env:
-          LAN_IP: ${{ steps.detect.outputs.lan_ip }}
-        shell: bash
-        run: |
-          set -Eeuo pipefail
-          python3 - "$LAN_IP" .github/workflows/build.yml <<'PY'
-          import re, sys
-          from pathlib import Path
-
-          address, workflow_path = sys.argv[1], Path(sys.argv[2])
-          workflow = workflow_path.read_text(encoding="utf-8")
-          pattern = re.compile(
-              r"(^      lan_ip:\n"
-              r"        description: [^\n]*\n"
-              r"        type: string\n"
-              r"        required: false\n"
-              r"        default: ')[^']+(')",
-              re.MULTILINE,
-          )
-          updated, count = pattern.subn(
-              lambda m: m.group(1) + address + m.group(2),
-              workflow,
-              count=1,
-          )
-          if count != 1:
-              raise SystemExit("无法唯一更新 workflow_dispatch 的 LAN 地址默认值")
-          workflow_path.write_text(updated, encoding="utf-8")
-          PY
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add .github/workflows/build.yml
-          if ! git diff --cached --quiet; then
-            git commit -m "ci(build): remember manually selected LAN address"
-            git fetch origin main
-            git rebase origin/main
-            git push origin HEAD:main
-            echo "已立即保存 LAN 地址 $LAN_IP，作为下次手动运行的默认值。"
-          else
-            echo "LAN 地址 $LAN_IP 已是当前默认值，无需更新。"
-          fi
-
-
       - name: 打包不可变源码锁定清单和 minisign 源码归档
         env:
           UPSTREAM_LAN_IP: ${{ steps.detect.outputs.upstream_lan_ip }}
