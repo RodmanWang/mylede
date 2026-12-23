@@ -86,8 +86,8 @@ class PartitionDefaultsPersistenceTests(unittest.TestCase):
         self.assertIn("        default: '384'\n", workflow)
         self.assertIn("        default: '6144'\n", workflow)
         self.assertIn("        default: '192.168.23.1'\n", workflow)
-        self.assertNotIn("old kernel hint", workflow)
-        self.assertNotIn("old rootfs hint", workflow)
+        self.assertIn("description: old kernel hint", workflow)
+        self.assertIn("description: old rootfs hint", workflow)
 
 
     def test_invalid_manifest_does_not_overwrite_existing_defaults(self):
