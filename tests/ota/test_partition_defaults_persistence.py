@@ -32,10 +32,10 @@ class PartitionDefaultsPersistenceTests(unittest.TestCase):
             "        required: false\n"
             "        default: ''\n"
             "      lan_ip:\n"
-            "        description: old LAN hint\n"
+            "        description: 自定义 LAN 地址；留空时沿用上次成功值，无历史记录时采用锁定源码默认值\n"
             "        type: string\n"
             "        required: false\n"
-            "        default: '192.168.23.1'\n",
+            "        default: ''\n",
             encoding="utf-8",
         )
 
@@ -89,8 +89,8 @@ class PartitionDefaultsPersistenceTests(unittest.TestCase):
         self.assertIn("default: ''", workflow)
         self.assertEqual(workflow.count("default: ''"), 2)
         self.assertIn("无历史记录时采用本次锁定 LEDE 源码的上游默认值", workflow)
-        self.assertIn("上游源码默认为 192.168.1.1（上次成功 Manifest 记录）", workflow)
-        self.assertIn("default: '192.168.23.1'", workflow)
+        self.assertIn("自定义 LAN 地址；留空时沿用上次成功值，无历史记录时采用锁定源码默认值", workflow)
+        self.assertIn("default: ''", workflow)
 
     def test_invalid_manifest_does_not_overwrite_existing_defaults(self):
         original_state = '{"kernel_partsize_mib":256,"rootfs_partsize_mib":4096}'
