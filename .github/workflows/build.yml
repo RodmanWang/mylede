@@ -230,6 +230,13 @@ jobs:
               summary.write("- 优先级：本次手动输入 > 上次成功 Manifest > 锁定 LEDE 源码默认值。\n")
           PY
 
+          # Resolve the values emitted above into this shell as well as step outputs.
+          # GITHUB_OUTPUT is not automatically exported to the current step process.
+          KERNEL_PARTSIZE="$(awk -F= '$1 == "kernel_partsize" { value=$2 } END { print value }' "$GITHUB_OUTPUT")"
+          ROOTFS_PARTSIZE="$(awk -F= '$1 == "rootfs_partsize" { value=$2 } END { print value }' "$GITHUB_OUTPUT")"
+          [[ "$KERNEL_PARTSIZE" =~ ^[1-9][0-9]*$ ]] || { echo "::error::无法读取已解析的 KERNEL_PARTSIZE。"; exit 1; }
+          [[ "$ROOTFS_PARTSIZE" =~ ^[1-9][0-9]*$ ]] || { echo "::error::无法读取已解析的 ROOTFS_PARTSIZE。"; exit 1; }
+
           readarray -t LAN_VALUES < <(python3 - "$LEDE_PREFLIGHT_REPO/package/base-files/files/bin/config_generate" "$LAN_IP" <<'PY'
           import ipaddress, sys
           from pathlib import Path
