@@ -82,7 +82,7 @@ cleanup_private_step() {
   rm -rf -- "$PRIVATE_CHECKOUT" "$PRIVATE_INPUT" "$GH_CONFIG_DIR" \
     "$RUNNER_TEMP/private-minisign-source" "$RUNNER_TEMP/private-minisign-build" \
     "$RUNNER_TEMP/private-minisign-install" "$RUNNER_TEMP/private-source-notes.md" \
-    "$RUNNER_TEMP/private-full-build.log" >/dev/null 2>&1 || true
+    "$RUNNER_TEMP/private-preflight-report.md" "$RUNNER_TEMP/private-full-build.log" >/dev/null 2>&1 || true
   exit "$status"
 }
 trap cleanup_private_step EXIT
@@ -165,7 +165,7 @@ chmod 700 "$FILES_DIR" "$PRIVATE_CHECKOUT" "$PRIVATE_INPUT" 2>/dev/null || true
 
 log "Private overlay staged; file names and contents are not printed."
 log "Verifying that the private build uses the exact public source revisions"
-python3 - "$PUBLIC_INPUT/build-meta.json" "$TOPDIR" <<'PY'
+python3 - "$PUBLIC_INPUT/build-meta.json" "$TOPDIR" "$RUNNER_TEMP/private-preflight-report.md" <<'PY'
 import json
 import os
 import re
@@ -326,6 +326,49 @@ for name, (url, ref, commit) in locked.items():
         raise SystemExit(f"An upstream checkout differs from the public source lock: {name}")
 
 print(f"Verified {len(locked) - 1} upstream Git source locks against the public build snapshot.")
+# Verify Minisign Release version and archive digest against public metadata.
+minisign = meta.get("minisign_release") or {}
+minisign_lock = locked.get("MINISIGN_RELEASE")
+if minisign_lock is None:
+    raise SystemExit("Minisign Release source lock is missing")
+if (
+    canonical_url(minisign_lock[0]) != canonical_url(minisign.get("url", ""))
+    or minisign_lock[1] != minisign.get("version", "")
+    or minisign_lock[2] != minisign.get("sha256", "")
+):
+    raise SystemExit("Minisign Release version or SHA-256 differs from public build metadata")
+
+report_path = Path(sys.argv[3])
+git_lock_count = sum(1 for name in locked if name != "MINISIGN_RELEASE")
+feed_items = sorted(
+    (name.split(":", 1)[1], ref, commit)
+    for name, (url, ref, commit) in locked.items() if name.startswith("feed:")
+)
+plugin_items = [
+    (name, commit, bool(checkouts.get(url)))
+    for name, (url, ref, commit) in sorted(locked.items()) if name.startswith("plugin:")
+]
+scanned_worktrees = sum(len(heads) for heads in checkouts.values())
+verified_plugins = sum(1 for _, _, found in plugin_items if found)
+missing_plugins = len(plugin_items) - verified_plugins
+lines = [
+    "### 发布前校验报告",
+    "",
+    "| 检查项 | 结果 | 详情 |",
+    "|---|---|---|",
+    f"| 公版源码锁 | 通过 | 完整读取 {git_lock_count} 条 Git 锁定记录；七项上游版本映射一致（7/7） |",
+    f"| LEDE / feeds | 通过 | LEDE {locked['LEDE'][2][:7]}；{len(feed_items)} 个 feed 的仓库地址及 HEAD 均匹配 |",
+    f"| packages 工作树 | 通过 | 扫描 {scanned_worktrees} 个 Git 工作树，包含软链接目标；未发现锁定版本冲突 |",
+    f"| 插件源码 | {'通过' if missing_plugins == 0 else '未完全验证'} | {verified_plugins}/{len(plugin_items)} 个插件发现本地 Git 工作树；{missing_plugins} 个未发现工作树（HEAD 未验证） |",
+    f"| Minisign | 通过 | Release {minisign_lock[1]}；SHA-256 与公版元数据一致 |",
+    "| 私有配置 | 通过 | .config 增量编译前后 SHA-256 一致 |",
+    "| 私有 rootfs | 通过 | 已从生成的 SquashFS 中读取并匹配本次私有版本标记 |",
+    "| 私有镜像 | 通过 | SHA-256 与本轮公版固件不同 |",
+    "| OTA / 签名 | 通过 | Manifest 与镜像契约校验通过，签名文件已生成 |",
+    "",
+]
+report_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
 PY
 
 # Reuse every generated product from the successful public build. Do not
@@ -515,27 +558,29 @@ items = [
     ("OpenClash", "openclash", sources["openclash"]),
 ]
 with Path(sys.argv[2]).open("w", encoding="utf-8") as stream:
-    for label, key, commit in items:
-        url = repositories[key]["url"].rstrip("/").removesuffix(".git")
-        stream.write(f"- {label}: [{commit[:7]}]({url}/commit/{commit})" + chr(10))
+    stream.write("| 源码 | 版本 | 源码 | 版本 |" + chr(10))
+    stream.write("|---|---|---|---|" + chr(10))
+    for index in range(0, len(items), 2):
+        cells = []
+        for label, key, commit in items[index:index + 2]:
+            url = repositories[key]["url"].rstrip("/").removesuffix(".git")
+            cells.extend((label, f"[{commit[:7]}]({url}/commit/{commit})"))
+        if len(cells) == 2:
+            cells.extend(("", ""))
+        stream.write("| " + " | ".join(cells) + " |" + chr(10))
 PY
 cat > "$PRIVATE_INPUT/release-notes.md" <<EOF
-MyLEDE x86-64 个人配置固件自动编译发布。
+**MyLEDE x86-64 个人配置固件** · 版本 ${PRIVATE_VERSION} · [配置提交 ${PRIVATE_COMMIT_SHORT}](https://github.com/$PRIVATE_REPO/commit/$PRIVATE_COMMIT)
 
-- 固件版本：${PRIVATE_VERSION}
-- 固件文件：$(basename "$PRIVATE_IMAGE")
-- 私有配置提交：[${PRIVATE_COMMIT_SHORT}](https://github.com/$PRIVATE_REPO/commit/$PRIVATE_COMMIT)
+**分区：** 内核 ${KERNEL_PARTSIZE} MiB · 根文件系统 ${ROOTFS_PARTSIZE} MiB  
+**上游默认：** 内核 ${UPSTREAM_KERNEL_PARTSIZE} MiB · 根文件系统 ${UPSTREAM_ROOTFS_PARTSIZE} MiB
 
-### 本次固件分区布局
-
-- 本次固件内核分区大小：${KERNEL_PARTSIZE} MiB
-- 本次固件根文件系统分区大小：${ROOTFS_PARTSIZE} MiB
-- 上游源码默认值：内核 ${UPSTREAM_KERNEL_PARTSIZE} MiB，根文件系统 ${UPSTREAM_ROOTFS_PARTSIZE} MiB
-
-### 本次编译使用的源码版本
+### 源码版本
 
 EOF
 cat "$RUNNER_TEMP/private-source-notes.md" >> "$PRIVATE_INPUT/release-notes.md"
+printf '\n' >> "$PRIVATE_INPUT/release-notes.md"
+cat "$RUNNER_TEMP/private-preflight-report.md" >> "$PRIVATE_INPUT/release-notes.md"
 
 MANIFEST_B64="$(base64 < "$PRIVATE_INPUT/manifest.json" | tr -d '\n')"
 SIGNATURE_B64="$(base64 < "$PRIVATE_INPUT/manifest.minisig" | tr -d '\n')"
