@@ -44,6 +44,8 @@ def parse_lock(path: Path) -> dict[str, tuple[str, str]]:
 
 
 def find_cached_archive(download_dir: Path, prefix: str, commit: str) -> Path | None:
+    if not download_dir.is_dir():
+        return None
     candidates = [
         item for item in download_dir.iterdir()
         if item.is_file()
