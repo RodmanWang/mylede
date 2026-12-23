@@ -727,7 +727,7 @@ jobs:
           if not kernel.isdigit() or int(kernel) <= 0 or not rootfs.isdigit() or int(rootfs) <= 0:
               raise SystemExit(f"04-configure.sh 未提供有效的修改前上游分区默认值：{kernel!r}, {rootfs!r}")
           makefile = Path(sys.argv[3])
-          features = re.search(r"(?m)^FEATURES\\s*[:+?]?=\\s*(.*)$", makefile.read_text(encoding="utf-8"))
+          features = re.search(r"(?m)^FEATURES\s*[:+?]?=\s*(.*)$", makefile.read_text(encoding="utf-8"))
           if not features:
               raise SystemExit("无法从 target/linux/x86/Makefile 读取 FEATURES")
           uses_boot_part = "boot-part" in features.group(1).split()
@@ -736,14 +736,14 @@ jobs:
           print(f"LEDE 上游原始 Kconfig 默认值（04-configure.sh 修改前）：Kernel={kernel} MiB，Rootfs={rootfs} MiB")
           print("USES_BOOT_PART：启用（x86 FEATURES）")
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as stream:
-              stream.write(f"kernel_partsize={int(kernel)}\\n")
-              stream.write(f"rootfs_partsize={int(rootfs)}\\n")
-              stream.write("uses_boot_part=true\\n")
+              stream.write(f"kernel_partsize={int(kernel)}\n")
+              stream.write(f"rootfs_partsize={int(rootfs)}\n")
+              stream.write("uses_boot_part=true\n")
           with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as stream:
-              stream.write("### x86 分区参数（修改前的锁定 LEDE 源码）\\n")
-              stream.write(f"- 上游内核分区默认值：**{kernel} MiB**（在 04-configure.sh 修改前读取）\\n")
-              stream.write(f"- 上游根文件系统分区默认值：**{rootfs} MiB**（在 04-configure.sh 修改前读取）\\n")
-              stream.write("- USES_BOOT_PART：**启用**\\n")
+              stream.write("### x86 分区参数（修改前的锁定 LEDE 源码）\n")
+              stream.write(f"- 上游内核分区默认值：**{kernel} MiB**（在 04-configure.sh 修改前读取）\n")
+              stream.write(f"- 上游根文件系统分区默认值：**{rootfs} MiB**（在 04-configure.sh 修改前读取）\n")
+              stream.write("- USES_BOOT_PART：**启用**\n")
           PY
 
 
