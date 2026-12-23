@@ -57,18 +57,16 @@ jobs:
         run: |
           set -Eeuo pipefail
           PROTECTED_WORKFLOW_NAME="MyLEDE编译与发布"
-          CURRENT_RUN_ID="$GITHUB_RUN_ID"
 
           # Preserve successful/completed history for the firmware build-and-release
           # workflow. Delete every completed run from all other workflows, plus
           # failed/cancelled runs from the protected workflow. Never delete an
           # in-progress run or this maintenance run itself.
           gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs?per_page=100" \
-            --jq --arg protected "$PROTECTED_WORKFLOW_NAME" --arg current "$CURRENT_RUN_ID" \
-            '.workflow_runs[]
-             | select(.status == "completed" and ((.id | tostring) != $current))
-             | select(.name != $protected or .conclusion == "failure" or .conclusion == "cancelled")
-             | .id' \
+            --jq '.workflow_runs[]
+              | select(.status == "completed" and ((.id | tostring) != env.GITHUB_RUN_ID))
+              | select(.name != "MyLEDE编译与发布" or .conclusion == "failure" or .conclusion == "cancelled")
+              | .id' \
             | sort -u > "$RUNNER_TEMP/priority-cleanup-run-ids.txt"
 
           PRIORITY_DELETED=0
