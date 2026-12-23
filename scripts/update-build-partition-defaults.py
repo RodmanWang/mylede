@@ -88,52 +88,11 @@ def main() -> None:
     )
 
     workflow = workflow_path.read_text(encoding="utf-8")
-    field_updates = [
-        (
-            re.compile(
-                r"(^      kernel_partsize:\n"
-                r"        description: )[^\n]*"
-                r"(\n        type: string\n"
-                r"        required: false\n"
-                r"        default: ')[^']+(')",
-                re.MULTILINE,
-            ),
-            (
-                "内核分区大小（MiB）；默认沿用上次成功构建值",
-                str(fields["kernel_partsize_mib"]),
-            ),
-        ),
-        (
-            re.compile(
-                r"(^      rootfs_partsize:\n"
-                r"        description: )[^\n]*"
-                r"(\n        type: string\n"
-                r"        required: false\n"
-                r"        default: ')[^']+(')",
-                re.MULTILINE,
-            ),
-            (
-                "根文件系统分区大小（MiB）；默认沿用上次成功构建值",
-                str(fields["rootfs_partsize_mib"]),
-            ),
-        ),
-        (
-            re.compile(
-                r"(^      lan_ip:\n"
-                r"        description: )[^\n]*"
-                r"(\n        type: string\n"
-                r"        required: false\n"
-                r"        default: ')[^']+(')",
-                re.MULTILINE,
-            ),
-            (
-                "自定义 LAN 地址（仅 RFC1918 私有 IPv4 有效；"
-                f"上游源码默认为 {parsed_upstream}（上次成功 Manifest 记录）；"
-                "手动输入后立即保存为下次默认值）",
-                str(parsed_lan),
-            ),
-        ),
-    ]
+    # Partition inputs stay blank in the dispatch form: runtime resolution
+    # chooses the last successful Manifest value, then the pinned upstream Kconfig default.
+    # Only the LAN input remains a persisted form default.
+    # Dispatch defaults are intentionally blank; runtime resolution owns all three inputs.
+    field_updates = []
     for pattern, (description, default_value) in field_updates:
         def replace_field(match: re.Match[str]) -> str:
             return (
@@ -157,8 +116,9 @@ def main() -> None:
         )
     )
     print(
-        "Updated Actions form upstream hints: kernel={} MiB, rootfs={} MiB, LAN={}".format(
-            fields["upstream_kernel"], fields["upstream_rootfs"], parsed_upstream
+        "Partition inputs remain runtime-resolved; persisted upstream metadata: "
+        "kernel={} MiB, rootfs={} MiB".format(
+            fields["upstream_kernel"], fields["upstream_rootfs"]
         )
     )
 
