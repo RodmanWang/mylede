@@ -12,17 +12,17 @@ on:
         description: 内核分区大小（MiB）；留空时默认沿用上次成功构建值（上次成功 Manifest 记录）；无历史记录时采用 LEDE 源码默认值（当前 x86 默认值：64 MiB）
         type: string
         required: false
-        default: ''
+        default: '256'
       rootfs_partsize:
         description: 根文件系统分区大小（MiB）；留空时默认沿用上次成功构建值（上次成功 Manifest 记录）；无历史记录时采用 LEDE 源码默认值（当前 x86 默认值：448 MiB）
         type: string
         required: false
-        default: ''
+        default: '4096'
       lan_ip:
         description: 自定义 LAN 地址（仅 RFC1918 私有 IPv4 有效）；留空时默认沿用上次成功构建值（上次成功 Manifest 记录）；无历史记录时采用 LEDE 源码默认值（当前默认值：192.168.1.1）
         type: string
         required: false
-        default: ''
+        default: '192.168.23.1'
       force_private_rebuild:
         description: 仅编译并发布个人版，不上传公开固件 Artifact 或发布公开 Release（仍需在本次 Runner 重新编译）
         type: boolean
