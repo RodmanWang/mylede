@@ -325,48 +325,42 @@ for name, (url, ref, commit) in locked.items():
     if matching and any(head != commit for head in matching):
         raise SystemExit(f"An upstream checkout differs from the public source lock: {name}")
 
-# Verify the independent Minisign Release lock against public build metadata.
+print(f"Verified {len(locked) - 1} upstream Git source locks against the public build snapshot.")
+# Verify Minisign Release version and archive digest against public metadata.
 minisign = meta.get("minisign_release") or {}
 minisign_lock = locked.get("MINISIGN_RELEASE")
-expected_minisign = (
-    canonical_url(minisign.get("url", "")),
-    minisign.get("version", ""),
-    minisign.get("sha256", ""),
-)
 if minisign_lock is None:
     raise SystemExit("Minisign Release source lock is missing")
-actual_minisign = (canonical_url(minisign_lock[0]), minisign_lock[1], minisign_lock[2])
-if actual_minisign != expected_minisign:
+if (
+    canonical_url(minisign_lock[0]) != canonical_url(minisign.get("url", ""))
+    or minisign_lock[1] != minisign.get("version", "")
+    or minisign_lock[2] != minisign.get("sha256", "")
+):
     raise SystemExit("Minisign Release version or SHA-256 differs from public build metadata")
 
-# Produce a concise, safe-to-publish report. It contains upstream provenance
-# only; never include private overlay paths, filenames, contents, or build logs.
 report_path = Path(sys.argv[3])
 git_lock_count = sum(1 for name in locked if name != "MINISIGN_RELEASE")
 feed_items = sorted(
     (name.split(":", 1)[1], ref, commit)
-    for name, (url, ref, commit) in locked.items()
-    if name.startswith("feed:")
+    for name, (url, ref, commit) in locked.items() if name.startswith("feed:")
 )
-plugin_items = sorted(
-    (name, url, ref, commit, checkouts.get(url, []))
-    for name, (url, ref, commit) in locked.items()
-    if name.startswith("plugin:")
-)
+plugin_items = [
+    (name, commit, bool(checkouts.get(url)))
+    for name, (url, ref, commit) in sorted(locked.items()) if name.startswith("plugin:")
+]
 scanned_worktrees = sum(len(heads) for heads in checkouts.values())
-matched_plugin_count = sum(1 for _, _, _, commit, heads in plugin_items if heads)
-missing_plugin_count = len(plugin_items) - matched_plugin_count
-
+verified_plugins = sum(1 for _, _, found in plugin_items if found)
+missing_plugins = len(plugin_items) - verified_plugins
 lines = [
     "### 发布前校验报告",
     "",
     "| 检查项 | 结果 | 详情 |",
     "|---|---|---|",
-    f"| 公版源码锁 | 通过 | {git_lock_count} 条记录完整；七项上游版本映射与 build-meta.json 一致（7/7） |",
-    f"| LEDE / feeds | 通过 | LEDE HEAD {locked['LEDE'][2][:7]}；{len(feed_items)} 个 feed 的仓库地址及 HEAD 均匹配 |",
+    f"| 公版源码锁 | 通过 | 完整读取 {git_lock_count} 条 Git 锁定记录；七项上游版本映射一致（7/7） |",
+    f"| LEDE / feeds | 通过 | LEDE {locked['LEDE'][2][:7]}；{len(feed_items)} 个 feed 的仓库地址及 HEAD 均匹配 |",
     f"| packages 工作树 | 通过 | 扫描 {scanned_worktrees} 个 Git 工作树，包含软链接目标；未发现锁定版本冲突 |",
-    f"| 插件源码 | {'通过' if missing_plugin_count == 0 else '未完全验证'} | {matched_plugin_count}/{len(plugin_items)} 个插件 HEAD 已核对；{missing_plugin_count} 个未发现本地 Git 工作树 |",
-    f"| Minisign | 通过 | Release {minisign_lock[1]}，SHA-256 与公版元数据一致 |",
+    f"| 插件源码 | {'通过' if missing_plugins == 0 else '未完全验证'} | {verified_plugins}/{len(plugin_items)} 个插件发现本地 Git 工作树；{missing_plugins} 个未发现工作树（HEAD 未验证） |",
+    f"| Minisign | 通过 | Release {minisign_lock[1]}；SHA-256 与公版元数据一致 |",
     "| 私有配置 | 通过 | .config 增量编译前后 SHA-256 一致 |",
     "| 私有 rootfs | 通过 | 已从生成的 SquashFS 中读取并匹配本次私有版本标记 |",
     "| 私有镜像 | 通过 | SHA-256 与本轮公版固件不同 |",
@@ -375,8 +369,6 @@ lines = [
 ]
 report_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
-print(f"Verified {git_lock_count} upstream Git source locks against the public build snapshot.")
-print(f"Pre-release report written with {len(feed_items)} feeds, {len(plugin_items)} plugins and {scanned_worktrees} scanned Git worktrees.")
 PY
 
 # Reuse every generated product from the successful public build. Do not
@@ -566,27 +558,24 @@ items = [
     ("OpenClash", "openclash", sources["openclash"]),
 ]
 with Path(sys.argv[2]).open("w", encoding="utf-8") as stream:
-    for label, key, commit in items:
-        url = repositories[key]["url"].rstrip("/").removesuwith Path(sys.argv[2]).open("w", encoding="utf-8") as stream:
-    stream.write("| 源码 | 锁定版本 | 源码 |" + chr(10))
-    stream.write("|---|---|---|" + chr(10))
+    stream.write("| 源码 | 版本 | 源码 | 版本 |" + chr(10))
+    stream.write("|---|---|---|---|" + chr(10))
     for index in range(0, len(items), 2):
         cells = []
-        for label, key, commit in items[incat > "$PRIVATE_INPUT/release-notes.md" <<EOF
+        for label, key, commit in items[index:index + 2]:
+            url = repositories[key]["url"].rstrip("/").removesuffix(".git")
+            cells.extend((label, f"[{commit[:7]}]({url}/commit/{commit})"))
+        if len(cells) == 2:
+            cells.extend(("", ""))
+        stream.write("| " + " | ".join(cells) + " |" + chr(10))
+PY
+cat > "$PRIVATE_INPUT/release-notes.md" <<EOF
 **MyLEDE x86-64 个人配置固件** · 版本 ${PRIVATE_VERSION} · [配置提交 ${PRIVATE_COMMIT_SHORT}](https://github.com/$PRIVATE_REPO/commit/$PRIVATE_COMMIT)
 
 **分区：** 内核 ${KERNEL_PARTSIZE} MiB · 根文件系统 ${ROOTFS_PARTSIZE} MiB  
 **上游默认：** 内核 ${UPSTREAM_KERNEL_PARTSIZE} MiB · 根文件系统 ${UPSTREAM_ROOTFS_PARTSIZE} MiB
 
 ### 源码版本
-
-EOF
-cat "$RUNNER_TEMP/private-source-notes.md" >> "$PRIVATE_INPUT/release-notes.md"
-printf '\n' >> "$PRIVATE_INPUT/release-notes.md"
-cat "$RUNNER_TEMP/private-preflight-report.md" >> "$PRIVATE_INPUT/release-notes.md"
-值：内核 ${UPSTREAM_KERNEL_PARTSIZE} MiB，根文件系统 ${UPSTREAM_ROOTFS_PARTSIZE} MiB
-
-### 本次编译使用的源码版本
 
 EOF
 cat "$RUNNER_TEMP/private-source-notes.md" >> "$PRIVATE_INPUT/release-notes.md"
