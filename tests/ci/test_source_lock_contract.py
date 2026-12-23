@@ -114,6 +114,19 @@ out.write_bytes(b'fixture minisign archive')
         self.assertIn('LEDE_REMOTE="${LEDE_UPSTREAM%%/*}"', script)
         self.assertIn('git fetch "$LEDE_REMOTE"', script)
 
+    def test_private_release_includes_source_preflight_report(self):
+        script = (ROOT / ".github/ci/build-private-firmware.sh").read_text(encoding="utf-8")
+        self.assertIn("private-preflight-report.md", script)
+        self.assertIn("MINISIGN_RELEASE", script)
+        self.assertIn("expected_minisign", script)
+        self.assertIn("七项上游版本映射", script)
+        self.assertIn("package / 软链接工作树扫描", script)
+        self.assertIn("HEAD 未验证", script)
+        self.assertIn("私有固件产物检测", script)
+        self.assertIn("从生成的 SquashFS 中读取并匹配", script)
+        self.assertIn("SHA-256 与本轮公版固件不同", script)
+        self.assertIn("never include private overlay paths, filenames, contents, or build logs", script)
+
     def test_minisign_provenance_is_written_to_signed_manifest(self):
         workflow = (ROOT / ".github/workflows/build.yml").read_text(encoding="utf-8")
         validator = (ROOT / "tests/ota/validate_release.py").read_text(encoding="utf-8")
