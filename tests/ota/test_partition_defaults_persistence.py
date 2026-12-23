@@ -83,7 +83,11 @@ class PartitionDefaultsPersistenceTests(unittest.TestCase):
         self.assertEqual(state["manifest_tag"], "mylede-v-test")
 
         workflow = self.workflow.read_text(encoding="utf-8")
-        self.assertEqual(workflow, self.original_workflow)
+        self.assertIn("        default: '384'\\n", workflow)
+        self.assertIn("        default: '6144'\\n", workflow)
+        self.assertIn("        default: '192.168.23.1'\\n", workflow)
+        self.assertNotIn("old kernel hint", workflow)
+        self.assertNotIn("old rootfs hint", workflow)
 
 
     def test_invalid_manifest_does_not_overwrite_existing_defaults(self):
