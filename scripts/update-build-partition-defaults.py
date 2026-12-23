@@ -92,15 +92,7 @@ def main() -> None:
     # chooses the last successful Manifest value, then the pinned upstream Kconfig default.
     # Only the LAN input remains a persisted form default.
     field_updates = [
-        (
-            re.compile(
-                r"(^      lan_ip:\n"
-                r"        description: )[^\n]*"
-                r"(\n        type: string\n"
-                r"        required: false\n"
-                r"        default: ')[^']+(')",
-                re.MULTILINE,
-            ),
+
             (
                 "自定义 LAN 地址（仅 RFC1918 私有 IPv4 有效；"
                 f"上游源码默认为 {parsed_upstream}（上次成功 Manifest 记录）；"
