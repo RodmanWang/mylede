@@ -295,7 +295,7 @@ def stage_command(toolchain, asset, directory):
     jobs = output("nproc")
     if not jobs.isdigit() or int(jobs) < 1:
         jobs = "1"
-    stamp = STAGING / toolchain / "stamp" / ".toolchain_compile"
+    stamp = (Path.cwd() / STAGING / toolchain / "stamp" / ".toolchain_compile").resolve()
     command = ["make", f"-j{jobs}", "-l6", str(stamp)]
     print(f"Building cacheable host tools and cross toolchain: {' '.join(command)}", flush=True)
     result = subprocess.run(command)
