@@ -38,6 +38,7 @@ class PartitionDefaultsPersistenceTests(unittest.TestCase):
             "        default: ''\n",
             encoding="utf-8",
         )
+        self.original_workflow = self.workflow.read_text(encoding="utf-8")
 
     def run_updater(self, manifest):
         self.manifest.write_text(json.dumps(manifest), encoding="utf-8")
@@ -82,15 +83,8 @@ class PartitionDefaultsPersistenceTests(unittest.TestCase):
         self.assertEqual(state["manifest_tag"], "mylede-v-test")
 
         workflow = self.workflow.read_text(encoding="utf-8")
-        self.assertIn("内核分区大小（MiB）；留空时默认沿用上次成功构建值", workflow)
-        self.assertIn("根文件系统分区大小（MiB）；留空时默认沿用上次成功构建值", workflow)
-        self.assertNotIn("上游源码默认为 96 MiB", workflow)
-        self.assertNotIn("上游源码默认为 512 MiB", workflow)
-        self.assertIn("default: ''", workflow)
-        self.assertEqual(workflow.count("default: ''"), 2)
-        self.assertIn("无历史记录时采用本次锁定 LEDE 源码的上游默认值", workflow)
-        self.assertIn("自定义 LAN 地址；留空时沿用上次成功值，无历史记录时采用锁定源码默认值", workflow)
-        self.assertIn("default: ''", workflow)
+        self.assertEqual(workflow, self.original_workflow)
+
 
     def test_invalid_manifest_does_not_overwrite_existing_defaults(self):
         original_state = '{"kernel_partsize_mib":256,"rootfs_partsize_mib":4096}'
