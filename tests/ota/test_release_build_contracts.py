@@ -83,7 +83,7 @@ class ReleaseBuildContractTests(unittest.TestCase):
                 workflow,
             )
             self.assertIsNotNone(block, f"missing workflow_dispatch input {input_name}")
-            self.assertRegex(block.group(1), r"(?m)^        default: ''\\s*$")
+            self.assertRegex(block.group(1), r"(?m)^        default: ''\s*$")
 
         self.assertIn("id: last_partition_defaults", workflow)
         self.assertIn("build-config/last-successful-partition-layout.json", workflow)
