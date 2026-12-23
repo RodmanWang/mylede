@@ -148,27 +148,22 @@ PRIVATE_TAG="mylede-v${PRIVATE_VERSION}"
 MINISIGN_VERSION="${BUILD_VALUES[2]}"
 MINISIGN_SHA256="${BUILD_VALUES[3]}"
 
-# Merge private configuration files into the already prepared public rootfs.
-# Keep every public file; same-path private configuration files take precedence.
-# Do not run package/install: this overlay contains configuration files only.
+# Copy the private overlay into the standard LEDE source-root files/ directory.
+# TOPDIR/files is verified above to point at FILES_DIR. Merge contents only:
+# preserve existing public files and let same-path private files take precedence.
+# Do not clear the directory or copy the overlay into build_dir/root-x86.
 # Suppress filesystem diagnostics because they may expose private file names.
-mapfile -t ROOTFS_DIRS < <(
-  find "$TOPDIR/build_dir" -mindepth 2 -maxdepth 4 -type d -name 'root-x86' -print
-)
-(( ${#ROOTFS_DIRS[@]} == 1 )) || fail "Could not identify exactly one prepared x86 root filesystem"
-PRIVATE_ROOTFS_DIR="${ROOTFS_DIRS[0]}"
-[[ -s "$PRIVATE_ROOTFS_DIR/etc/openwrt_release" ]] || fail "Prepared x86 root filesystem is incomplete"
 if ! {
-  cp -a "$PRIVATE_FILES/." "$PRIVATE_ROOTFS_DIR/"
-  mkdir -p "$PRIVATE_ROOTFS_DIR/etc/myupdate"
-  printf '%s\n' "$PRIVATE_VERSION" > "$PRIVATE_ROOTFS_DIR/etc/myupdate/build-version"
-  chmod 0644 "$PRIVATE_ROOTFS_DIR/etc/myupdate/build-version"
+  cp -a "$PRIVATE_FILES/." "$TOPDIR/files/"
+  mkdir -p "$TOPDIR/files/etc/myupdate"
+  printf '%s\\n' "$PRIVATE_VERSION" > "$TOPDIR/files/etc/myupdate/build-version"
+  chmod 0644 "$TOPDIR/files/etc/myupdate/build-version"
 } >/dev/null 2>&1; then
-  fail "Could not merge private configuration into the prepared root filesystem; file details are suppressed."
+  fail "Could not merge private configuration into the LEDE source-root files/ overlay; file details are suppressed."
 fi
 chmod 700 "$FILES_DIR" "$PRIVATE_CHECKOUT" "$PRIVATE_INPUT" 2>/dev/null || true
 
-log "Private configuration merged into the prepared public root filesystem; public files are preserved."
+log "Private configuration merged into LEDE source-root files/; existing overlay files are preserved."
 log "Verifying that the private build uses the exact public source revisions"
 PLUGIN_SOURCE_VERIFICATION="$RUNNER_TEMP/plugin-source-verification.json"
 if ! python3 "$GITHUB_WORKSPACE/.github/ci/verify-plugin-source-archives.py" \
