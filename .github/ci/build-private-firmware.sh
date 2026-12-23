@@ -358,27 +358,19 @@ matched_plugin_count = sum(1 for _, _, _, commit, heads in plugin_items if heads
 missing_plugin_count = len(plugin_items) - matched_plugin_count
 
 lines = [
-    "### 发布前校验结果",
+    "### 发布前校验报告",
     "",
-    "| 检查项目 | 结果 | 摘要 |",
+    "| 检查项 | 结果 | 详情 |",
     "|---|---|---|",
-    f"| 公版源码锁 | 通过 | 完整读取并校验 {git_lock_count} 条 Git 源码锁记录 |",
-    "| 七项上游版本 | 通过 | build-meta.json 与源码锁逐项一致（7/7） |",
-    f"| LEDE 主源码 | 通过 | HEAD {locked['LEDE'][2][:12]} 与锁定版本一致 |",
-    f"| feeds | 通过 | {len(feed_items)} 个 feed 的仓库地址及 HEAD 均匹配 |",
-    f"| packages / 软链接工作树 | 通过 | 已扫描 {scanned_worktrees} 个 Git 工作树，未发现锁定版本冲突 |",
-    f"| 插件源码 | {'通过' if missing_plugin_count == 0 else '有未验证项'} | {matched_plugin_count}/{len(plugin_items)} 个插件发现本地 Git 工作树；{missing_plugin_count} 个未发现工作树（HEAD 未验证） |",
-    f"| Minisign | 通过 | Release {minisign_lock[1]}；SHA-256 与公版元数据一致 |",
-    "",
-    "### 私有固件产物校验",
-    "",
-    "| 检查项目 | 结果 |",
-    "|---|---|",
-    "| LEDE .config | 增量编译前后 SHA-256 一致 |",
-    "| 私有 rootfs | 已从生成的 SquashFS 中读取并匹配本次私有版本标记 |",
-    "| 私有固件 | SHA-256 与本轮公版固件不同 |",
-    "| OTA Manifest | 清单与固件镜像通过发布契约校验 |",
-    "| Minisign 签名 | OTA Manifest 签名文件已生成 |",
+    f"| 公版源码锁 | 通过 | {git_lock_count} 条记录完整；七项上游版本映射与 build-meta.json 一致（7/7） |",
+    f"| LEDE / feeds | 通过 | LEDE HEAD {locked['LEDE'][2][:7]}；{len(feed_items)} 个 feed 的仓库地址及 HEAD 均匹配 |",
+    f"| packages 工作树 | 通过 | 扫描 {scanned_worktrees} 个 Git 工作树，包含软链接目标；未发现锁定版本冲突 |",
+    f"| 插件源码 | {'通过' if missing_plugin_count == 0 else '未完全验证'} | {matched_plugin_count}/{len(plugin_items)} 个插件 HEAD 已核对；{missing_plugin_count} 个未发现本地 Git 工作树 |",
+    f"| Minisign | 通过 | Release {minisign_lock[1]}，SHA-256 与公版元数据一致 |",
+    "| 私有配置 | 通过 | .config 增量编译前后 SHA-256 一致 |",
+    "| 私有 rootfs | 通过 | 已从生成的 SquashFS 中读取并匹配本次私有版本标记 |",
+    "| 私有镜像 | 通过 | SHA-256 与本轮公版固件不同 |",
+    "| OTA / 签名 | 通过 | Manifest 与镜像契约校验通过，签名文件已生成 |",
     "",
 ]
 report_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
@@ -575,21 +567,24 @@ items = [
 ]
 with Path(sys.argv[2]).open("w", encoding="utf-8") as stream:
     for label, key, commit in items:
-        url = repositories[key]["url"].rstrip("/").removesuffix(".git")
-        stream.write(f"- {label}: [{commit[:7]}]({url}/commit/{commit})" + chr(10))
-PY
-cat > "$PRIVATE_INPUT/release-notes.md" <<EOF
-MyLEDE x86-64 个人配置固件自动编译发布。
+        url = repositories[key]["url"].rstrip("/").removesuwith Path(sys.argv[2]).open("w", encoding="utf-8") as stream:
+    stream.write("| 源码 | 锁定版本 | 源码 |" + chr(10))
+    stream.write("|---|---|---|" + chr(10))
+    for index in range(0, len(items), 2):
+        cells = []
+        for label, key, commit in items[incat > "$PRIVATE_INPUT/release-notes.md" <<EOF
+**MyLEDE x86-64 个人配置固件** · 版本 ${PRIVATE_VERSION} · [配置提交 ${PRIVATE_COMMIT_SHORT}](https://github.com/$PRIVATE_REPO/commit/$PRIVATE_COMMIT)
 
-- 固件版本：${PRIVATE_VERSION}
-- 固件文件：$(basename "$PRIVATE_IMAGE")
-- 私有配置提交：[${PRIVATE_COMMIT_SHORT}](https://github.com/$PRIVATE_REPO/commit/$PRIVATE_COMMIT)
+**分区：** 内核 ${KERNEL_PARTSIZE} MiB · 根文件系统 ${ROOTFS_PARTSIZE} MiB  
+**上游默认：** 内核 ${UPSTREAM_KERNEL_PARTSIZE} MiB · 根文件系统 ${UPSTREAM_ROOTFS_PARTSIZE} MiB
 
-### 本次固件分区布局
+### 源码版本
 
-- 本次固件内核分区大小：${KERNEL_PARTSIZE} MiB
-- 本次固件根文件系统分区大小：${ROOTFS_PARTSIZE} MiB
-- 上游源码默认值：内核 ${UPSTREAM_KERNEL_PARTSIZE} MiB，根文件系统 ${UPSTREAM_ROOTFS_PARTSIZE} MiB
+EOF
+cat "$RUNNER_TEMP/private-source-notes.md" >> "$PRIVATE_INPUT/release-notes.md"
+printf '\n' >> "$PRIVATE_INPUT/release-notes.md"
+cat "$RUNNER_TEMP/private-preflight-report.md" >> "$PRIVATE_INPUT/release-notes.md"
+值：内核 ${UPSTREAM_KERNEL_PARTSIZE} MiB，根文件系统 ${UPSTREAM_ROOTFS_PARTSIZE} MiB
 
 ### 本次编译使用的源码版本
 
