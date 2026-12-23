@@ -381,6 +381,42 @@ print("  重复追加：已避免")
 # 5. Match the VM's source-level defaults and package feature selections.
 path, original = read("config/Config-images.in")
 lines = original.splitlines(keepends=True)
+
+# Capture the genuine pinned-upstream defaults BEFORE applying this run's Actions inputs.
+# The workflow consumes these outputs later; it must never infer upstream defaults
+# from Config-images.in after this script has rewritten its TARGET_x86 defaults.
+upstream_defaults = {}
+for symbol in (b"TARGET_KERNEL_PARTSIZE", b"TARGET_ROOTFS_PARTSIZE"):
+    starts = [i for i, line in enumerate(lines)
+              if re.match(rb"^[ \t]*config[ \t]+" + symbol + rb"[ \t]*(?:\r?\n)?$", line)]
+    if len(starts) != 1:
+        raise RuntimeError(symbol.decode() + " original Kconfig definition count is not one")
+    start = starts[0]
+    end = next((i for i in range(start + 1, len(lines))
+                if re.match(rb"^[ \t]*(?:config|menuconfig)[ \t]+", lines[i])), len(lines))
+    defaults = []
+    for i in range(start + 1, end):
+        active = lines[i].partition(b"#")[0].strip()
+        match = re.match(rb"^default[ \t]+([0-9]+)(?:[ \t]+if[ \t]+(.*))?$", active)
+        if match:
+            condition = match.group(2)
+            defaults.append((int(match.group(1)), condition))
+    selected = next((item for item in defaults
+                     if item[1] and b"TARGET_x86" in item[1].split()), None)
+    if selected is None:
+        selected = next((item for item in defaults if item[1] is None), None)
+    if selected is None:
+        raise RuntimeError("Cannot determine original upstream default for " + symbol.decode())
+    upstream_defaults[symbol.decode()] = selected[0]
+
+output_path = os.environ.get("GITHUB_OUTPUT")
+if output_path:
+    with open(output_path, "a", encoding="utf-8") as output:
+        output.write(f"upstream_kernel_partsize={upstream_defaults['TARGET_KERNEL_PARTSIZE']}\n")
+        output.write(f"upstream_rootfs_partsize={upstream_defaults['TARGET_ROOTFS_PARTSIZE']}\n")
+print("修改前的锁定 LEDE 上游 Kconfig 默认值：Kernel={} MiB，Rootfs={} MiB".format(
+    upstream_defaults["TARGET_KERNEL_PARTSIZE"], upstream_defaults["TARGET_ROOTFS_PARTSIZE"]))
+
 for symbol, value in ((b"TARGET_KERNEL_PARTSIZE", int(os.environ["KERNEL_PARTSIZE"])), (b"TARGET_ROOTFS_PARTSIZE", int(os.environ["ROOTFS_PARTSIZE"]))):
     starts = [i for i, line in enumerate(lines)
               if re.match(rb"^[ \t]*config[ \t]+" + symbol + rb"[ \t]*(?:\r?\n)?$", line)]

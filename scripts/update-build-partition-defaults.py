@@ -99,8 +99,7 @@ def main() -> None:
                 re.MULTILINE,
             ),
             (
-                f"内核分区大小（MiB）；上游源码默认为 "
-                f"{fields['upstream_kernel']} MiB（上次成功 Manifest 记录）",
+                "内核分区大小（MiB）；默认沿用上次成功构建值",
                 str(fields["kernel_partsize_mib"]),
             ),
         ),
@@ -114,8 +113,7 @@ def main() -> None:
                 re.MULTILINE,
             ),
             (
-                f"根文件系统分区大小（MiB）；上游源码默认为 "
-                f"{fields['upstream_rootfs']} MiB（上次成功 Manifest 记录）",
+                "根文件系统分区大小（MiB）；默认沿用上次成功构建值",
                 str(fields["rootfs_partsize_mib"]),
             ),
         ),

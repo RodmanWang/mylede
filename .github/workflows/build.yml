@@ -9,12 +9,12 @@ on:
         required: false
         default: ''
       kernel_partsize:
-        description: 内核分区大小（MiB）；上游源码默认为 256 MiB（上次成功 Manifest 记录）
+        description: 内核分区大小（MiB）；默认沿用上次成功构建值，初始本地回退值为 256 MiB
         type: string
         required: false
         default: '256'
       rootfs_partsize:
-        description: 根文件系统分区大小（MiB）；上游源码默认为 4096 MiB（上次成功 Manifest 记录）
+        description: 根文件系统分区大小（MiB）；默认沿用上次成功构建值，初始本地回退值为 4096 MiB
         type: string
         required: false
         default: '4096'
@@ -69,8 +69,6 @@ jobs:
           values = {
               "kernel_partsize": data.get("kernel_partsize_mib"),
               "rootfs_partsize": data.get("rootfs_partsize_mib"),
-              "upstream_kernel_partsize": (data.get("upstream_defaults_mib") or {}).get("kernel_partsize"),
-              "upstream_rootfs_partsize": (data.get("upstream_defaults_mib") or {}).get("rootfs_partsize"),
           }
           for name, value in values.items():
               if not isinstance(value, int) or isinstance(value, bool) or value <= 0:
@@ -80,8 +78,7 @@ jobs:
                   stream.write(f"{name}={value}\n")
           print("上次成功固件分区：Kernel={} MiB，Rootfs={} MiB".format(
               values["kernel_partsize"], values["rootfs_partsize"]))
-          print("Manifest 上游默认值：Kernel={} MiB，Rootfs={} MiB".format(
-              values["upstream_kernel_partsize"], values["upstream_rootfs_partsize"]))
+          print("历史 Manifest 中的上游默认值不作为本次源码默认值依据；本次值将在 04-configure.sh 修改前重新读取。")
           PY
 
 
@@ -650,6 +647,7 @@ jobs:
 
       - name: 运行 01 至 04 号准备脚本及 06 号清理脚本
         if: steps.decision.outputs.skip_build != 'true'
+        id: prepare_scripts
         env:
           KERNEL_VERSION: ${{ inputs.kernel_version }}
           KERNEL_PARTSIZE: ${{ inputs.kernel_partsize || steps.last_partition_defaults.outputs.kernel_partsize || '256' }}
@@ -710,99 +708,43 @@ jobs:
           PY
 
 
-      - name: 读取并显示已锁定 LEDE 源码中的分区默认值
+      - name: 显示修改前读取的 LEDE 上游分区默认值
         if: steps.decision.outputs.skip_build != 'true'
         id: partition_defaults
         env:
-          KERNEL_PARTSIZE: ${{ inputs.kernel_partsize || steps.last_partition_defaults.outputs.kernel_partsize || '256' }}
-          ROOTFS_PARTSIZE: ${{ inputs.rootfs_partsize || steps.last_partition_defaults.outputs.rootfs_partsize || '4096' }}
+          UPSTREAM_KERNEL_PARTSIZE: ${{ steps.prepare_scripts.outputs.upstream_kernel_partsize }}
+          UPSTREAM_ROOTFS_PARTSIZE: ${{ steps.prepare_scripts.outputs.upstream_rootfs_partsize }}
         shell: bash
         run: |
           set -Eeuo pipefail
           LEDE_DIR=/home/ubuntu/lede
-          [[ -f "$LEDE_DIR/Makefile" ]] || { echo "::error::找不到已锁定版本的 LEDE Makefile：$LEDE_DIR"; exit 1; }
-          cd "$LEDE_DIR"
-          echo '========== 已锁定 LEDE 源码中的分区默认值 =========='
-          # Parse the pinned LEDE Kconfig directly; printvars may enter
-          # interactive menuconfig when .config does not exist yet.
-          python3 - <<'PY'
+          [[ -f "$LEDE_DIR/target/linux/x86/Makefile" ]] || { echo "::error::找不到已准备的 LEDE x86 target Makefile"; exit 1; }
+          python3 - "$UPSTREAM_KERNEL_PARTSIZE" "$UPSTREAM_ROOTFS_PARTSIZE" "$LEDE_DIR/target/linux/x86/Makefile" <<'PY'
+          import os, re, sys
           from pathlib import Path
 
-          source = Path("config/Config-images.in")
-          if not source.is_file():
-              raise SystemExit(f"找不到 LEDE 分区默认值定义文件：{source}")
-
-          lines = source.read_text(encoding="utf-8").splitlines()
-          symbols = {
-              "TARGET_KERNEL_PARTSIZE": "内核分区",
-              "TARGET_ROOTFS_PARTSIZE": "根文件系统分区",
-          }
-
-          for symbol, label in symbols.items():
-              start = next(
-                  (i for i, line in enumerate(lines) if line.strip() == f"config {symbol}"),
-                  None,
-              )
-              if start is None:
-                  raise SystemExit(f"LEDE Kconfig 中未找到 {symbol}")
-
-              defaults = []
-              for offset, line in enumerate(lines[start + 1:], start + 2):
-                  stripped = line.strip()
-                  if stripped.startswith(("config ", "menuconfig ", "choice", "endchoice", "comment ", "source ")):
-                      break
-                  if not stripped.startswith("default "):
-                      continue
-
-                  expression = stripped[len("default "):]
-                  value_text, separator, condition = expression.partition(" if ")
-                  if not value_text.isdigit():
-                      continue
-                  defaults.append((int(value_text), condition if separator else None, offset, stripped))
-
-              selected = next(
-                  (item for item in defaults if item[1] and "TARGET_x86" in item[1].split()),
-                  None,
-              )
-              if selected is None:
-                  selected = next((item for item in defaults if item[1] is None), None)
-              if selected is None:
-                  raise SystemExit(f"无法从 {source} 解析 {symbol} 的默认值")
-
-              value, condition, line_number, definition = selected
-              scope = "TARGET_x86" if condition else "通用默认值"
-              print(f"{label}：{value} MiB（{scope}，{source}:{line_number}）")
-              print(f"  源码定义：{definition}")
-              if symbol == "TARGET_KERNEL_PARTSIZE":
-                  kernel_default = value
-              else:
-                  rootfs_default = value
-
-          import os, re
-          target_makefile = Path("target/linux/x86/Makefile")
-          if not target_makefile.is_file():
-              raise SystemExit(f"找不到 x86 target 定义文件：{target_makefile}")
-          features = re.search(r"(?m)^FEATURES\s*[:+?]?=\s*(.*)$", target_makefile.read_text(encoding="utf-8"))
+          kernel, rootfs = sys.argv[1:3]
+          if not kernel.isdigit() or int(kernel) <= 0 or not rootfs.isdigit() or int(rootfs) <= 0:
+              raise SystemExit(f"04-configure.sh 未提供有效的修改前上游分区默认值：{kernel!r}, {rootfs!r}")
+          makefile = Path(sys.argv[3])
+          features = re.search(r"(?m)^FEATURES\s*[:+?]?=\s*(.*)$", makefile.read_text(encoding="utf-8"))
           if not features:
               raise SystemExit("无法从 target/linux/x86/Makefile 读取 FEATURES")
           uses_boot_part = "boot-part" in features.group(1).split()
           if not uses_boot_part:
               raise SystemExit("当前 x86 target 未启用 boot-part，无法安全生成 EFI 分区元数据")
-          print(f"USES_BOOT_PART：{'启用' if uses_boot_part else '未启用'}（x86 FEATURES）")
+          print(f"LEDE 上游原始 Kconfig 默认值（04-configure.sh 修改前）：Kernel={kernel} MiB，Rootfs={rootfs} MiB")
+          print("USES_BOOT_PART：启用（x86 FEATURES）")
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as stream:
-              stream.write(f"kernel_partsize={kernel_default}\n")
-              stream.write(f"rootfs_partsize={rootfs_default}\n")
-              stream.write(f"uses_boot_part={'true' if uses_boot_part else 'false'}\n")
+              stream.write(f"kernel_partsize={int(kernel)}\n")
+              stream.write(f"rootfs_partsize={int(rootfs)}\n")
+              stream.write("uses_boot_part=true\n")
           with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as stream:
-              stream.write("### x86 分区参数（本次锁定的 LEDE 源码）\n")
-              stream.write(f"- 上游内核分区默认值：**{kernel_default} MiB**\n")
-              stream.write(f"- 上游根文件系统分区默认值：**{rootfs_default} MiB**\n")
-              stream.write(f"- USES_BOOT_PART：**{'启用' if uses_boot_part else '未启用'}**\n")
-              stream.write(f"- 本次固件实际配置：内核 **{os.environ['KERNEL_PARTSIZE']} MiB**，根文件系统 **{os.environ['ROOTFS_PARTSIZE']} MiB**\n")
+              stream.write("### x86 分区参数（修改前的锁定 LEDE 源码）\n")
+              stream.write(f"- 上游内核分区默认值：**{kernel} MiB**（在 04-configure.sh 修改前读取）\n")
+              stream.write(f"- 上游根文件系统分区默认值：**{rootfs} MiB**（在 04-configure.sh 修改前读取）\n")
+              stream.write("- USES_BOOT_PART：**启用**\n")
           PY
-          echo '========== MyLEDE 请求的固件分区布局 =========='
-          echo "内核分区：${KERNEL_PARTSIZE} MiB"
-          echo "根文件系统分区：${ROOTFS_PARTSIZE} MiB"
 
 
       - name: 准备 feeds 与最终 LEDE 编译配置

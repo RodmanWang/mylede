@@ -82,8 +82,10 @@ class PartitionDefaultsPersistenceTests(unittest.TestCase):
         self.assertEqual(state["manifest_tag"], "mylede-v-test")
 
         workflow = self.workflow.read_text(encoding="utf-8")
-        self.assertIn("上游源码默认为 96 MiB（上次成功 Manifest 记录）", workflow)
-        self.assertIn("上游源码默认为 512 MiB（上次成功 Manifest 记录）", workflow)
+        self.assertIn("内核分区大小（MiB）；默认沿用上次成功构建值", workflow)
+        self.assertIn("根文件系统分区大小（MiB）；默认沿用上次成功构建值", workflow)
+        self.assertNotIn("上游源码默认为 96 MiB", workflow)
+        self.assertNotIn("上游源码默认为 512 MiB", workflow)
         self.assertIn("default: '384'", workflow)
         self.assertIn("default: '6144'", workflow)
         self.assertIn("上游源码默认为 192.168.1.1（上次成功 Manifest 记录）", workflow)
