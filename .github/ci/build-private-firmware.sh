@@ -161,7 +161,7 @@ PRIVATE_ROOTFS_DIR="${ROOTFS_DIRS[0]}"
 if ! {
   cp -a "$PRIVATE_FILES/." "$PRIVATE_ROOTFS_DIR/"
   mkdir -p "$PRIVATE_ROOTFS_DIR/etc/myupdate"
-  printf '%s\\n' "$PRIVATE_VERSION" > "$PRIVATE_ROOTFS_DIR/etc/myupdate/build-version"
+  printf '%s\n' "$PRIVATE_VERSION" > "$PRIVATE_ROOTFS_DIR/etc/myupdate/build-version"
   chmod 0644 "$PRIVATE_ROOTFS_DIR/etc/myupdate/build-version"
 } >/dev/null 2>&1; then
   fail "Could not merge private configuration into the prepared root filesystem; file details are suppressed."
