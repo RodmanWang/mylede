@@ -180,16 +180,16 @@ jobs:
           lines = source.read_text(encoding="utf-8").splitlines()
           def upstream_default(symbol):
               headers = [i for i, line in enumerate(lines)
-                         if re.fullmatch(r"\\s*config\\s+" + re.escape(symbol) + r"\\s*", line)]
+                         if re.fullmatch(r"\s*config\s+" + re.escape(symbol) + r"\s*", line)]
               if len(headers) != 1:
                   raise SystemExit(f"{symbol}: expected one Kconfig definition, found {len(headers)}")
               start = headers[0] + 1
               end = next((i for i in range(start, len(lines))
-                          if re.match(r"\\s*(?:config|menuconfig)\\s+", lines[i])), len(lines))
+                          if re.match(r"\s*(?:config|menuconfig)\s+", lines[i])), len(lines))
               defaults = []
               for line in lines[start:end]:
                   active = line.split("#", 1)[0].strip()
-                  match = re.fullmatch(r"default\\s+([0-9]+)(?:\\s+if\\s+(.*))?", active)
+                  match = re.fullmatch(r"default\s+([0-9]+)(?:\s+if\s+(.*))?", active)
                   if match:
                       defaults.append((int(match.group(1)), match.group(2)))
               selected = next((value for value, condition in defaults
@@ -219,15 +219,15 @@ jobs:
           rootfs = resolve("ROOTFS_PARTSIZE", os.environ.get("REQUESTED_ROOTFS_PARTSIZE", ""),
                            os.environ.get("LAST_ROOTFS_PARTSIZE", ""), rootfs_default)
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
-              output.write(f"kernel_partsize={kernel}\\n")
-              output.write(f"rootfs_partsize={rootfs}\\n")
-              output.write(f"upstream_kernel_partsize={kernel_default}\\n")
-              output.write(f"upstream_rootfs_partsize={rootfs_default}\\n")
+              output.write(f"kernel_partsize={kernel}\n")
+              output.write(f"rootfs_partsize={rootfs}\n")
+              output.write(f"upstream_kernel_partsize={kernel_default}\n")
+              output.write(f"upstream_rootfs_partsize={rootfs_default}\n")
           with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
-              summary.write("### x86 分区参数解析\\n")
-              summary.write(f"- 内核分区：上游默认 **{kernel_default} MiB**；本次采用 **{kernel} MiB**\\n")
-              summary.write(f"- 根文件系统分区：上游默认 **{rootfs_default} MiB**；本次采用 **{rootfs} MiB**\\n")
-              summary.write("- 优先级：本次手动输入 > 上次成功 Manifest > 锁定 LEDE 源码默认值。\\n")
+              summary.write("### x86 分区参数解析\n")
+              summary.write(f"- 内核分区：上游默认 **{kernel_default} MiB**；本次采用 **{kernel} MiB**\n")
+              summary.write(f"- 根文件系统分区：上游默认 **{rootfs_default} MiB**；本次采用 **{rootfs} MiB**\n")
+              summary.write("- 优先级：本次手动输入 > 上次成功 Manifest > 锁定 LEDE 源码默认值。\n")
           PY
 
           readarray -t LAN_VALUES < <(python3 - "$LEDE_PREFLIGHT_REPO/package/base-files/files/bin/config_generate" "$LAN_IP" <<'PY'
