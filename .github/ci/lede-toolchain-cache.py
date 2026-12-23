@@ -255,6 +255,7 @@ def write_outputs(values):
 
 
 def restore_command():
+    STAGING.mkdir(parents=True, exist_ok=True)
     env = os.environ.copy()
     settings = output(
         "make", "-s", "val.BOARD", "val.SUBTARGET", "val.TOOLCHAIN_DIR_NAME",
