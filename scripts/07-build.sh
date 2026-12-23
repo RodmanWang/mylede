@@ -25,9 +25,6 @@ for entry in "KERNEL_PARTSIZE=$KERNEL_PARTSIZE" "ROOTFS_PARTSIZE=$ROOTFS_PARTSIZ
     }
 done
 
-# 在任何配置清理/重建动作之前，先把本次 Actions 实际采用的分区尺寸写入日志。
-echo "本次 Actions 分区输入：Kernel=${KERNEL_PARTSIZE} MiB，Rootfs=${ROOTFS_PARTSIZE} MiB。"
-
 cd "$TOPDIR"
 
 echo "========== 使用已安装并配置完成的 feeds 准备固件编译 =========="
@@ -44,6 +41,9 @@ echo "========== 清理临时配置并重新生成 x86_64 编译配置 =========
 # 解析依赖并生成完整 .config。分区尺寸仍使用本次 Actions 输入值。
 rm -rf -- "$TOPDIR/tmp"
 rm -f -- "$TOPDIR/.config"
+
+# 与上游 x86_64 generic 镜像选项一起，明确记录并写入本次 Actions 的分区输入。
+echo "写入 Kconfig 初始配置：Kernel 分区 ${KERNEL_PARTSIZE} MiB，Rootfs 分区 ${ROOTFS_PARTSIZE} MiB。"
 
 cat > "$TOPDIR/.config" <<EOF
 CONFIG_TARGET_x86=y
