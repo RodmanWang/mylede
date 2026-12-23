@@ -20,16 +20,22 @@ class ReleaseBuildContractTests(unittest.TestCase):
         workflow = (ROOT / ".github/workflows/build.yml").read_text(encoding="utf-8")
         validator = (ROOT / "tests/ota/validate_release.py").read_text(encoding="utf-8")
 
-        # Upstream partition defaults are read from the exact checked-out LEDE
-        # Kconfig, not hard-coded historical values in the workflow description.
-        self.assertIn('source = Path("config/Config-images.in")', workflow)
-        self.assertIn('"TARGET_KERNEL_PARTSIZE": "内核分区"', workflow)
-        self.assertIn('"TARGET_ROOTFS_PARTSIZE": "根文件系统分区"', workflow)
-        self.assertIn('if item[1] and "TARGET_x86" in item[1].split()', workflow)
-        self.assertIn('if not value_text.isdigit():', workflow)
-        self.assertIn('stream.write(f"kernel_partsize={kernel_default}\\n")', workflow)
-        self.assertIn('stream.write(f"rootfs_partsize={rootfs_default}\\n")', workflow)
+        # The preparation script captures the pristine pinned-upstream Kconfig
+        # defaults before applying the Actions overrides, then exposes them to
+        # the workflow through the preparation step outputs.
+        configure = (ROOT / "scripts/04-configure.sh").read_text(encoding="utf-8")
+        self.assertIn('read("config/Config-images.in")', configure)
+        self.assertIn('Capture the genuine pinned-upstream defaults BEFORE', configure)
+        self.assertIn('b"TARGET_KERNEL_PARTSIZE"', configure)
+        self.assertIn('b"TARGET_ROOTFS_PARTSIZE"', configure)
+        self.assertIn('b"TARGET_x86" in item[1].split()', configure)
+        self.assertIn('upstream_kernel_partsize=', configure)
+        self.assertIn('upstream_rootfs_partsize=', configure)
+        self.assertIn("id: prepare_scripts", workflow)
+        self.assertIn("steps.prepare_scripts.outputs.upstream_kernel_partsize", workflow)
+        self.assertIn("steps.prepare_scripts.outputs.upstream_rootfs_partsize", workflow)
         self.assertIn("id: partition_defaults", workflow)
+        self.assertNotIn('source = Path("config/Config-images.in")', workflow)
         self.assertIn('"boot-part" in features.group(1).split()', workflow)
         self.assertIn("'partition_layout': {", workflow)
         self.assertIn("'partition_layout': meta['partition_layout']", workflow)
@@ -59,9 +65,14 @@ class ReleaseBuildContractTests(unittest.TestCase):
             self.assertIsInstance(state.get(key), int)
             self.assertNotIsInstance(state.get(key), bool)
             self.assertGreater(state[key], 0)
-        for key in ("kernel_partsize", "rootfs_partsize"):
-            self.assertIsInstance(state.get("upstream_defaults_mib", {}).get(key), int)
-            self.assertGreater(state["upstream_defaults_mib"][key], 0)
+        # Historical input defaults are the last successful effective sizes.
+        # Upstream defaults are independent metadata and may be absent until a
+        # successful build records values captured from pristine Kconfig.
+        upstream = state.get("upstream_defaults_mib")
+        if upstream is not None:
+            for key in ("kernel_partsize", "rootfs_partsize"):
+                self.assertIsInstance(upstream.get(key), int)
+                self.assertGreater(upstream[key], 0)
 
         for input_name, state_key in (
             ("kernel_partsize", "kernel_partsize_mib"),
@@ -80,7 +91,7 @@ class ReleaseBuildContractTests(unittest.TestCase):
         self.assertIn("build-config/last-successful-partition-layout.json", workflow)
         self.assertIn('data.get("kernel_partsize_mib")', workflow)
         self.assertIn('data.get("rootfs_partsize_mib")', workflow)
-        self.assertIn('data.get("upstream_defaults_mib")', workflow)
+        self.assertNotIn('data.get("upstream_defaults_mib")', workflow)
         self.assertIn('not isinstance(value, int) or isinstance(value, bool) or value <= 0', workflow)
         self.assertIn("steps.last_partition_defaults.outputs.kernel_partsize", workflow)
         self.assertIn("steps.last_partition_defaults.outputs.rootfs_partsize", workflow)
