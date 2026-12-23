@@ -90,6 +90,7 @@ jobs:
           python3 tests/ci/test_minisign_fallback.py -v
           python3 tests/ci/test_plugin_source_verification.py -v
           python3 tests/ci/test_source_lock_contract.py -v
+          python3 tests/ci/test_toolchain_cache.py -v
           python3 tests/ci/test_update_build_partition_defaults.py -v
           sh -n luci-app-myupdate/root/usr/libexec/myupdate/task.sh
           sh -n luci-app-myupdate/root/usr/libexec/myupdate/verify-manifest.sh
@@ -780,19 +781,33 @@ jobs:
           bash /home/ubuntu/scripts/07-build.sh --prepare
 
 
+      - name: 恢复兼容的 LEDE host tools 与交叉工具链缓存
+        if: steps.decision.outputs.skip_build != 'true'
+        id: toolchain_cache
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.PERSON_TOKEN }}
+        working-directory: /home/ubuntu/lede
+        shell: bash
+        run: python3 "$GITHUB_WORKSPACE/.github/ci/lede-toolchain-cache.py" restore
+
+
       - name: 在当前 Runner 完成 LEDE 完整原生编译
         if: steps.decision.outputs.skip_build != 'true'
         id: firmware_build
         env:
           KERNEL_PARTSIZE: ${{ steps.detect.outputs.kernel_partsize }}
           ROOTFS_PARTSIZE: ${{ steps.detect.outputs.rootfs_partsize }}
+          TOOLCHAIN_CACHE_HIT: ${{ steps.toolchain_cache.outputs.hit }}
+          TOOLCHAIN_CACHE_TOOLCHAIN: ${{ steps.toolchain_cache.outputs.toolchain }}
+          TOOLCHAIN_CACHE_ASSET: ${{ steps.toolchain_cache.outputs.asset }}
         shell: bash
         run: |
           set -Eeuo pipefail
           cd /home/ubuntu
           BUILD_LOG="$RUNNER_TEMP/lede-firmware-build.log"
           echo "完整构建将在同一 Runner 中执行：主机工具、交叉工具链、软件包、内核和固件镜像。"
-          echo "不恢复 host tools 或交叉工具链编译缓存；由本次 Runner 上的 LEDE make 从头构建全部依赖。"
+          echo "若命中兼容缓存，将恢复 host tools 和交叉工具链；未命中则先构建并暂存它们，再继续 LEDE 完整编译。"
           setsid bash -o pipefail -c \
             'timeout --signal=INT --kill-after=30s 310m bash /home/ubuntu/scripts/08-compile.sh 2>&1 | tee "$1"' \
             _ "$BUILD_LOG" &
@@ -1519,6 +1534,18 @@ jobs:
 
       # Run only after the public Release has been published. Private-only runs
       # skip public publication; failures do not affect an already-published public Release.
+
+      - name: 保存 LEDE host tools 与交叉工具链缓存
+        if: success() && steps.decision.outputs.skip_build != 'true' && steps.decision.outputs.skip_public_publish != 'true' && steps.firmware_build.outputs.cache_staged == 'true'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.PERSON_TOKEN }}
+          TOOLCHAIN_CACHE_TAG: ${{ steps.toolchain_cache.outputs.cache_tag }}
+          TOOLCHAIN_CACHE_ASSET: ${{ steps.toolchain_cache.outputs.asset }}
+          TOOLCHAIN_CACHE_ARCHIVE: ${{ runner.temp }}/${{ steps.toolchain_cache.outputs.asset }}
+        shell: bash
+        run: python3 .github/ci/lede-toolchain-cache.py publish
+
 
       - name: 复用公共编译产物增量编译并发布私有固件
         if: (success() && github.ref == 'refs/heads/main' && steps.decision.outputs.skip_build != 'true') && steps.decision.outputs.skip_build != 'true'
