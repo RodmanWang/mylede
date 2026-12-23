@@ -24,6 +24,10 @@ for entry in "KERNEL_PARTSIZE=$KERNEL_PARTSIZE" "ROOTFS_PARTSIZE=$ROOTFS_PARTSIZ
         exit 1
     }
 done
+
+# 在任何配置清理/重建动作之前，先把本次 Actions 实际采用的分区尺寸写入日志。
+echo "本次 Actions 分区输入：Kernel=${KERNEL_PARTSIZE} MiB，Rootfs=${ROOTFS_PARTSIZE} MiB。"
+
 cd "$TOPDIR"
 
 echo "========== 使用已安装并配置完成的 feeds 准备固件编译 =========="
