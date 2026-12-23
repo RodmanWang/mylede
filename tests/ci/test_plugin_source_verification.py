@@ -73,7 +73,7 @@ class PluginSourceArchiveTests(unittest.TestCase):
         script = (ROOT / ".github/ci/build-private-firmware.sh").read_text(encoding="utf-8")
         self.assertIn("verify-plugin-source-archives.py", script)
         self.assertIn("plugin_archive_verification", script)
-        self.assertIn("下载归档内容校验", script)
+        self.assertIn("下载源码归档内容", script)
         self.assertNotIn("HEAD 未验证", script)
 
 
