@@ -11,6 +11,18 @@ if [[ ! "$JOBS" =~ ^[1-9][0-9]*$ ]]; then
 fi
 echo "检测到 Runner 可用 CPU 数量：$JOBS，首次编译使用 -j$JOBS -l6。"
 
+# On a cache miss, prepare only the compatible host tools and cross toolchain
+# before package builds add unrelated host tools or target libraries.
+# Local VMware builds without the Actions cache environment keep the old path.
+if [[ "${TOOLCHAIN_CACHE_HIT:-false}" != "true" \
+      && -n "${TOOLCHAIN_CACHE_TOOLCHAIN:-}" \
+      && -n "${TOOLCHAIN_CACHE_ASSET:-}" \
+      && -n "${RUNNER_TEMP:-}" \
+      && -n "${GITHUB_WORKSPACE:-}" ]]; then
+    python3 "$GITHUB_WORKSPACE/.github/ci/lede-toolchain-cache.py" \
+        stage "$TOOLCHAIN_CACHE_TOOLCHAIN" "$TOOLCHAIN_CACHE_ASSET"
+fi
+
 if make V=s -j"$JOBS" -l6; then
     echo "并行编译（-j$JOBS -l6）成功。"
 else
