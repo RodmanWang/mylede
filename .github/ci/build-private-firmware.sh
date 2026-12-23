@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Build and publish private-overlay firmware after public Release publication.
-# Reuse the public build tree; only /home/ubuntu/files is replaced.
+# Reuse the public build tree; merge private config into LEDE's source files/ overlay.
 set -Eeuo pipefail
 set +x
 umask 077
@@ -156,7 +156,7 @@ MINISIGN_SHA256="${BUILD_VALUES[3]}"
 if ! {
   cp -a "$PRIVATE_FILES/." "$TOPDIR/files/"
   mkdir -p "$TOPDIR/files/etc/myupdate"
-  printf '%s\\n' "$PRIVATE_VERSION" > "$TOPDIR/files/etc/myupdate/build-version"
+  printf '%s\n' "$PRIVATE_VERSION" > "$TOPDIR/files/etc/myupdate/build-version"
   chmod 0644 "$TOPDIR/files/etc/myupdate/build-version"
 } >/dev/null 2>&1; then
   fail "Could not merge private configuration into the LEDE source-root files/ overlay; file details are suppressed."
