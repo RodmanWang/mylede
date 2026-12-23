@@ -515,7 +515,7 @@ jobs:
               r"        description: [^\n]*\n"
               r"        type: string\n"
               r"        required: false\n"
-              r"        default: ')[^']+(')",
+              r"        default: ')[^']*(')",
               re.MULTILINE,
           )
           updated, count = pattern.subn(
