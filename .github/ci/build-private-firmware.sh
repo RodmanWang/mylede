@@ -237,8 +237,8 @@ for metadata_name, lock_name in metadata_to_lock.items():
 
 if locked.get("LEDE", (None, None, None))[2] != meta.get("lede_commit"):
     raise SystemExit("LEDE commit in public metadata does not match the source lock")
-# Enumerate every Git checkout under feeds/ and package/, following package
-# symlinks to the external local source checkouts. Ignore build products and
+
+# Enumerate every Git checkout under feeds/ and package/, following package# symlinks to the external local source checkouts. Ignore build products and
 # never print repository paths, filenames, or private overlay information.
 checkouts = {}
 visited = set()
@@ -497,8 +497,7 @@ manifest = {
     "schema_version": 2,
     "version": version,
     "tag": tag,
-    "channel": "stable",
-    "sources": sources,
+    "channel": "stable",    "sources": sources,
     "source_repositories": meta["source_repositories"],
     "minisign_release": meta["minisign_release"],
     "partition_layout": meta["partition_layout"],
@@ -557,6 +556,7 @@ KERNEL_PARTSIZE="${PARTITION_VALUES_ARRAY[0]}"
 ROOTFS_PARTSIZE="${PARTITION_VALUES_ARRAY[1]}"
 UPSTREAM_KERNEL_PARTSIZE="${PARTITION_VALUES_ARRAY[2]}"
 UPSTREAM_ROOTFS_PARTSIZE="${PARTITION_VALUES_ARRAY[3]}"
+
 python3 - "$PRIVATE_INPUT/build-meta.json" "$RUNNER_TEMP/private-source-notes.md" <<'PY'
 import json, sys
 from pathlib import Path
