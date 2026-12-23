@@ -45,12 +45,15 @@ class UpdateBuildPartitionDefaultsTests(unittest.TestCase):
                 "        type: string\n"
                 "        default: ''\n"
                 "      kernel_partsize:\n"
+                "        description: 内核分区大小（MiB）；留空时沿用上次成功值\n"
                 "        type: string\n"
                 "        default: ''\n"
                 "      rootfs_partsize:\n"
+                "        description: 根文件系统分区大小（MiB）；留空时沿用上次成功值\n"
                 "        type: string\n"
                 "        default: ''\n"
                 "      lan_ip:\n"
+                "        description: 自定义 LAN 地址；留空时沿用上次成功值\n"
                 "        type: string\n"
                 "        default: ''\n"
                 "      force_private_rebuild:\n"
@@ -71,6 +74,9 @@ class UpdateBuildPartitionDefaultsTests(unittest.TestCase):
             self.assertIn("      kernel_partsize:\n        type: string\n        default: '256'", result)
             self.assertIn("      rootfs_partsize:\n        type: string\n        default: '4096'", result)
             self.assertIn("      lan_ip:\n        type: string\n        default: '192.168.23.1'", result)
+            self.assertIn("description: 内核分区大小（MiB）；上次成功构建值：256 MiB；留空时沿用上次成功值", result)
+            self.assertIn("description: 根文件系统分区大小（MiB）；上次成功构建值：4096 MiB；留空时沿用上次成功值", result)
+            self.assertIn("description: 自定义 LAN 地址；上次成功构建值：192.168.23.1；留空时沿用上次成功值", result)
             self.assertIn("        default: false", result)
 
             self.assertEqual(
