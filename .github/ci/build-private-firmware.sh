@@ -148,22 +148,27 @@ PRIVATE_TAG="mylede-v${PRIVATE_VERSION}"
 MINISIGN_VERSION="${BUILD_VALUES[2]}"
 MINISIGN_SHA256="${BUILD_VALUES[3]}"
 
-# Replace, do not merge, the shared overlay: only the private repository's
-# files/ tree is allowed into this rootfs. Preserve the standard LEDE overlay.
-# Suppress filesystem diagnostics here: cp/find errors can contain private
-# overlay filenames. Emit only a generic failure without paths or file content.
+# Merge private configuration files into the already prepared public rootfs.
+# Keep every public file; same-path private configuration files take precedence.
+# Do not run package/install: this overlay contains configuration files only.
+# Suppress filesystem diagnostics because they may expose private file names.
+mapfile -t ROOTFS_DIRS < <(
+  find "$TOPDIR/build_dir" -mindepth 2 -maxdepth 4 -type d -name 'root-x86' -print
+)
+(( ${#ROOTFS_DIRS[@]} == 1 )) || fail "Could not identify exactly one prepared x86 root filesystem"
+PRIVATE_ROOTFS_DIR="${ROOTFS_DIRS[0]}"
+[[ -s "$PRIVATE_ROOTFS_DIR/etc/openwrt_release" ]] || fail "Prepared x86 root filesystem is incomplete"
 if ! {
-  find "$FILES_DIR" -mindepth 1 -maxdepth 1 -exec rm -rf -- {} +
-  cp -a "$PRIVATE_FILES/." "$FILES_DIR/"
-  mkdir -p "$FILES_DIR/etc/myupdate"
-  printf '%s\n' "$PRIVATE_VERSION" > "$FILES_DIR/etc/myupdate/build-version"
-  chmod 0644 "$FILES_DIR/etc/myupdate/build-version"
+  cp -a "$PRIVATE_FILES/." "$PRIVATE_ROOTFS_DIR/"
+  mkdir -p "$PRIVATE_ROOTFS_DIR/etc/myupdate"
+  printf '%s\n' "$PRIVATE_VERSION" > "$PRIVATE_ROOTFS_DIR/etc/myupdate/build-version"
+  chmod 0644 "$PRIVATE_ROOTFS_DIR/etc/myupdate/build-version"
 } >/dev/null 2>&1; then
-  fail "Could not stage private overlay; filesystem details are suppressed."
+  fail "Could not merge private configuration into the prepared root filesystem; file details are suppressed."
 fi
 chmod 700 "$FILES_DIR" "$PRIVATE_CHECKOUT" "$PRIVATE_INPUT" 2>/dev/null || true
 
-log "Private overlay staged; file names and contents are not printed."
+log "Private configuration merged into the prepared public root filesystem; public files are preserved."
 log "Verifying that the private build uses the exact public source revisions"
 PLUGIN_SOURCE_VERIFICATION="$RUNNER_TEMP/plugin-source-verification.json"
 if ! python3 "$GITHUB_WORKSPACE/.github/ci/verify-plugin-source-archives.py" \
@@ -387,23 +392,34 @@ PY
 CURRENT_CONFIG_SHA="$(sha256sum "$TOPDIR/.config" | awk '{print $1}')"
 [[ "$CURRENT_CONFIG_SHA" == "$PUBLIC_CONFIG_SHA" ]] || fail "The public .config changed before the private build"
 
-# The LEDE package/install stamp does not include TOPDIR/files in its
-# timestamp inputs. Invalidate only that stamp so package/install recopies the
-# new overlay into TARGET_DIR. Do not clean packages, build_dir or staging_dir.
-mapfile -t PACKAGE_INSTALL_STAMPS < <(
-  find "$TOPDIR/staging_dir" -mindepth 3 -maxdepth 3 -type f \
-    -path '*/stamp/.package_install' -print
-)
-(( ${#PACKAGE_INSTALL_STAMPS[@]} == 1 )) || fail "Could not identify exactly one package/install stamp for the active target"
-rm -f -- "${PACKAGE_INSTALL_STAMPS[0]}"
+# Force only rootfs and final image regeneration. The package/install stamp,
+# package outputs, toolchain, staging tree and public .config remain untouched.
+mapfile -t ROOTFS_IMAGES < <(find "$TOPDIR/build_dir" -type f -name 'root.squashfs' -print)
+(( ${#ROOTFS_IMAGES[@]} == 1 )) || fail "Could not identify exactly one existing SquashFS rootfs image"
+rm -f -- "${ROOTFS_IMAGES[0]}" "$PUBLIC_TARGET_IMAGE"
 
-log "Invalidated only the package/install stamp; existing package and toolchain products remain reusable."
-log "Running make V=s -j$(nproc) -l6 against the reused public build products"
+JOBS="$(nproc)"
+if [[ ! "$JOBS" =~ ^[1-9][0-9]*$ ]]; then
+  log "WARNING: Could not determine a valid Runner CPU count; falling back to -j1."
+  JOBS=1
+fi
+log "Detected Runner CPU count: $JOBS; first private image build uses -j$JOBS -l6."
+
 PRIVATE_BUILD_STARTED=1
 PRIVATE_BUILD_LOG="$RUNNER_TEMP/private-full-build.log"
-if ! make -C "$TOPDIR" V=s -j"$(nproc)" -l6 > "$PRIVATE_BUILD_LOG" 2>&1; then
+if make -C "$TOPDIR" V=s -j"$JOBS" -l6 > "$PRIVATE_BUILD_LOG" 2>&1; then
+  log "Parallel private image build (-j$JOBS -l6) succeeded."
+else
+  FIRST_STATUS=$?
   chmod 600 "$PRIVATE_BUILD_LOG" 2>/dev/null || true
-  fail "Private firmware incremental build failed; detailed logs remain private on the ephemeral runner."
+  log "WARNING: Parallel private image build (-j$JOBS -l6) failed with exit code $FIRST_STATUS; preserving its complete log and retrying with -j1 -l6 V=s."
+  if make -C "$TOPDIR" -j1 -l6 V=s >> "$PRIVATE_BUILD_LOG" 2>&1; then
+    log "Serial diagnostic private image build (-j1 -l6 V=s) succeeded."
+  else
+    RETRY_STATUS=$?
+    chmod 600 "$PRIVATE_BUILD_LOG" 2>/dev/null || true
+    fail "Serial diagnostic private image build (-j1 -l6 V=s) also failed with exit code $RETRY_STATUS; the complete diagnostic log remains private on the ephemeral runner."
+  fi
 fi
 chmod 600 "$PRIVATE_BUILD_LOG"
 CURRENT_CONFIG_SHA="$(sha256sum "$TOPDIR/.config" | awk '{print $1}')"
