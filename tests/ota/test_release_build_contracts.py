@@ -101,6 +101,15 @@ class ReleaseBuildContractTests(unittest.TestCase):
         self.assertIn('upstream_default("TARGET_ROOTFS_PARTSIZE")', workflow)
         self.assertIn("steps.detect.outputs.kernel_partsize", workflow)
         self.assertIn("steps.detect.outputs.rootfs_partsize", workflow)
+        # Values written to GITHUB_OUTPUT are step outputs, not shell variables
+        # in the current detect process. The fingerprint therefore needs an
+        # explicit read-back before referencing KERNEL_PARTSIZE / ROOTFS_PARTSIZE.
+        self.assertIn('KERNEL_PARTSIZE="$(awk -F= \'$1 == "kernel_partsize" { value=$2 } END { print value }\' "$GITHUB_OUTPUT")"', workflow)
+        self.assertIn('ROOTFS_PARTSIZE="$(awk -F= \'$1 == "rootfs_partsize" { value=$2 } END { print value }\' "$GITHUB_OUTPUT")"', workflow)
+        self.assertIn('[[ "$KERNEL_PARTSIZE" =~ ^[1-9][0-9]*$ ]] ||', workflow)
+        self.assertIn('[[ "$ROOTFS_PARTSIZE" =~ ^[1-9][0-9]*$ ]] ||', workflow)
+        self.assertLess(workflow.index('KERNEL_PARTSIZE="$(awk -F='),
+                        workflow.index("printf 'KERNEL_PARTSIZE\\\\t%s\\\\n'"))
         self.assertNotIn("|| '256'", workflow)
         self.assertNotIn("|| '4096'", workflow)
         self.assertIn("LAN_IP: ${{ inputs.lan_ip || steps.last_lan_defaults.outputs.lan_ip }}", workflow)
