@@ -36,9 +36,22 @@ bash "$SCRIPT_DIR/resolve-local-source-lock.sh" "$TOPDIR" "$SOURCE_LOCK"
 echo "========== 清理临时配置并重新生成 x86_64 编译配置 =========="
 
 # 01 至 06 号准备脚本已经完成 feeds 和源码配置；这里清理旧临时配置，
-# 由上游 Kconfig 生成 .config 并校验 Actions 参数，不再直接改写分区配置。
+# 先显式写入与上游 x86_64 generic 工作流一致的镜像目标，再交由 Kconfig
+# 解析依赖并生成完整 .config。分区尺寸仍使用本次 Actions 输入值。
 rm -rf -- "$TOPDIR/tmp"
 rm -f -- "$TOPDIR/.config"
+
+cat > "$TOPDIR/.config" <<EOF
+CONFIG_TARGET_x86=y
+CONFIG_TARGET_x86_64=y
+CONFIG_TARGET_x86_64_DEVICE_generic=y
+CONFIG_GRUB_IMAGES=y
+CONFIG_GRUB_EFI_IMAGES=y
+CONFIG_TARGET_IMAGES_GZIP=y
+CONFIG_TARGET_ROOTFS_SQUASHFS=y
+CONFIG_TARGET_KERNEL_PARTSIZE=$KERNEL_PARTSIZE
+CONFIG_TARGET_ROOTFS_PARTSIZE=$ROOTFS_PARTSIZE
+EOF
 
 make defconfig
 [[ -s "$TOPDIR/.config" ]] || {
@@ -71,6 +84,13 @@ PY
 make defconfig
 
 for entry in \
+    "CONFIG_TARGET_x86=y" \
+    "CONFIG_TARGET_x86_64=y" \
+    "CONFIG_TARGET_x86_64_DEVICE_generic=y" \
+    "CONFIG_GRUB_IMAGES=y" \
+    "CONFIG_GRUB_EFI_IMAGES=y" \
+    "CONFIG_TARGET_IMAGES_GZIP=y" \
+    "CONFIG_TARGET_ROOTFS_SQUASHFS=y" \
     "CONFIG_TARGET_KERNEL_PARTSIZE=$KERNEL_PARTSIZE" \
     "CONFIG_TARGET_ROOTFS_PARTSIZE=$ROOTFS_PARTSIZE"; do
     grep -Fxq "$entry" .config || {
