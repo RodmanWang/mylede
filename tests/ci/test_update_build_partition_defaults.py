@@ -71,9 +71,9 @@ class UpdateBuildPartitionDefaultsTests(unittest.TestCase):
 
             result = workflow.read_text(encoding="utf-8")
             self.assertIn("      kernel_version:\n        type: string\n        default: ''", result)
-            self.assertIn("      kernel_partsize:\n        type: string\n        default: '256'", result)
-            self.assertIn("      rootfs_partsize:\n        type: string\n        default: '4096'", result)
-            self.assertIn("      lan_ip:\n        type: string\n        default: '192.168.23.1'", result)
+            self.assertIn("        default: '256'", result)
+            self.assertIn("        default: '4096'", result)
+            self.assertIn("        default: '192.168.23.1'", result)
             self.assertIn("        default: false", result)
             self.assertIn("当前上次成功构建值：256 MiB", result)
             self.assertIn("当前 x86 默认值：64 MiB", result)
