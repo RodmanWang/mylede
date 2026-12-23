@@ -90,6 +90,7 @@ jobs:
           python3 tests/ci/test_minisign_fallback.py -v
           python3 tests/ci/test_plugin_source_verification.py -v
           python3 tests/ci/test_source_lock_contract.py -v
+          python3 tests/ci/test_update_build_partition_defaults.py -v
           sh -n luci-app-myupdate/root/usr/libexec/myupdate/task.sh
           sh -n luci-app-myupdate/root/usr/libexec/myupdate/verify-manifest.sh
           sh -n luci-app-myupdate/root/usr/libexec/myupdate/check-partition-layout.sh
