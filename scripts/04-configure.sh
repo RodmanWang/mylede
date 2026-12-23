@@ -388,16 +388,16 @@ lines = original.splitlines(keepends=True)
 upstream_defaults = {}
 for symbol in (b"TARGET_KERNEL_PARTSIZE", b"TARGET_ROOTFS_PARTSIZE"):
     starts = [i for i, line in enumerate(lines)
-              if re.match(rb"^[ \\t]*config[ \\t]+" + symbol + rb"[ \\t]*(?:\\r?\\n)?$", line)]
+              if re.match(rb"^[ \t]*config[ \t]+" + symbol + rb"[ \t]*(?:\r?\n)?$", line)]
     if len(starts) != 1:
         raise RuntimeError(symbol.decode() + " original Kconfig definition count is not one")
     start = starts[0]
     end = next((i for i in range(start + 1, len(lines))
-                if re.match(rb"^[ \\t]*(?:config|menuconfig)[ \\t]+", lines[i])), len(lines))
+                if re.match(rb"^[ \t]*(?:config|menuconfig)[ \t]+", lines[i])), len(lines))
     defaults = []
     for i in range(start + 1, end):
         active = lines[i].partition(b"#")[0].strip()
-        match = re.match(rb"^default[ \\t]+([0-9]+)(?:[ \\t]+if[ \\t]+(.*))?$", active)
+        match = re.match(rb"^default[ \t]+([0-9]+)(?:[ \t]+if[ \t]+(.*))?$", active)
         if match:
             condition = match.group(2)
             defaults.append((int(match.group(1)), condition))
@@ -412,8 +412,8 @@ for symbol in (b"TARGET_KERNEL_PARTSIZE", b"TARGET_ROOTFS_PARTSIZE"):
 output_path = os.environ.get("GITHUB_OUTPUT")
 if output_path:
     with open(output_path, "a", encoding="utf-8") as output:
-        output.write(f"upstream_kernel_partsize={upstream_defaults['TARGET_KERNEL_PARTSIZE']}\\n")
-        output.write(f"upstream_rootfs_partsize={upstream_defaults['TARGET_ROOTFS_PARTSIZE']}\\n")
+        output.write(f"upstream_kernel_partsize={upstream_defaults['TARGET_KERNEL_PARTSIZE']}\n")
+        output.write(f"upstream_rootfs_partsize={upstream_defaults['TARGET_ROOTFS_PARTSIZE']}\n")
 print("修改前的锁定 LEDE 上游 Kconfig 默认值：Kernel={} MiB，Rootfs={} MiB".format(
     upstream_defaults["TARGET_KERNEL_PARTSIZE"], upstream_defaults["TARGET_ROOTFS_PARTSIZE"]))
 
