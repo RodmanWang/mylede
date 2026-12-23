@@ -126,7 +126,60 @@ def main() -> None:
         block = block[:default.start()] + replacement + block[default.end():]
         return text[:match.start()] + block + text[block_end:]
 
+    def update_dispatch_description(text: str, input_name: str, description: str) -> str:
+        # Keep the Run form's visible description in sync with the successful
+        # Manifest values used for its static input default.
+        header = re.compile(
+            rf"^([ \t]*){re.escape(input_name)}:[ \t]*(?:#.*)?(?:\r?\n)?$",
+            re.MULTILINE,
+        )
+        matches = list(header.finditer(text))
+        if len(matches) != 1:
+            raise SystemExit(
+                f"Could not uniquely locate workflow_dispatch input: {input_name}"
+            )
+        match = matches[0]
+        indent = len(match.group(1))
+        next_sibling = re.compile(
+            rf"^[ \t]{{{indent}}}[A-Za-z0-9_-]+:[ \t]*(?:#.*)?(?:\r?\n)?$",
+            re.MULTILINE,
+        )
+        following = next_sibling.search(text, match.end())
+        block_end = following.start() if following else len(text)
+        block = text[match.start():block_end]
+        descriptions = list(re.finditer(
+            r"^([ \t]*description:[ \t]*)(.*?)(\r?\n)?$",
+            block,
+            re.MULTILINE,
+        ))
+        if len(descriptions) != 1:
+            raise SystemExit(
+                f"Expected exactly one description in workflow_dispatch input: {input_name}"
+            )
+        item = descriptions[0]
+        newline = item.group(3) or ""
+        replacement = item.group(1) + description + newline
+        block = block[:item.start()] + replacement + block[item.end():]
+        return text[:match.start()] + block + text[block_end:]
+
     dispatch_defaults = {
+        "kernel_partsize": (
+            str(fields["kernel_partsize_mib"]),
+            f"内核分区大小（MiB）；当前上次成功构建值：{fields['kernel_partsize_mib']} MiB；留空时沿用上次成功 Manifest 记录；无历史记录时采用 LEDE 源码默认值（当前 x86 默认值：{fields['upstream_kernel']} MiB）",
+        ),
+        "rootfs_partsize": (
+            str(fields["rootfs_partsize_mib"]),
+            f"根文件系统分区大小（MiB）；当前上次成功构建值：{fields['rootfs_partsize_mib']} MiB；留空时沿用上次成功 Manifest 记录；无历史记录时采用 LEDE 源码默认值（当前 x86 默认值：{fields['upstream_rootfs']} MiB）",
+        ),
+        "lan_ip": (
+            str(parsed_lan),
+            f"自定义 LAN 地址（仅 RFC1918 私有 IPv4 有效）；当前上次成功构建值：{parsed_lan}；留空时沿用上次成功 Manifest 记录；无历史记录时采用 LEDE 源码默认值（当前默认值：{parsed_upstream}）",
+        ),
+    }
+    for input_name, (value, description) in dispatch_defaults.items():
+        workflow = update_dispatch_default(workflow, input_name, value)
+        workflow = update_dispatch_description(workflow, input_name, description)
+
         "kernel_partsize": str(fields["kernel_partsize_mib"]),
         "rootfs_partsize": str(fields["rootfs_partsize_mib"]),
         "lan_ip": str(parsed_lan),
