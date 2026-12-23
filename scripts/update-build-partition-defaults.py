@@ -94,7 +94,7 @@ def main() -> None:
         # default line. GitHub renders these static YAML defaults in the Run form;
         # runtime resolution remains the fallback for scheduled/blank inputs.
         header = re.compile(
-            rf"^([ \\t]*){re.escape(input_name)}:[ \\t]*(?:#.*)?(?:\\r?\\n)?$",
+            rf"^([ \t]*){re.escape(input_name)}:[ \t]*(?:#.*)?(?:\r?\n)?$",
             re.MULTILINE,
         )
         matches = list(header.finditer(text))
@@ -105,14 +105,14 @@ def main() -> None:
         match = matches[0]
         indent = len(match.group(1))
         next_sibling = re.compile(
-            rf"^[ \\t]{{{indent}}}[A-Za-z0-9_-]+:[ \\t]*(?:#.*)?(?:\\r?\\n)?$",
+            rf"^[ \t]{{{indent}}}[A-Za-z0-9_-]+:[ \t]*(?:#.*)?(?:\r?\n)?$",
             re.MULTILINE,
         )
         following = next_sibling.search(text, match.end())
         block_end = following.start() if following else len(text)
         block = text[match.start():block_end]
         defaults = list(re.finditer(
-            r"^([ \\t]*default:[ \\t]*)(.*?)(\\r?\\n)?$",
+            r"^([ \t]*default:[ \t]*)(.*?)(\r?\n)?$",
             block,
             re.MULTILINE,
         ))
