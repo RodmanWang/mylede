@@ -45,28 +45,41 @@ concurrency:
 
 jobs:
   cleanup-failed-runs:
-    name: 1、优先清理失败和已取消的工作流记录
+    name: 1、优先清理非固件发布工作流及失败/已取消记录
     runs-on: ubuntu-latest
     permissions:
       actions: write
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
-      - name: 优先清理全部失败和已取消的工作流运行记录
+      - name: 优先清理非固件发布工作流记录及失败或已取消记录
         shell: bash
         run: |
           set -Eeuo pipefail
-          gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs?per_page=100" --jq '.workflow_runs[] | select(.conclusion == "failure" or .conclusion == "cancelled") | .id' | sort -u > "$RUNNER_TEMP/failed-or-cancelled-run-ids.txt"
+          PROTECTED_WORKFLOW_NAME="MyLEDE编译与发布"
+          CURRENT_RUN_ID="$GITHUB_RUN_ID"
 
-          FAILED_OR_CANCELLED_DELETED=0
+          # Preserve successful/completed history for the firmware build-and-release
+          # workflow. Delete every completed run from all other workflows, plus
+          # failed/cancelled runs from the protected workflow. Never delete an
+          # in-progress run or this maintenance run itself.
+          gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs?per_page=100" \
+            --jq --arg protected "$PROTECTED_WORKFLOW_NAME" --arg current "$CURRENT_RUN_ID" \
+            '.workflow_runs[]
+             | select(.status == "completed" and ((.id | tostring) != $current))
+             | select(.name != $protected or .conclusion == "failure" or .conclusion == "cancelled")
+             | .id' \
+            | sort -u > "$RUNNER_TEMP/priority-cleanup-run-ids.txt"
+
+          PRIORITY_DELETED=0
           while IFS= read -r run_id; do
             [[ -n "$run_id" ]] || continue
             gh run delete "$run_id" --repo "$GITHUB_REPOSITORY"
-            FAILED_OR_CANCELLED_DELETED=$((FAILED_OR_CANCELLED_DELETED + 1))
-          done < "$RUNNER_TEMP/failed-or-cancelled-run-ids.txt"
+            PRIORITY_DELETED=$((PRIORITY_DELETED + 1))
+          done < "$RUNNER_TEMP/priority-cleanup-run-ids.txt"
 
-          echo "已优先删除仓库全部工作流中的失败或已取消运行记录：$FAILED_OR_CANCELLED_DELETED 条。"
-          echo "- 第一阶段清理失败或已取消的 Actions 运行记录：$FAILED_OR_CANCELLED_DELETED 条" >> "$GITHUB_STEP_SUMMARY"
+          echo "已优先删除除“$PROTECTED_WORKFLOW_NAME”以外的全部已完成工作流记录，以及该工作流中的失败/已取消记录：$PRIORITY_DELETED 条。"
+          echo "- 第一阶段优先清理：非“$PROTECTED_WORKFLOW_NAME”工作流的全部已完成记录，以及该工作流的失败/已取消记录，共 $PRIORITY_DELETED 条" >> "$GITHUB_STEP_SUMMARY"
 
   preflight:
     needs: cleanup-failed-runs
