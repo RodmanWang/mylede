@@ -133,6 +133,56 @@ def main() -> None:
     }
     for input_name, value in dispatch_defaults.items():
         workflow = update_dispatch_default(workflow, input_name, value)
+
+    def update_dispatch_description(text: str, input_name: str, value: str, unit: str = "") -> str:
+        # Keep the fallback explanation visible, but also show the latest
+        # successful value directly in the Run workflow form's help text.
+        header = re.compile(
+            rf"^([ \t]*){re.escape(input_name)}:[ \t]*(?:#.*)?(?:\r?\n)?$",
+            re.MULTILINE,
+        )
+        matches = list(header.finditer(text))
+        if len(matches) != 1:
+            raise SystemExit(
+                f"Could not uniquely locate workflow_dispatch input: {input_name}"
+            )
+        match = matches[0]
+        indent = len(match.group(1))
+        next_sibling = re.compile(
+            rf"^[ \t]{{{indent}}}[A-Za-z0-9_-]+:[ \t]*(?:#.*)?(?:\r?\n)?$",
+            re.MULTILINE,
+        )
+        following = next_sibling.search(text, match.end())
+        block_end = following.start() if following else len(text)
+        block = text[match.start():block_end]
+        descriptions = list(re.finditer(
+            r"^([ \t]*description:[ \t]*)(.*?)(\r?\n)?$",
+            block,
+            re.MULTILINE,
+        ))
+        if len(descriptions) != 1:
+            raise SystemExit(
+                f"Expected exactly one description in workflow_dispatch input: {input_name}"
+            )
+        description = descriptions[0]
+        body = re.sub(r"；上次成功构建值：[^；]*", "", description.group(2))
+        label = f"上次成功构建值：{value}{unit}"
+        body = body.replace("；留空时", f"；{label}；留空时", 1)
+        if body == description.group(2):
+            raise SystemExit(
+                f"Could not insert successful value into workflow_dispatch description: {input_name}"
+            )
+        newline = description.group(3) or ""
+        replacement = description.group(1) + body + newline
+        block = block[:description.start()] + replacement + block[description.end():]
+        return text[:match.start()] + block + text[block_end:]
+
+    for input_name, value, unit in (
+        ("kernel_partsize", dispatch_defaults["kernel_partsize"], " MiB"),
+        ("rootfs_partsize", dispatch_defaults["rootfs_partsize"], " MiB"),
+        ("lan_ip", dispatch_defaults["lan_ip"], ""),
+    ):
+        workflow = update_dispatch_description(workflow, input_name, value, unit)
     workflow_path.write_text(workflow, encoding="utf-8")
 
     print(
