@@ -787,8 +787,9 @@ jobs:
         continue-on-error: true
         env:
           GH_TOKEN: ${{ secrets.PERSON_TOKEN }}
+        working-directory: /home/ubuntu/lede
         shell: bash
-        run: python3 .github/ci/lede-toolchain-cache.py restore
+        run: python3 "$GITHUB_WORKSPACE/.github/ci/lede-toolchain-cache.py" restore
 
 
       - name: 在当前 Runner 完成 LEDE 完整原生编译
