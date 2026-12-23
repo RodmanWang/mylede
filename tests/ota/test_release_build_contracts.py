@@ -83,7 +83,11 @@ class ReleaseBuildContractTests(unittest.TestCase):
                 workflow,
             )
             self.assertIsNotNone(block, f"missing workflow_dispatch input {input_name}")
-            self.assertRegex(block.group(1), r"(?m)^        default: ''\s*$")
+            self.assertRegex(
+                block.group(1),
+                rf"(?m)^        default: '{state[state_key]}'\s*$",
+            )
+            self.assertIn(f"当前上次成功构建值：{state[state_key]} MiB", block.group(1))
 
         self.assertIn("id: last_partition_defaults", workflow)
         self.assertIn("build-config/last-successful-partition-layout.json", workflow)
@@ -113,6 +117,11 @@ class ReleaseBuildContractTests(unittest.TestCase):
         self.assertNotIn("|| '256'", workflow)
         self.assertNotIn("|| '4096'", workflow)
         self.assertIn("LAN_IP: ${{ inputs.lan_ip || steps.last_lan_defaults.outputs.lan_ip }}", workflow)
+        lan_state = json.loads((ROOT / "build-config/last-successful-lan-address.json").read_text(encoding="utf-8"))
+        lan_block = re.search(r"(?ms)^      lan_ip:\n(.*?)(?=^      [a-z_]+:|\Z)", workflow)
+        self.assertIsNotNone(lan_block, "missing workflow_dispatch input lan_ip")
+        self.assertIn(f"default: '{lan_state['lan_ip']}'", lan_block.group(1))
+        self.assertIn(f"当前上次成功构建值：{lan_state['lan_ip']}", lan_block.group(1))
         self.assertIn('requested = sys.argv[2].strip() or upstream', workflow)
         self.assertNotIn("needs.source_check.outputs.", workflow)
         self.assertIn("scripts/update-build-partition-defaults.py", workflow)
