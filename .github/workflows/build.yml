@@ -9,15 +9,15 @@ on:
         required: false
         default: ''
       kernel_partsize:
-        description: 内核分区大小（MiB）；默认沿用上次成功构建值（上次成功 Manifest 记录）；上游源码默认值见本次 Actions 运行摘要；无历史记录时初始本地回退值为 256 MiB
+        description: 内核分区大小（MiB）；留空时默认沿用上次成功构建值（上次成功 Manifest 记录）；无历史记录时采用本次锁定 LEDE 源码的上游默认值
         type: string
         required: false
-        default: '256'
+        default: ''
       rootfs_partsize:
-        description: 根文件系统分区大小（MiB）；默认沿用上次成功构建值（上次成功 Manifest 记录）；上游源码默认值见本次 Actions 运行摘要；无历史记录时初始本地回退值为 4096 MiB
+        description: 根文件系统分区大小（MiB）；留空时默认沿用上次成功构建值（上次成功 Manifest 记录）；无历史记录时采用本次锁定 LEDE 源码的上游默认值
         type: string
         required: false
-        default: '4096'
+        default: ''
       lan_ip:
         description: 自定义 LAN 地址（仅 RFC1918 私有 IPv4 有效；上游源码默认为 192.168.1.1（上次成功 Manifest 记录）；手动输入后立即保存为下次默认值）
         type: string
@@ -132,19 +132,14 @@ jobs:
         env:
           BUILD_TARGET: x86_64
           KERNEL_VERSION: ${{ inputs.kernel_version }}
-          KERNEL_PARTSIZE: ${{ inputs.kernel_partsize || steps.last_partition_defaults.outputs.kernel_partsize || '256' }}
-          ROOTFS_PARTSIZE: ${{ inputs.rootfs_partsize || steps.last_partition_defaults.outputs.rootfs_partsize || '4096' }}
+          REQUESTED_KERNEL_PARTSIZE: ${{ inputs.kernel_partsize }}
+          REQUESTED_ROOTFS_PARTSIZE: ${{ inputs.rootfs_partsize }}
+          LAST_KERNEL_PARTSIZE: ${{ steps.last_partition_defaults.outputs.kernel_partsize }}
+          LAST_ROOTFS_PARTSIZE: ${{ steps.last_partition_defaults.outputs.rootfs_partsize }}
           LAN_IP: ${{ inputs.lan_ip || steps.last_lan_defaults.outputs.lan_ip }}
         shell: bash
         run: |
           set -Eeuo pipefail
-
-          python3 - "$KERNEL_PARTSIZE" "$ROOTFS_PARTSIZE" <<'PY'
-          import re, sys
-          for name, value in zip(("KERNEL_PARTSIZE", "ROOTFS_PARTSIZE"), sys.argv[1:]):
-              if not re.fullmatch(r"[1-9][0-9]*", value):
-                  raise SystemExit(f"{name} 必须是大于 0 的整数 MB，当前值：{value!r}")
-          PY
 
           LEDE_URL='https://github.com/coolsnowwolf/lede.git'
           LEDE_REF="$(git ls-remote --symref "$LEDE_URL" HEAD | awk '$1 == "ref:" && $3 == "HEAD" {print $2; exit}')"
@@ -174,6 +169,66 @@ jobs:
             echo '::error::完整 LEDE 源码未能固定到预检提交。'
             exit 1
           }
+
+          # Resolve partition sizes only after the exact LEDE commit is checked out.
+          # Priority: explicit dispatch input > last successful Manifest > pinned upstream Kconfig default.
+          python3 - "$LEDE_PREFLIGHT_REPO/config/Config-images.in" <<'PY'
+          import os, re, sys
+          from pathlib import Path
+
+          source = Path(sys.argv[1])
+          lines = source.read_text(encoding="utf-8").splitlines()
+          def upstream_default(symbol):
+              headers = [i for i, line in enumerate(lines)
+                         if re.fullmatch(r"\\s*config\\s+" + re.escape(symbol) + r"\\s*", line)]
+              if len(headers) != 1:
+                  raise SystemExit(f"{symbol}: expected one Kconfig definition, found {len(headers)}")
+              start = headers[0] + 1
+              end = next((i for i in range(start, len(lines))
+                          if re.match(r"\\s*(?:config|menuconfig)\\s+", lines[i])), len(lines))
+              defaults = []
+              for line in lines[start:end]:
+                  active = line.split("#", 1)[0].strip()
+                  match = re.fullmatch(r"default\\s+([0-9]+)(?:\\s+if\\s+(.*))?", active)
+                  if match:
+                      defaults.append((int(match.group(1)), match.group(2)))
+              selected = next((value for value, condition in defaults
+                               if condition and "TARGET_x86" in condition.split()), None)
+              if selected is None:
+                  selected = next((value for value, condition in defaults if condition is None), None)
+              if selected is None or selected <= 0:
+                  raise SystemExit(f"{symbol}: cannot resolve a positive upstream default")
+              return selected
+
+          def resolve(name, requested, previous, upstream):
+              if requested.strip():
+                  value, source = requested.strip(), "本次手动输入"
+              elif previous.strip():
+                  value, source = previous.strip(), "上次成功 Manifest"
+              else:
+                  value, source = str(upstream), "锁定 LEDE 源码默认值"
+              if not re.fullmatch(r"[1-9][0-9]*", value):
+                  raise SystemExit(f"{name} must be a positive integer MiB, got {value!r}")
+              print(f"{name}={value} MiB（{source}）")
+              return value
+
+          kernel_default = upstream_default("TARGET_KERNEL_PARTSIZE")
+          rootfs_default = upstream_default("TARGET_ROOTFS_PARTSIZE")
+          kernel = resolve("KERNEL_PARTSIZE", os.environ.get("REQUESTED_KERNEL_PARTSIZE", ""),
+                           os.environ.get("LAST_KERNEL_PARTSIZE", ""), kernel_default)
+          rootfs = resolve("ROOTFS_PARTSIZE", os.environ.get("REQUESTED_ROOTFS_PARTSIZE", ""),
+                           os.environ.get("LAST_ROOTFS_PARTSIZE", ""), rootfs_default)
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+              output.write(f"kernel_partsize={kernel}\\n")
+              output.write(f"rootfs_partsize={rootfs}\\n")
+              output.write(f"upstream_kernel_partsize={kernel_default}\\n")
+              output.write(f"upstream_rootfs_partsize={rootfs_default}\\n")
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
+              summary.write("### x86 分区参数解析\\n")
+              summary.write(f"- 内核分区：上游默认 **{kernel_default} MiB**；本次采用 **{kernel} MiB**\\n")
+              summary.write(f"- 根文件系统分区：上游默认 **{rootfs_default} MiB**；本次采用 **{rootfs} MiB**\\n")
+              summary.write("- 优先级：本次手动输入 > 上次成功 Manifest > 锁定 LEDE 源码默认值。\\n")
+          PY
 
           readarray -t LAN_VALUES < <(python3 - "$LEDE_PREFLIGHT_REPO/package/base-files/files/bin/config_generate" "$LAN_IP" <<'PY'
           import ipaddress, sys
@@ -650,8 +705,8 @@ jobs:
         id: prepare_scripts
         env:
           KERNEL_VERSION: ${{ inputs.kernel_version }}
-          KERNEL_PARTSIZE: ${{ inputs.kernel_partsize || steps.last_partition_defaults.outputs.kernel_partsize || '256' }}
-          ROOTFS_PARTSIZE: ${{ inputs.rootfs_partsize || steps.last_partition_defaults.outputs.rootfs_partsize || '4096' }}
+          KERNEL_PARTSIZE: ${{ steps.detect.outputs.kernel_partsize }}
+          ROOTFS_PARTSIZE: ${{ steps.detect.outputs.rootfs_partsize }}
           CHANGE_LAN_IP: ${{ steps.detect.outputs.change_lan_ip }}
           LAN_IP: ${{ steps.detect.outputs.lan_ip }}
         shell: bash
@@ -750,8 +805,8 @@ jobs:
       - name: 准备 feeds 与最终 LEDE 编译配置
         if: steps.decision.outputs.skip_build != 'true'
         env:
-          KERNEL_PARTSIZE: ${{ inputs.kernel_partsize || steps.last_partition_defaults.outputs.kernel_partsize || '256' }}
-          ROOTFS_PARTSIZE: ${{ inputs.rootfs_partsize || steps.last_partition_defaults.outputs.rootfs_partsize || '4096' }}
+          KERNEL_PARTSIZE: ${{ steps.detect.outputs.kernel_partsize }}
+          ROOTFS_PARTSIZE: ${{ steps.detect.outputs.rootfs_partsize }}
         shell: bash
         run: |
           set -Eeuo pipefail
@@ -763,8 +818,8 @@ jobs:
         if: steps.decision.outputs.skip_build != 'true'
         id: firmware_build
         env:
-          KERNEL_PARTSIZE: ${{ inputs.kernel_partsize || steps.last_partition_defaults.outputs.kernel_partsize || '256' }}
-          ROOTFS_PARTSIZE: ${{ inputs.rootfs_partsize || steps.last_partition_defaults.outputs.rootfs_partsize || '4096' }}
+          KERNEL_PARTSIZE: ${{ steps.detect.outputs.kernel_partsize }}
+          ROOTFS_PARTSIZE: ${{ steps.detect.outputs.rootfs_partsize }}
         shell: bash
         run: |
           set -Eeuo pipefail
@@ -870,8 +925,8 @@ jobs:
         env:
           BUILD_TARGET: x86_64
           KERNEL_VERSION: ${{ inputs.kernel_version }}
-          KERNEL_PARTSIZE: ${{ inputs.kernel_partsize || steps.last_partition_defaults.outputs.kernel_partsize || '256' }}
-          ROOTFS_PARTSIZE: ${{ inputs.rootfs_partsize || steps.last_partition_defaults.outputs.rootfs_partsize || '4096' }}
+          KERNEL_PARTSIZE: ${{ steps.detect.outputs.kernel_partsize }}
+          ROOTFS_PARTSIZE: ${{ steps.detect.outputs.rootfs_partsize }}
           LAN_IP: ${{ steps.detect.outputs.lan_ip }}
           UPSTREAM_LAN_IP: ${{ steps.detect.outputs.upstream_lan_ip }}
           CHANGE_LAN_IP: ${{ steps.detect.outputs.change_lan_ip }}
@@ -1018,8 +1073,8 @@ jobs:
           MINISIGN_VERSION: ${{ steps.plugin_source_revisions.outputs.minisign_version }}
           MINISIGN_SHA256: ${{ steps.plugin_source_revisions.outputs.minisign_sha256 }}
           BUILD_TARGET: x86_64
-          KERNEL_PARTSIZE: ${{ inputs.kernel_partsize || steps.last_partition_defaults.outputs.kernel_partsize || '256' }}
-          ROOTFS_PARTSIZE: ${{ inputs.rootfs_partsize || steps.last_partition_defaults.outputs.rootfs_partsize || '4096' }}
+          KERNEL_PARTSIZE: ${{ steps.detect.outputs.kernel_partsize }}
+          ROOTFS_PARTSIZE: ${{ steps.detect.outputs.rootfs_partsize }}
           UPSTREAM_KERNEL_PARTSIZE: ${{ steps.partition_defaults.outputs.kernel_partsize }}
           UPSTREAM_ROOTFS_PARTSIZE: ${{ steps.partition_defaults.outputs.rootfs_partsize }}
           USES_BOOT_PART: ${{ steps.partition_defaults.outputs.uses_boot_part }}
