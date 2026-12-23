@@ -35,8 +35,8 @@ bash "$SCRIPT_DIR/resolve-local-source-lock.sh" "$TOPDIR" "$SOURCE_LOCK"
 
 echo "========== 清理临时配置并重新生成 x86_64 编译配置 =========="
 
-# bd.sh 已经按顺序执行完 feeds 和源码配置；这里仅负责正式固件构建前
-# 清理旧临时配置、生成 .config、应用 Actions 输入的分区大小并启动完整编译。
+# 01 至 06 号准备脚本已经完成 feeds 和源码配置；这里清理旧临时配置，
+# 由上游 Kconfig 生成 .config 并校验 Actions 参数，不再直接改写分区配置。
 rm -rf -- "$TOPDIR/tmp"
 rm -f -- "$TOPDIR/.config"
 
