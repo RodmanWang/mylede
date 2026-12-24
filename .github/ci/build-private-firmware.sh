@@ -407,7 +407,7 @@ export MYUPDATE_PACKAGE_VERSION="${MYUPDATE_PACKAGE_VERSION:-$(date -u +'%y%m%d%
 PRIVATE_BUILD_STARTED=1
 PRIVATE_BUILD_LOG="$RUNNER_TEMP/private-full-build.log"
 if bash "$BUILD_SCRIPTS_DIR/07-build.sh" --prepare > "$PRIVATE_BUILD_LOG" 2>&1 \
-    && bash "$BUILD_SCRIPTS_DIR/08-compile.sh" >> "$PRIVATE_BUILD_LOG" 2>&1; then
+    && MYLEDE_FORCE_CORE_REBUILD=1 bash "$BUILD_SCRIPTS_DIR/08-compile.sh" >> "$PRIVATE_BUILD_LOG" 2>&1; then
   log "Private configuration regeneration and full compile completed through 07-build.sh and 08-compile.sh."
 else
   BUILD_STATUS=$?
