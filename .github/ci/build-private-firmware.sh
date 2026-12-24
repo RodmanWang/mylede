@@ -427,11 +427,6 @@ else
   fi
 fi
 chmod 600 "$PRIVATE_BUILD_LOG"
-# Keep a copy in the private release staging area. The original stays private
-# on the runner and is removed by the EXIT cleanup after the release upload.
-PRIVATE_BUILD_LOG_ASSET="$PRIVATE_INPUT/private-build.log"
-cp -f "$PRIVATE_BUILD_LOG" "$PRIVATE_BUILD_LOG_ASSET"
-chmod 600 "$PRIVATE_BUILD_LOG_ASSET"
 CURRENT_CONFIG_SHA="$(sha256sum "$TOPDIR/.config" | awk '{print $1}')"
 [[ "$CURRENT_CONFIG_SHA" == "$PUBLIC_CONFIG_SHA" ]] || fail "The .config changed during the private full build"
 
@@ -439,6 +434,13 @@ mapfile -t PRIVATE_IMAGES < <(find "$TARGET_DIR" -maxdepth 1 -type f -name 'open
 (( ${#PRIVATE_IMAGES[@]} == 1 )) || fail "Expected exactly one rebuilt private EFI image, found ${#PRIVATE_IMAGES[@]}"
 rm -rf "$PRIVATE_INPUT"
 mkdir -p "$PRIVATE_INPUT"
+
+# Create the release staging directory before copying the private build log.
+# Keep the original log private on the runner for the EXIT cleanup.
+PRIVATE_BUILD_LOG_ASSET="$PRIVATE_INPUT/private-build.log"
+cp -f "$PRIVATE_BUILD_LOG" "$PRIVATE_BUILD_LOG_ASSET"
+chmod 600 "$PRIVATE_BUILD_LOG_ASSET"
+
 PRIVATE_IMAGE="$PRIVATE_INPUT/openwrt-x86-64-generic-squashfs-combined-efi.img.gz"
 cp -f "${PRIVATE_IMAGES[0]}" "$PRIVATE_IMAGE"
 [[ -s "$PRIVATE_IMAGE" ]] || fail "Private firmware image is empty"
