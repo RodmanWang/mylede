@@ -424,10 +424,10 @@ lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
 
 # Redact credentials before selecting or printing any diagnostic context.
 patterns = [
-    (re.compile(r"(https?://)[^/@\\s:]+:[^/@\\s]+@"), r"\\1[REDACTED]@"),
-    (re.compile(r"(?i)((?:password|passwd|token|secret|authorization|private[_-]?key|api[_-]?key)\\s*[:=]\\s*)\\S+"), r"\\1[REDACTED]"),
-    (re.compile(r"(?i)(Bearer\\s+)\\S+"), r"\\1[REDACTED]"),
-    (re.compile(r"\\b(?:gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,})\\b"), "[REDACTED]"),
+    (re.compile(r"(https?://)[^/@\s:]+:[^/@\s]+@"), r"\1[REDACTED]@"),
+    (re.compile(r"(?i)((?:password|passwd|token|secret|authorization|private[_-]?key|api[_-]?key)\s*[:=]\s*)\S+"), r"\1[REDACTED]"),
+    (re.compile(r"(?i)(Bearer\s+)\S+"), r"\1[REDACTED]"),
+    (re.compile(r"\b(?:gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,})\b"), "[REDACTED]"),
 ]
 def sanitize(line):
     for pattern, replacement in patterns:
@@ -436,9 +436,9 @@ def sanitize(line):
 
 safe = [sanitize(line) for line in lines]
 failure = re.compile(
-    r"(?:fatal error:|\\berror:|undefined reference|"
+    r"(?:fatal error:|\berror:|undefined reference|"
     r"FAILED:|No rule to make target|No such file or directory|"
-    r"make(?:\\[\\d+\\])?: \\*\\*\\*)",
+    r"make(?:\[\d+\])?: \*\*\*)",
     re.IGNORECASE,
 )
 # Show context around the earliest actionable failures, not only the final
@@ -486,10 +486,10 @@ lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
 
 # Redact credentials before selecting or printing any diagnostic context.
 patterns = [
-    (re.compile(r"(https?://)[^/@\\s:]+:[^/@\\s]+@"), r"\\1[REDACTED]@"),
-    (re.compile(r"(?i)((?:password|passwd|token|secret|authorization|private[_-]?key|api[_-]?key)\\s*[:=]\\s*)\\S+"), r"\\1[REDACTED]"),
-    (re.compile(r"(?i)(Bearer\\s+)\\S+"), r"\\1[REDACTED]"),
-    (re.compile(r"\\b(?:gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,})\\b"), "[REDACTED]"),
+    (re.compile(r"(https?://)[^/@\s:]+:[^/@\s]+@"), r"\1[REDACTED]@"),
+    (re.compile(r"(?i)((?:password|passwd|token|secret|authorization|private[_-]?key|api[_-]?key)\s*[:=]\s*)\S+"), r"\1[REDACTED]"),
+    (re.compile(r"(?i)(Bearer\s+)\S+"), r"\1[REDACTED]"),
+    (re.compile(r"\b(?:gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,})\b"), "[REDACTED]"),
 ]
 def sanitize(line):
     for pattern, replacement in patterns:
@@ -498,9 +498,9 @@ def sanitize(line):
 
 safe = [sanitize(line) for line in lines]
 failure = re.compile(
-    r"(?:fatal error:|\\berror:|undefined reference|"
+    r"(?:fatal error:|\berror:|undefined reference|"
     r"FAILED:|No rule to make target|No such file or directory|"
-    r"make(?:\\[\\d+\\])?: \\*\\*\\*)",
+    r"make(?:\[\d+\])?: \*\*\*)",
     re.IGNORECASE,
 )
 # Show context around the earliest actionable failures, not only the final
