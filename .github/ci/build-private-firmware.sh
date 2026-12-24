@@ -414,10 +414,14 @@ else
   chmod 600 "$PRIVATE_BUILD_LOG" 2>/dev/null || true
   echo "::group::Private build failure: $BUILD_PHASE"
   echo "Exit code: $BUILD_STATUS"
-  tail -n 160 "$PRIVATE_BUILD_LOG" | sed -E \
-    -e 's#(https?://)[^/@[:space:]]+:[^/@[:space:]]+@#\1[REDACTED]@#g' \
-    -e 's/((password|passwd|token|secret|authorization|private[_-]?key|api[_-]?key)[[:space:]"'"']*[:=][[:space:]"'"']*)[^[:space:]"'"']+/\1[REDACTED]/Ig' \
-    -e 's/(Bearer[[:space:]]+)[A-Za-z0-9._~+\/-]+=*/\1[REDACTED]/Ig'
+  tail -n 160 "$PRIVATE_BUILD_LOG" | python3 -c '
+import re, sys
+for line in sys.stdin:
+    line = re.sub(r"(https?://)[^/@\\s:]+:[^/@\\s]+@", r"\\1[REDACTED]@", line)
+    line = re.sub(r"(?i)((?:password|passwd|token|secret|authorization|private[_-]?key|api[_-]?key)\\s*[:=]\\s*)\\S+", r"\\1[REDACTED]", line)
+    line = re.sub(r"(?i)(Bearer\\s+)\\S+", r"\\1[REDACTED]", line)
+    sys.stdout.write(line)
+'
   echo "::endgroup::"
   fail "Private configuration preparation failed with exit code $BUILD_STATUS."
 fi
@@ -430,10 +434,14 @@ else
   chmod 600 "$PRIVATE_BUILD_LOG" 2>/dev/null || true
   echo "::group::Private build failure: $BUILD_PHASE"
   echo "Exit code: $BUILD_STATUS"
-  tail -n 160 "$PRIVATE_BUILD_LOG" | sed -E \
-    -e 's#(https?://)[^/@[:space:]]+:[^/@[:space:]]+@#\1[REDACTED]@#g' \
-    -e 's/((password|passwd|token|secret|authorization|private[_-]?key|api[_-]?key)[[:space:]"'"']*[:=][[:space:]"'"']*)[^[:space:]"'"']+/\1[REDACTED]/Ig' \
-    -e 's/(Bearer[[:space:]]+)[A-Za-z0-9._~+\/-]+=*/\1[REDACTED]/Ig'
+  tail -n 160 "$PRIVATE_BUILD_LOG" | python3 -c '
+import re, sys
+for line in sys.stdin:
+    line = re.sub(r"(https?://)[^/@\\s:]+:[^/@\\s]+@", r"\\1[REDACTED]@", line)
+    line = re.sub(r"(?i)((?:password|passwd|token|secret|authorization|private[_-]?key|api[_-]?key)\\s*[:=]\\s*)\\S+", r"\\1[REDACTED]", line)
+    line = re.sub(r"(?i)(Bearer\\s+)\\S+", r"\\1[REDACTED]", line)
+    sys.stdout.write(line)
+'
   echo "::endgroup::"
   fail "Private boot-critical rebuild or full compilation failed with exit code $BUILD_STATUS."
 fi
