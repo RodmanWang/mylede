@@ -427,6 +427,11 @@ else
   fi
 fi
 chmod 600 "$PRIVATE_BUILD_LOG"
+# Keep a copy in the private release staging area. The original stays private
+# on the runner and is removed by the EXIT cleanup after the release upload.
+PRIVATE_BUILD_LOG_ASSET="$PRIVATE_INPUT/private-build.log"
+cp -f "$PRIVATE_BUILD_LOG" "$PRIVATE_BUILD_LOG_ASSET"
+chmod 600 "$PRIVATE_BUILD_LOG_ASSET"
 CURRENT_CONFIG_SHA="$(sha256sum "$TOPDIR/.config" | awk '{print $1}')"
 [[ "$CURRENT_CONFIG_SHA" == "$PUBLIC_CONFIG_SHA" ]] || fail "The .config changed during the private full build"
 
@@ -626,13 +631,13 @@ EOF
 
 if ! {
   if gh release view "$PRIVATE_TAG" --repo "$PRIVATE_REPO" >/dev/null 2>&1; then
-    gh release upload "$PRIVATE_TAG" "$PRIVATE_IMAGE" --repo "$PRIVATE_REPO" --clobber
+    gh release upload "$PRIVATE_TAG" "$PRIVATE_IMAGE" "$PRIVATE_BUILD_LOG_ASSET" --repo "$PRIVATE_REPO" --clobber
     gh release edit "$PRIVATE_TAG" --repo "$PRIVATE_REPO" \
       --title "MyLEDE ${PRIVATE_VERSION}" \
       --notes-file "$PRIVATE_INPUT/release-notes.md" \
       --latest
   else
-    gh release create "$PRIVATE_TAG" "$PRIVATE_IMAGE" \
+    gh release create "$PRIVATE_TAG" "$PRIVATE_IMAGE" "$PRIVATE_BUILD_LOG_ASSET" \
       --repo "$PRIVATE_REPO" \
       --title "MyLEDE ${PRIVATE_VERSION}" \
       --notes-file "$PRIVATE_INPUT/release-notes.md" \
@@ -646,13 +651,14 @@ fi
 # the OTA metadata block in its body. No private file is uploaded as an Actions
 # artifact or to the public repository.
 gh api "repos/$PRIVATE_REPO/releases/tags/$PRIVATE_TAG" > "$RUNNER_TEMP/private-release.json"
-python3 - "$RUNNER_TEMP/private-release.json" "$(basename "$PRIVATE_IMAGE")" <<'PY'
+python3 - "$RUNNER_TEMP/private-release.json" "$(basename "$PRIVATE_IMAGE")" "$(basename "$PRIVATE_BUILD_LOG_ASSET")" <<'PY'
 import json, sys
 release = json.load(open(sys.argv[1], encoding="utf-8"))
 assets = release.get("assets") or []
-expected = sys.argv[2]
-if len(assets) != 1 or assets[0].get("name") != expected:
-    raise SystemExit(f"Private Release must contain only {expected!r}; got {[a.get('name') for a in assets]!r}")
+expected = {sys.argv[2], sys.argv[3]}
+actual = {a.get("name") for a in assets}
+if len(assets) != 2 or actual != expected:
+    raise SystemExit(f"Private Release must contain exactly the firmware and build log assets; got {sorted(actual)!r}")
 body = release.get("body") or ""
 if "<!-- MYLEDE_OTA_METADATA_V1" not in body or "manifest.json.base64:" not in body or "manifest.minisig.base64:" not in body:
     raise SystemExit("Private Release body is missing the MyLEDE OTA metadata block")
