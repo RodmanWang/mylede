@@ -556,7 +556,7 @@ jobs:
       - name: 判断本次编译与发布范围
         id: decision
         env:
-          BUILD_MODE: ${{ inputs.build_mode }}
+          BUILD_MODE: ${{ inputs.build_mode || 'public_and_private' }}
         shell: bash
         run: |
           set -Eeuo pipefail
