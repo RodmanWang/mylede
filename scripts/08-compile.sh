@@ -23,6 +23,18 @@ if [[ "${TOOLCHAIN_CACHE_HIT:-false}" != "true" \
         stage "$TOOLCHAIN_CACHE_TOOLCHAIN" "$TOOLCHAIN_CACHE_ASSET"
 fi
 
+# The private build reuses the public build tree after regenerating .config/tmp.
+# Rebuild the boot-critical userspace components against the current private
+# configuration and staged toolchain before the full firmware make. This is
+# opt-in so the public build path and local builds remain unchanged.
+if [[ "${MYLEDE_FORCE_CORE_REBUILD:-0}" == "1" ]]; then
+    echo "========== 强制重建私有固件启动核心组件（libubox / ubus / procd） =========="
+    make -B V=s \
+        package/libs/libubox/compile \
+        package/system/ubus/compile \
+        package/system/procd/compile
+fi
+
 if make V=s -j"$JOBS" -l6; then
     echo "并行编译（-j$JOBS -l6）成功。"
 else
