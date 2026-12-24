@@ -406,15 +406,47 @@ export MYUPDATE_PACKAGE_VERSION="${MYUPDATE_PACKAGE_VERSION:-$(date -u +'%y%m%d%
 
 PRIVATE_BUILD_STARTED=1
 PRIVATE_BUILD_LOG="$RUNNER_TEMP/private-full-build.log"
-if bash "$BUILD_SCRIPTS_DIR/07-build.sh" --prepare > "$PRIVATE_BUILD_LOG" 2>&1 \
-    && MYLEDE_FORCE_CORE_REBUILD=1 bash "$BUILD_SCRIPTS_DIR/08-compile.sh" >> "$PRIVATE_BUILD_LOG" 2>&1; then
-  log "Private configuration regenerated; boot-critical userspace components were force-rebuilt after toolchain-cache staging."
+BUILD_PHASE="configuration preparation (07-build.sh --prepare)"
+if bash "$BUILD_SCRIPTS_DIR/07-build.sh" --prepare > "$PRIVATE_BUILD_LOG" 2>&1; then
+  log "Private configuration preparation passed."
 else
   BUILD_STATUS=$?
   chmod 600 "$PRIVATE_BUILD_LOG" 2>/dev/null || true
-  fail "Private configuration preparation or full compile failed with exit code $BUILD_STATUS; the complete diagnostic log remains private on the ephemeral runner."
+  echo "::group::Private build failure: $BUILD_PHASE"
+  echo "Exit code: $BUILD_STATUS"
+  tail -n 160 "$PRIVATE_BUILD_LOG" | python3 -c '
+import re, sys
+for line in sys.stdin:
+    line = re.sub(r"(https?://)[^/@\\s:]+:[^/@\\s]+@", r"\\1[REDACTED]@", line)
+    line = re.sub(r"(?i)((?:password|passwd|token|secret|authorization|private[_-]?key|api[_-]?key)\\s*[:=]\\s*)\\S+", r"\\1[REDACTED]", line)
+    line = re.sub(r"(?i)(Bearer\\s+)\\S+", r"\\1[REDACTED]", line)
+    sys.stdout.write(line)
+'
+  echo "::endgroup::"
+  fail "Private configuration preparation failed with exit code $BUILD_STATUS."
+fi
+
+BUILD_PHASE="boot-critical component rebuild and full compilation (08-compile.sh)"
+if MYLEDE_FORCE_CORE_REBUILD=1 bash "$BUILD_SCRIPTS_DIR/08-compile.sh" >> "$PRIVATE_BUILD_LOG" 2>&1; then
+  log "Private full compilation passed."
+else
+  BUILD_STATUS=$?
+  chmod 600 "$PRIVATE_BUILD_LOG" 2>/dev/null || true
+  echo "::group::Private build failure: $BUILD_PHASE"
+  echo "Exit code: $BUILD_STATUS"
+  tail -n 160 "$PRIVATE_BUILD_LOG" | python3 -c '
+import re, sys
+for line in sys.stdin:
+    line = re.sub(r"(https?://)[^/@\\s:]+:[^/@\\s]+@", r"\\1[REDACTED]@", line)
+    line = re.sub(r"(?i)((?:password|passwd|token|secret|authorization|private[_-]?key|api[_-]?key)\\s*[:=]\\s*)\\S+", r"\\1[REDACTED]", line)
+    line = re.sub(r"(?i)(Bearer\\s+)\\S+", r"\\1[REDACTED]", line)
+    sys.stdout.write(line)
+'
+  echo "::endgroup::"
+  fail "Private boot-critical rebuild or full compilation failed with exit code $BUILD_STATUS."
 fi
 chmod 600 "$PRIVATE_BUILD_LOG"
+
 
 mapfile -t PRIVATE_IMAGES < <(find "$TARGET_DIR" -maxdepth 1 -type f -name 'openwrt-x86-64-generic-squashfs-combined-efi.img.gz' -print | sort)
 (( ${#PRIVATE_IMAGES[@]} == 1 )) || fail "Expected exactly one rebuilt private EFI image, found ${#PRIVATE_IMAGES[@]}"
