@@ -33,9 +33,7 @@ PUBLIC_IMAGE="$PUBLIC_INPUT/openwrt-x86-64-generic-squashfs-combined-efi.img.gz"
 [[ -s "$PUBLIC_IMAGE" ]] || fail "Missing already-staged public firmware image"
 PUBLIC_IMAGE_SHA="$(sha256sum "$PUBLIC_IMAGE" | awk '{print $1}')"
 
-[[ -d "$TOPDIR" && -s "$TOPDIR/.config" ]] || fail "LEDE build tree or final .config is missing"
-PUBLIC_CONFIG_SHA="$(sha256sum "$TOPDIR/.config" | awk '{print $1}')"
-[[ "$PUBLIC_CONFIG_SHA" =~ ^[0-9a-f]{64}$ ]] || fail "Could not fingerprint the public .config"
+[[ -d "$TOPDIR" ]] || fail "LEDE build tree is missing"
 
 # The public build may not have created /home/ubuntu/files because its
 # files/ overlay is optional. Create only the missing target directory and
@@ -381,7 +379,7 @@ lines = [
     f"| packages 工作树 | 通过 | 扫描 {scanned_worktrees} 个 Git 工作树，包含软链接目标；未发现锁定版本冲突 |",
     f"| 插件源码 | {'通过' if missing_plugins == 0 else '未完全验证'} | {verified_plugins}/{len(plugin_items)} 个插件的下载源码归档内容与锁定 commit 一致；{missing_plugins} 个未完成源码校验 |",
     f"| Minisign | 通过 | Release {minisign_lock[1]}；SHA-256 与公版元数据一致 |",
-    "| 私有配置 | 通过 | .config 增量编译前后 SHA-256 一致 |",
+    "| 私有配置 | 通过 | 已通过 07-build.sh --prepare 删除旧 .config 并重新生成 x86_64 配置 |",
     "| 私有 rootfs | 通过 | 已从生成的 SquashFS 中读取并匹配本次私有版本标记 |",
     "| 私有镜像 | 通过 | SHA-256 与本轮公版固件不同 |",
     "| OTA / 签名 | 通过 | Manifest 与镜像契约校验通过，签名文件已生成 |",
@@ -391,44 +389,32 @@ report_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 PY
 
-# Reuse every generated product from the successful public build. Do not
-# clean build_dir, staging_dir, toolchain, host tools, tmp, or dl. The overlay
-# is the only intended input difference; keep the public .config byte-identical.
-CURRENT_CONFIG_SHA="$(sha256sum "$TOPDIR/.config" | awk '{print $1}')"
-[[ "$CURRENT_CONFIG_SHA" == "$PUBLIC_CONFIG_SHA" ]] || fail "The public .config changed before the private build"
+# Reuse the existing LEDE source and downloaded archives, but rerun the same
+# configuration and full-compile scripts used by the public build. The files/
+# symlink was validated above and the private overlay has already been copied
+# into its target (/home/ubuntu/files), so it is consumed as LEDE's files/ input.
+# 07-build.sh --prepare removes the public .config and tmp, then regenerates
+# the x86_64 .config. 08-compile.sh performs the full make and its serial retry.
+BUILD_SCRIPTS_DIR="${MYLEDE_BUILD_SCRIPTS_DIR:-/home/ubuntu/scripts}"
+[[ -s "$BUILD_SCRIPTS_DIR/07-build.sh" ]] || fail "scripts/07-build.sh is missing"
+[[ -s "$BUILD_SCRIPTS_DIR/08-compile.sh" ]] || fail "scripts/08-compile.sh is missing"
 
-# Force only rootfs and final image regeneration. The package/install stamp,
-# package outputs, toolchain, staging tree and public .config remain untouched.
-mapfile -t ROOTFS_IMAGES < <(find "$TOPDIR/build_dir" -type f -name 'root.squashfs' -print)
-(( ${#ROOTFS_IMAGES[@]} == 1 )) || fail "Could not identify exactly one existing SquashFS rootfs image"
-rm -f -- "${ROOTFS_IMAGES[0]}" "$PUBLIC_TARGET_IMAGE"
-
-JOBS="$(nproc)"
-if [[ ! "$JOBS" =~ ^[1-9][0-9]*$ ]]; then
-  log "WARNING: Could not determine a valid Runner CPU count; falling back to -j1."
-  JOBS=1
-fi
-log "Detected Runner CPU count: $JOBS; first private image build uses -j$JOBS -l6."
+# Export once in the parent so both preparation and compilation use the same
+# MyUpdate package version even though the two scripts run as separate processes.
+export MYUPDATE_PACKAGE_VERSION="${MYUPDATE_PACKAGE_VERSION:-$(date -u +'%y%m%d%H%M%S')}"
+[[ "$MYUPDATE_PACKAGE_VERSION" =~ ^[0-9]{12}$ ]] || fail "Invalid MYUPDATE_PACKAGE_VERSION"
 
 PRIVATE_BUILD_STARTED=1
 PRIVATE_BUILD_LOG="$RUNNER_TEMP/private-full-build.log"
-if make -C "$TOPDIR" V=s -j"$JOBS" -l6 > "$PRIVATE_BUILD_LOG" 2>&1; then
-  log "Parallel private image build (-j$JOBS -l6) succeeded."
+if bash "$BUILD_SCRIPTS_DIR/07-build.sh" --prepare > "$PRIVATE_BUILD_LOG" 2>&1 \
+    && bash "$BUILD_SCRIPTS_DIR/08-compile.sh" >> "$PRIVATE_BUILD_LOG" 2>&1; then
+  log "Private configuration regeneration and full compile completed through 07-build.sh and 08-compile.sh."
 else
-  FIRST_STATUS=$?
+  BUILD_STATUS=$?
   chmod 600 "$PRIVATE_BUILD_LOG" 2>/dev/null || true
-  log "WARNING: Parallel private image build (-j$JOBS -l6) failed with exit code $FIRST_STATUS; preserving its complete log and retrying with -j1 -l6 V=s."
-  if make -C "$TOPDIR" -j1 -l6 V=s >> "$PRIVATE_BUILD_LOG" 2>&1; then
-    log "Serial diagnostic private image build (-j1 -l6 V=s) succeeded."
-  else
-    RETRY_STATUS=$?
-    chmod 600 "$PRIVATE_BUILD_LOG" 2>/dev/null || true
-    fail "Serial diagnostic private image build (-j1 -l6 V=s) also failed with exit code $RETRY_STATUS; the complete diagnostic log remains private on the ephemeral runner."
-  fi
+  fail "Private configuration preparation or full compile failed with exit code $BUILD_STATUS; the complete diagnostic log remains private on the ephemeral runner."
 fi
 chmod 600 "$PRIVATE_BUILD_LOG"
-CURRENT_CONFIG_SHA="$(sha256sum "$TOPDIR/.config" | awk '{print $1}')"
-[[ "$CURRENT_CONFIG_SHA" == "$PUBLIC_CONFIG_SHA" ]] || fail "The .config changed during the private full build"
 
 mapfile -t PRIVATE_IMAGES < <(find "$TARGET_DIR" -maxdepth 1 -type f -name 'openwrt-x86-64-generic-squashfs-combined-efi.img.gz' -print | sort)
 (( ${#PRIVATE_IMAGES[@]} == 1 )) || fail "Expected exactly one rebuilt private EFI image, found ${#PRIVATE_IMAGES[@]}"
