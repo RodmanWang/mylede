@@ -415,9 +415,9 @@ else
   echo "::group::Private build failure: $BUILD_PHASE"
   echo "Exit code: $BUILD_STATUS"
   tail -n 160 "$PRIVATE_BUILD_LOG" | sed -E \
-    -e 's#(https?://)[^/@[:space:]]+:[^/@[:space:]]+@#\\1[REDACTED]@#g' \
-    -e 's/((password|passwd|token|secret|authorization|private[_-]?key|api[_-]?key)[[:space:]"'"']*[:=][[:space:]"'"']*)[^[:space:]"'"']+/\\1[REDACTED]/Ig' \
-    -e 's/(Bearer[[:space:]]+)[A-Za-z0-9._~+\/-]+=*/\\1[REDACTED]/Ig'
+    -e 's#(https?://)[^/@[:space:]]+:[^/@[:space:]]+@#\1[REDACTED]@#g' \
+    -e 's/((password|passwd|token|secret|authorization|private[_-]?key|api[_-]?key)[[:space:]"'"']*[:=][[:space:]"'"']*)[^[:space:]"'"']+/\1[REDACTED]/Ig' \
+    -e 's/(Bearer[[:space:]]+)[A-Za-z0-9._~+\/-]+=*/\1[REDACTED]/Ig'
   echo "::endgroup::"
   fail "Private configuration preparation failed with exit code $BUILD_STATUS."
 fi
@@ -431,9 +431,9 @@ else
   echo "::group::Private build failure: $BUILD_PHASE"
   echo "Exit code: $BUILD_STATUS"
   tail -n 160 "$PRIVATE_BUILD_LOG" | sed -E \
-    -e 's#(https?://)[^/@[:space:]]+:[^/@[:space:]]+@#\\1[REDACTED]@#g' \
-    -e 's/((password|passwd|token|secret|authorization|private[_-]?key|api[_-]?key)[[:space:]"'"']*[:=][[:space:]"'"']*)[^[:space:]"'"']+/\\1[REDACTED]/Ig' \
-    -e 's/(Bearer[[:space:]]+)[A-Za-z0-9._~+\/-]+=*/\\1[REDACTED]/Ig'
+    -e 's#(https?://)[^/@[:space:]]+:[^/@[:space:]]+@#\1[REDACTED]@#g' \
+    -e 's/((password|passwd|token|secret|authorization|private[_-]?key|api[_-]?key)[[:space:]"'"']*[:=][[:space:]"'"']*)[^[:space:]"'"']+/\1[REDACTED]/Ig' \
+    -e 's/(Bearer[[:space:]]+)[A-Za-z0-9._~+\/-]+=*/\1[REDACTED]/Ig'
   echo "::endgroup::"
   fail "Private boot-critical rebuild or full compilation failed with exit code $BUILD_STATUS."
 fi
