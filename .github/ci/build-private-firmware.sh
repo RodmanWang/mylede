@@ -414,14 +414,56 @@ else
   chmod 600 "$PRIVATE_BUILD_LOG" 2>/dev/null || true
   echo "::group::Private build failure: $BUILD_PHASE"
   echo "Exit code: $BUILD_STATUS"
-  tail -n 160 "$PRIVATE_BUILD_LOG" | python3 -c '
-import re, sys
-for line in sys.stdin:
-    line = re.sub(r"(https?://)[^/@\\s:]+:[^/@\\s]+@", r"\\1[REDACTED]@", line)
-    line = re.sub(r"(?i)((?:password|passwd|token|secret|authorization|private[_-]?key|api[_-]?key)\\s*[:=]\\s*)\\S+", r"\\1[REDACTED]", line)
-    line = re.sub(r"(?i)(Bearer\\s+)\\S+", r"\\1[REDACTED]", line)
-    sys.stdout.write(line)
-'
+  python3 - "$PRIVATE_BUILD_LOG" <<'PY'
+import re
+import sys
+from pathlib import Path
+
+path = Path(sys.argv[1])
+lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+
+# Redact credentials before selecting or printing any diagnostic context.
+patterns = [
+    (re.compile(r"(https?://)[^/@\\s:]+:[^/@\\s]+@"), r"\\1[REDACTED]@"),
+    (re.compile(r"(?i)((?:password|passwd|token|secret|authorization|private[_-]?key|api[_-]?key)\\s*[:=]\\s*)\\S+"), r"\\1[REDACTED]"),
+    (re.compile(r"(?i)(Bearer\\s+)\\S+"), r"\\1[REDACTED]"),
+    (re.compile(r"\\b(?:gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,})\\b"), "[REDACTED]"),
+]
+def sanitize(line):
+    for pattern, replacement in patterns:
+        line = pattern.sub(replacement, line)
+    return line
+
+safe = [sanitize(line) for line in lines]
+failure = re.compile(
+    r"(?:fatal error:|\\berror:|undefined reference|"
+    r"FAILED:|No rule to make target|No such file or directory|"
+    r"make(?:\\[\\d+\\])?: \\*\\*\\*)",
+    re.IGNORECASE,
+)
+# Show context around the earliest actionable failures, not only the final
+# recursive make Error 2 summary. Cap output to keep Actions logs manageable.
+hits = [i for i, line in enumerate(safe) if failure.search(line)
+        and "include/toplevel.mk" not in line]
+selected = set()
+for index in hits[:24]:
+    selected.update(range(max(0, index - 3), min(len(safe), index + 4)))
+if len(selected) > 220:
+    selected = set(sorted(selected)[:220])
+if selected:
+    print("----- First actionable build-error context (secrets redacted) -----")
+    previous = -2
+    for index in sorted(selected):
+        if index > previous + 1:
+            print("...")
+        print(f"{index + 1}: {safe[index]}")
+        previous = index
+else:
+    print("No matching compiler/package error signature found in the private build log.")
+print("----- Sanitized final build-log tail -----")
+for index, line in enumerate(safe[-100:], start=max(1, len(safe) - 99)):
+    print(f"{index}: {line}")
+PY
   echo "::endgroup::"
   fail "Private configuration preparation failed with exit code $BUILD_STATUS."
 fi
@@ -434,14 +476,56 @@ else
   chmod 600 "$PRIVATE_BUILD_LOG" 2>/dev/null || true
   echo "::group::Private build failure: $BUILD_PHASE"
   echo "Exit code: $BUILD_STATUS"
-  tail -n 160 "$PRIVATE_BUILD_LOG" | python3 -c '
-import re, sys
-for line in sys.stdin:
-    line = re.sub(r"(https?://)[^/@\\s:]+:[^/@\\s]+@", r"\\1[REDACTED]@", line)
-    line = re.sub(r"(?i)((?:password|passwd|token|secret|authorization|private[_-]?key|api[_-]?key)\\s*[:=]\\s*)\\S+", r"\\1[REDACTED]", line)
-    line = re.sub(r"(?i)(Bearer\\s+)\\S+", r"\\1[REDACTED]", line)
-    sys.stdout.write(line)
-'
+  python3 - "$PRIVATE_BUILD_LOG" <<'PY'
+import re
+import sys
+from pathlib import Path
+
+path = Path(sys.argv[1])
+lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+
+# Redact credentials before selecting or printing any diagnostic context.
+patterns = [
+    (re.compile(r"(https?://)[^/@\\s:]+:[^/@\\s]+@"), r"\\1[REDACTED]@"),
+    (re.compile(r"(?i)((?:password|passwd|token|secret|authorization|private[_-]?key|api[_-]?key)\\s*[:=]\\s*)\\S+"), r"\\1[REDACTED]"),
+    (re.compile(r"(?i)(Bearer\\s+)\\S+"), r"\\1[REDACTED]"),
+    (re.compile(r"\\b(?:gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,})\\b"), "[REDACTED]"),
+]
+def sanitize(line):
+    for pattern, replacement in patterns:
+        line = pattern.sub(replacement, line)
+    return line
+
+safe = [sanitize(line) for line in lines]
+failure = re.compile(
+    r"(?:fatal error:|\\berror:|undefined reference|"
+    r"FAILED:|No rule to make target|No such file or directory|"
+    r"make(?:\\[\\d+\\])?: \\*\\*\\*)",
+    re.IGNORECASE,
+)
+# Show context around the earliest actionable failures, not only the final
+# recursive make Error 2 summary. Cap output to keep Actions logs manageable.
+hits = [i for i, line in enumerate(safe) if failure.search(line)
+        and "include/toplevel.mk" not in line]
+selected = set()
+for index in hits[:24]:
+    selected.update(range(max(0, index - 3), min(len(safe), index + 4)))
+if len(selected) > 220:
+    selected = set(sorted(selected)[:220])
+if selected:
+    print("----- First actionable build-error context (secrets redacted) -----")
+    previous = -2
+    for index in sorted(selected):
+        if index > previous + 1:
+            print("...")
+        print(f"{index + 1}: {safe[index]}")
+        previous = index
+else:
+    print("No matching compiler/package error signature found in the private build log.")
+print("----- Sanitized final build-log tail -----")
+for index, line in enumerate(safe[-100:], start=max(1, len(safe) - 99)):
+    print(f"{index}: {line}")
+PY
   echo "::endgroup::"
   fail "Private boot-critical rebuild or full compilation failed with exit code $BUILD_STATUS."
 fi
