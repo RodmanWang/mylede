@@ -28,7 +28,15 @@ fi
 # and cross toolchain, and before the full firmware compile starts.
 if [[ "${MYLEDE_FORCE_CORE_REBUILD:-0}" == "1" ]]; then
     echo "========== 强制重建私有固件启动核心组件（libubox / ubus / procd） =========="
-    make -B V=s \
+    # Do not use GNU make -B here: it also forces included makefiles to
+    # be remade and can recursively restart the top-level LEDE makefile until
+    # make aborts with include/toplevel.mk Error 2. Clean only these packages,
+    # then rebuild them in dependency order with normal makefile handling.
+    make V=s \
+        package/libs/libubox/clean \
+        package/system/ubus/clean \
+        package/system/procd/clean
+    make V=s \
         package/libs/libubox/compile \
         package/system/ubus/compile \
         package/system/procd/compile
