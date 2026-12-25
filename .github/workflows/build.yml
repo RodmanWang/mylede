@@ -1171,7 +1171,7 @@ jobs:
 
 
       - name: 下载预检阶段锁定的 Minisign 源码归档
-        if: success() && steps.decision.outputs.skip_public_publish != 'true'
+        if: success() && steps.decision.outputs.skip_build != 'true'
         uses: actions/download-artifact@v7
         with:
           name: 源码版本锁定清单
@@ -1179,7 +1179,7 @@ jobs:
 
 
       - name: 生成发布清单与 SHA256 校验值
-        if: success() && steps.decision.outputs.skip_public_publish != 'true'
+        if: success() && steps.decision.outputs.skip_build != 'true'
         id: release_meta
         shell: bash
         run: |
@@ -1290,7 +1290,7 @@ jobs:
 
 
       - name: 使用源码锁定版本构建 Minisign 签名工具
-        if: success() && (steps.decision.outputs.skip_public_publish != 'true' || (github.ref == 'refs/heads/main' && steps.decision.outputs.skip_build != 'true'))
+        if: success() && steps.decision.outputs.skip_build != 'true'
         shell: bash
         run: |
           set -Eeuo pipefail
