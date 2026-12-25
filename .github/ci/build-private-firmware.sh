@@ -73,6 +73,18 @@ restore_public_outputs() {
 }
 cleanup_private_step() {
   local status=$?
+  # Preserve a complete, credential-redacted diagnostic log on private-repo
+  # prerelease assets when the private build fails. The helper splits the log
+  # into ordered 2,500-line segments so no single asset is excessively large.
+  if [[ "$status" -ne 0 && "$PRIVATE_BUILD_STARTED" == 1 && -s "${PRIVATE_BUILD_LOG:-}" ]]; then
+    if bash "$GITHUB_WORKSPACE/.github/ci/publish-private-build-diagnostics.sh" \
+      "$PRIVATE_BUILD_LOG" "${BUILD_PHASE:-unknown}" "$status" \
+      "$GITHUB_RUN_ID" "${GITHUB_RUN_ATTEMPT:-1}" "$PRIVATE_REPO"; then
+      log "Segmented private build diagnostics saved to the private repository Release page."
+    else
+      echo "::warning::Could not publish segmented private build diagnostics; the original build exit code is preserved."
+    fi
+  fi
   rm -f "$KEY_FILE"
   if [[ -n "$TOKEN_TEST_REF" ]]; then
     gh api --method DELETE "repos/$PRIVATE_REPO/git/refs/$TOKEN_TEST_REF" >/dev/null 2>&1 || true
