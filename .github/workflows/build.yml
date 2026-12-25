@@ -1290,7 +1290,7 @@ jobs:
 
 
       - name: 使用源码锁定版本构建 Minisign 签名工具
-        if: success() && steps.decision.outputs.skip_public_publish != 'true'
+        if: success() && (steps.decision.outputs.skip_public_publish != 'true' || (github.ref == 'refs/heads/main' && steps.decision.outputs.skip_build != 'true'))
         shell: bash
         run: |
           set -Eeuo pipefail
