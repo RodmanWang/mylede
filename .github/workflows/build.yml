@@ -40,10 +40,7 @@ jobs:
     env:
       PRIVATE_REPO: RodmanWang/mylede-c
       GH_TOKEN: ${{ secrets.PERSON_TOKEN }}
-      RUN_ID: ${{ github.run_id }}
-      RUN_ATTEMPT: ${{ github.run_attempt }}
       KERNEL_VERSION: ${{ inputs.kernel_version }}
-      PRIVATE_PUBLISH_IMAGE: 'false'
       NPM_CONFIG_FUND: 'false'
       NPM_CONFIG_AUDIT: 'false'
 
