@@ -51,7 +51,9 @@ class ReleaseBuildContractTests(unittest.TestCase):
             "04-configure.sh", "06-clean-build.sh",
         ):
             self.assertIn(stage, script)
-        self.assertIn("private signing and release", PUBLISH.read_text(encoding="utf-8"))
+        publisher = PUBLISH.read_text(encoding="utf-8")
+        self.assertIn("MINISIGN_SECRET_KEY", publisher)
+        self.assertIn("gh release create", publisher)
 
     def test_private_version_marker_is_written_before_rootfs_build(self):
         script = DIRECT_BUILD.read_text(encoding="utf-8")
