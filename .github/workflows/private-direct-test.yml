@@ -1,0 +1,77 @@
+name: 私库直接注入完整编译测试
+
+on:
+  workflow_dispatch:
+    inputs:
+      kernel_version:
+        description: Linux 内核版本（留空自动选择）
+        type: string
+        required: false
+        default: ''
+      kernel_partsize:
+        description: Kernel 分区大小（MiB）
+        type: string
+        required: true
+        default: '256'
+      rootfs_partsize:
+        description: Rootfs 分区大小（MiB）
+        type: string
+        required: true
+        default: '4096'
+      lan_ip:
+        description: LAN IPv4 地址
+        type: string
+        required: true
+        default: '192.168.23.1'
+
+permissions:
+  contents: read
+
+jobs:
+  private-direct-build:
+    name: 全新 LEDE + 提前注入私库 files/ + 完整编译
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    env:
+      PRIVATE_REPO: RodmanWang/mylede-c
+      GH_TOKEN: ${{ secrets.PERSON_TOKEN }}
+      RUN_ID: ${{ github.run_id }}
+      RUN_ATTEMPT: ${{ github.run_attempt }}
+      KERNEL_VERSION: ${{ inputs.kernel_version }}
+      KERNEL_PARTSIZE: ${{ inputs.kernel_partsize }}
+      ROOTFS_PARTSIZE: ${{ inputs.rootfs_partsize }}
+      LAN_IP: ${{ inputs.lan_ip }}
+      NPM_CONFIG_FUND: 'false'
+      NPM_CONFIG_AUDIT: 'false'
+    steps:
+      - name: Checkout 默认分支源码
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+          token: ${{ secrets.PERSON_TOKEN }}
+
+      - name: 安装 LEDE 编译依赖
+        run: bash .github/ci/install-build-deps.sh
+
+      - name: 安装 Node.js 22
+        uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          package-manager-cache: false
+
+      - name: 准备 MyLEDE 编译脚本和基础文件
+        run: bash .github/ci/prepare-workspace.sh
+
+      - name: 克隆全新的 LEDE 上游源码
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          LEDE_REF="$(git ls-remote --symref https://github.com/coolsnowwolf/lede.git HEAD | awk '$1 == "ref:" && $3 == "HEAD" {print $2; exit}')"
+          [[ "$LEDE_REF" == refs/heads/* ]] || { echo "::error::无法确定 LEDE 上游默认分支。"; exit 1; }
+          echo "使用 LEDE 上游分支：${LEDE_REF#refs/heads/}"
+          LEDE_REF="$LEDE_REF" bash .github/ci/clone-pinned-lede.sh
+
+      - name: 私库 files/ 提前注入并从头完整编译
+        shell: bash
+        run: bash .github/ci/build-private-direct-test.sh
