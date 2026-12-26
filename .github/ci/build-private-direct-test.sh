@@ -18,6 +18,13 @@ BUILD_LOG="${PRIVATE_DIRECT_BUILD_LOG:-$RUNNER_TEMP/private-direct-build.log}"
 IMAGE="$TOPDIR/bin/targets/x86/64/openwrt-x86-64-generic-squashfs-combined-efi.img.gz"
 PRIVATE_BUILD_STARTED=0
 
+# Capture every phase, not only make, into one complete diagnostic log.
+if [[ "${PRIVATE_DIRECT_LOG_ACTIVE:-0}" != 1 ]]; then
+  export PRIVATE_DIRECT_LOG_ACTIVE=1
+  mkdir -p "$(dirname "$BUILD_LOG")"
+  exec > >(tee -a "$BUILD_LOG") 2>&1
+fi
+
 log() { printf '[private-direct-test] %s\n' "$*"; }
 fail() { echo "::error::$*" >&2; exit 1; }
 
@@ -52,6 +59,7 @@ PRIVATE_FILES="$PRIVATE_CHECKOUT/files"
 [[ -d "$PRIVATE_FILES" && ! -L "$PRIVATE_FILES" ]] || fail "Private repository has no regular files/ directory."
 find "$PRIVATE_FILES" -mindepth 1 -print -quit | grep -q . || fail "Private files/ overlay is empty."
 
+PRIVATE_BUILD_STARTED=1
 log "Merging private files/ into the fresh base overlay before configuration."
 cp -a "$PRIVATE_FILES/." "$FILES_DIR/"
 log "Private overlay injection completed; no public firmware has been built or copied."
@@ -80,11 +88,11 @@ bash "$BASE_DIR/scripts/07-build.sh" --prepare
 log "Starting isolated full firmware compilation."
 PRIVATE_BUILD_STARTED=1
 set -o pipefail
-bash "$GITHUB_WORKSPACE/scripts/08-compile.sh" 2>&1 | tee "$BUILD_LOG"
-PRIVATE_BUILD_STARTED=0
+bash "$GITHUB_WORKSPACE/scripts/08-compile.sh"
 
 [[ -s "$IMAGE" ]] || fail "Compilation returned success but the expected EFI firmware image is missing."
 gzip -t "$IMAGE" || fail "The generated firmware image failed gzip integrity validation."
 sha256sum "$IMAGE"
 stat -c 'Private-direct image size: %s bytes' "$IMAGE"
 log "Private-direct full compilation passed; image is ready for separate boot testing."
+PRIVATE_BUILD_STARTED=0
