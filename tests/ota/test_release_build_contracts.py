@@ -119,6 +119,23 @@ class ReleaseBuildContractTests(unittest.TestCase):
         ):
             self.assertIn(required, publisher)
 
+    def test_scheduled_and_blank_inputs_reuse_last_successful_private_defaults(self):
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn("id: build_params", workflow)
+        self.assertIn("REQUESTED_KERNEL_PARTSIZE", workflow)
+        self.assertIn("REQUESTED_ROOTFS_PARTSIZE", workflow)
+        self.assertIn("REQUESTED_LAN_IP", workflow)
+        self.assertIn('build-config/last-successful-partition-layout.json', workflow)
+        self.assertIn('build-config/last-successful-lan-address.json', workflow)
+        self.assertIn('partition.get("kernel_partsize_mib") or 256', workflow)
+        self.assertIn('partition.get("rootfs_partsize_mib") or 4096', workflow)
+        self.assertIn('lan_state.get("lan_ip") or "192.168.23.1"', workflow)
+        self.assertIn("steps.build_params.outputs.kernel_partsize", workflow)
+        self.assertIn("steps.build_params.outputs.rootfs_partsize", workflow)
+        self.assertIn("steps.build_params.outputs.lan_ip", workflow)
+        self.assertNotIn("inputs.kernel_partsize || '256'", workflow)
+        self.assertNotIn("inputs.rootfs_partsize || '4096'", workflow)
+
     def test_successful_private_release_persists_partition_and_minisign_defaults(self):
         workflow = WORKFLOW.read_text(encoding="utf-8")
         state = json.loads(
