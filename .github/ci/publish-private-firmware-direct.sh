@@ -2,7 +2,7 @@
 set -Eeuo pipefail
 set +x
 umask 077
-for name in GITHUB_WORKSPACE RUNNER_TEMP GH_TOKEN MINISIGN_SECRET_KEY PRIVATE_REPO PRIVATE_VERSION KERNEL_PARTSIZE ROOTFS_PARTSIZE LAN_IP; do
+for name in GITHUB_WORKSPACE RUNNER_TEMP GH_TOKEN MINISIGN_SECRET_KEY PRIVATE_REPO PRIVATE_VERSION PRIVATE_CONFIG_COMMIT KERNEL_PARTSIZE ROOTFS_PARTSIZE LAN_IP; do
   [[ -n "$(printenv "$name" || true)" ]] || { echo "::error::缺少环境变量：$name" >&2; exit 1; }
 done
 TOPDIR=/home/ubuntu/lede
@@ -103,7 +103,7 @@ minisign = rows["MINISIGN_RELEASE"]
 meta = {
     "version": version, "tag": tag,
     "lede_commit": rows["LEDE"]["commit"], "lede_ref": rows["LEDE"]["ref"],
-    "mylede_commit": os.environ["GITHUB_SHA"],
+    "mylede_commit": os.environ["GITHUB_SHA"], "private_config_commit": os.environ["PRIVATE_CONFIG_COMMIT"],
     "sources": {label: rows[key]["commit"] for label, key in required.items() if label != "lede"},
     "source_repositories": source_repositories,
     "minisign_release": {"url": minisign["url"], "version": minisign["ref"], "sha256": minisign["commit"]},
