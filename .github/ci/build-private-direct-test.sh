@@ -49,7 +49,7 @@ publish_results() {
     fi
   fi
 
-  if [[ -s "$IMAGE" ]]; then
+  if [[ -s "$IMAGE" && "${PRIVATE_PUBLISH_IMAGE:-true}" == "true" ]]; then
     gzip -t "$IMAGE" || { echo "::warning::生成镜像 gzip 校验失败，跳过镜像上传。"; return 0; }
     sha256sum "$IMAGE" > "$checksum"
     cat > "$info" <<EOF
@@ -69,6 +69,8 @@ EOF
     else
       echo "::warning::固件或构建信息上传私库 Release 失败。"
     fi
+  elif [[ -s "$IMAGE" ]]; then
+    log "正式发布模式：镜像交由签名发布步骤处理；诊断 Release 仅保留分段日志。"
   else
     log "本次未生成完整 EFI 镜像；私库 Release 仅保留诊断日志。"
   fi
@@ -98,6 +100,7 @@ gh auth setup-git --hostname github.com
 log "从私有仓库读取私人配置。"
 git clone --depth=1 "$PRIVATE_REPO_URL.git" "$PRIVATE_CHECKOUT" >/dev/null 2>&1 || fail "无法克隆私人配置仓库。"
 PRIVATE_COMMIT="$(git -C "$PRIVATE_CHECKOUT" rev-parse HEAD)"
+if [[ -n "$GITHUB_OUTPUT" ]]; then echo "private_config_commit=$PRIVATE_COMMIT" >> "$GITHUB_OUTPUT"; fi
 PRIVATE_FILES="$PRIVATE_CHECKOUT/files"
 [[ -d "$PRIVATE_FILES" && ! -L "$PRIVATE_FILES" ]] || fail "私库中不存在普通目录 files/。"
 find "$PRIVATE_FILES" -mindepth 1 -print -quit | grep -q . || fail "私库 files/ 目录为空。"
@@ -106,7 +109,15 @@ find "$PRIVATE_FILES" -mindepth 1 -print -quit | grep -q . || fail "私库 files
 PRIVATE_BUILD_STARTED=1
 log "将私库 files/ 合并进全新工作树的 /home/ubuntu/files。"
 cp -a "$PRIVATE_FILES/." "$BASE_DIR/files/"
-log "私人文件已在 feeds、配置生成和编译之前注入。"
+PRIVATE_VERSION="$(TZ=Asia/Shanghai date +%Y%m%d%H%M%S)"
+[[ "$PRIVATE_VERSION" =~ ^[0-9]{14}$ ]] || fail "无法生成有效的 14 位固件版本。"
+mkdir -p "$BASE_DIR/files/etc/myupdate"
+printf "%s\\n" "$PRIVATE_VERSION" > "$BASE_DIR/files/etc/myupdate/build-version"
+chmod 0644 "$BASE_DIR/files/etc/myupdate/build-version"
+export PRIVATE_VERSION
+if [[ -n "$GITHUB_OUTPUT" ]]; then echo "private_version=$PRIVATE_VERSION" >> "$GITHUB_OUTPUT"; fi
+python3 "$GITHUB_WORKSPACE/.github/ci/capture-private-build-defaults.py" "$TOPDIR/config/Config-images.in" "$TOPDIR/package/base-files/files/bin/config_generate" "$RUNNER_TEMP/private-direct-upstream-defaults.json"
+log "私人固件版本：$PRIVATE_VERSION；私人 files/ 已在 feeds、配置生成和编译之前注入。"
 
 export TOPDIR FILES_SRC="$BASE_DIR/files"
 export KERNEL_VERSION="${KERNEL_VERSION:-}"
@@ -135,4 +146,4 @@ bash "$GITHUB_WORKSPACE/scripts/08-compile.sh"
 
 [[ -s "$IMAGE" ]] || fail "编译命令返回成功，但没有生成预期的 EFI 固件镜像。"
 gzip -t "$IMAGE" || fail "生成的 EFI 固件镜像未通过 gzip 完整性检查。"
-log "独立私人固件完整编译成功；现在发布镜像和完整分段日志。"
+log "独立私人固件完整编译成功；现在发布完整分段日志，正式镜像由后续签名步骤发布。"
