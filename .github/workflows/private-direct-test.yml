@@ -1,0 +1,94 @@
+name: Private direct-overlay diagnostic build
+
+on:
+  workflow_dispatch:
+    inputs:
+      kernel_version:
+        description: Linux kernel version (blank selects the highest available x86 version)
+        type: string
+        required: false
+        default: ''
+      kernel_partsize:
+        description: Kernel partition size in MiB
+        type: string
+        required: true
+        default: '256'
+      rootfs_partsize:
+        description: Rootfs partition size in MiB
+        type: string
+        required: true
+        default: '4096'
+      lan_ip:
+        description: LAN IPv4 address
+        type: string
+        required: true
+        default: '192.168.23.1'
+
+permissions:
+  contents: read
+
+jobs:
+  private-direct-build:
+    name: Fresh LEDE build with private overlay injected first
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    permissions:
+      contents: read
+    env:
+      NPM_CONFIG_FUND: 'false'
+      NPM_CONFIG_AUDIT: 'false'
+      PRIVATE_REPO: RodmanWang/mylede-c
+      KERNEL_VERSION: ${{ inputs.kernel_version }}
+      KERNEL_PARTSIZE: ${{ inputs.kernel_partsize }}
+      ROOTFS_PARTSIZE: ${{ inputs.rootfs_partsize }}
+      CHANGE_LAN_IP: 'true'
+      LAN_IP: ${{ inputs.lan_ip }}
+      GH_TOKEN: ${{ secrets.PERSON_TOKEN }}
+    steps:
+      - name: Checkout MyLEDE source
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+          token: ${{ secrets.PERSON_TOKEN }}
+
+      - name: Install build dependencies
+        run: bash .github/ci/install-build-deps.sh
+
+      - name: Install Node.js 22
+        uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          package-manager-cache: false
+
+      - name: Prepare MyLEDE workspace
+        run: bash .github/ci/prepare-workspace.sh
+
+      - name: Clone a fresh upstream LEDE worktree
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          LEDE_REF="$(git ls-remote --symref https://github.com/coolsnowwolf/lede.git HEAD | awk '$1 == "ref:" && $3 == "HEAD" {print $2; exit}')"
+          [[ "$LEDE_REF" == refs/heads/* ]] || { echo "::error::Could not resolve upstream LEDE default branch."; exit 1; }
+          echo "Resolved upstream default branch: ${LEDE_REF#refs/heads/}"
+          LEDE_REF="$LEDE_REF" bash .github/ci/clone-pinned-lede.sh
+
+      - name: Build private firmware directly from fresh source
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          mkdir -p "$RUNNER_TEMP"
+          export PRIVATE_DIRECT_BUILD_LOG="$RUNNER_TEMP/private-direct-build.log"
+          bash .github/ci/build-private-direct-test.sh 2>&1 | tee "$RUNNER_TEMP/private-direct-driver.log"
+
+      - name: Upload diagnostic firmware and build logs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: private-direct-build-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            /home/ubuntu/lede/bin/targets/x86/64/openwrt-x86-64-generic-squashfs-combined-efi.img.gz
+            ${{ runner.temp }}/private-direct-build.log
+            ${{ runner.temp }}/private-direct-driver.log
+          if-no-files-found: warn
+          retention-days: 14
