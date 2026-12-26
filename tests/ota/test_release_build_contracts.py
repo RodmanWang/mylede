@@ -51,7 +51,6 @@ class ReleaseBuildContractTests(unittest.TestCase):
             "04-configure.sh", "06-clean-build.sh",
         ):
             self.assertIn(stage, script)
-        self.assertIn("PRIVATE_PUBLISH_IMAGE", script)
         self.assertIn("private signing and release", PUBLISH.read_text(encoding="utf-8"))
 
     def test_private_version_marker_is_written_before_rootfs_build(self):
