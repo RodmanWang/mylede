@@ -79,7 +79,7 @@ jobs:
           set -Eeuo pipefail
           mkdir -p "$RUNNER_TEMP"
           export PRIVATE_DIRECT_BUILD_LOG="$RUNNER_TEMP/private-direct-build.log"
-          bash .github/ci/build-private-direct-test.sh 2>&1 | tee "$RUNNER_TEMP/private-direct-driver.log"
+          bash .github/ci/build-private-direct-test.sh
 
       - name: Upload diagnostic firmware and build logs
         if: always()
@@ -89,6 +89,5 @@ jobs:
           path: |
             /home/ubuntu/lede/bin/targets/x86/64/openwrt-x86-64-generic-squashfs-combined-efi.img.gz
             ${{ runner.temp }}/private-direct-build.log
-            ${{ runner.temp }}/private-direct-driver.log
           if-no-files-found: warn
           retention-days: 14
