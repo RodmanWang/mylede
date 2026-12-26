@@ -85,7 +85,7 @@ class ReleaseBuildContractTests(unittest.TestCase):
         self.assertIn('MINISIGN_RELEASE', publisher)
         self.assertIn('sha256sum --check', publisher)
         self.assertIn('MINISIGN_SECRET_KEY', publisher)
-        self.assertIn('minisign -S -W', publisher)
+        self.assertIn('"$MINISIGN_BIN" -S -W', publisher)
         self.assertIn('manifest.minisig', publisher)
         self.assertIn('tests/ota/validate_release.py', publisher)
         self.assertIn('MYLEDE_OTA_METADATA_V1', publisher)
