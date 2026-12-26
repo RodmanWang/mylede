@@ -9,17 +9,17 @@ on:
         required: false
         default: ''
       kernel_partsize:
-        description: 内核分区大小（MiB）
+        description: 内核分区大小（MiB）；当前上次成功构建值：256 MiB；留空时沿用上次成功 Manifest 记录；无历史记录时采用 LEDE 源码默认值（当前 x86 默认值：64 MiB）
         type: string
         required: false
         default: '256'
       rootfs_partsize:
-        description: 根文件系统分区大小（MiB）
+        description: 根文件系统分区大小（MiB）；当前上次成功构建值：4096 MiB；留空时沿用上次成功 Manifest 记录；无历史记录时采用 LEDE 源码默认值（当前 x86 默认值：448 MiB）
         type: string
         required: false
         default: '4096'
       lan_ip:
-        description: 自定义 LAN 地址（仅 RFC1918 私有 IPv4 有效）
+        description: 自定义 LAN 地址（仅 RFC1918 私有 IPv4 有效）；当前上次成功构建值：192.168.23.1；留空时沿用上次成功 Manifest 记录；无历史记录时采用 LEDE 源码默认值（当前默认值：192.168.1.1）
         type: string
         required: false
         default: '192.168.23.1'
@@ -69,48 +69,6 @@ jobs:
           bash tests/ota/test_partition_layout.sh
           sh tests/ota/test_release_metadata.sh
 
-      - name: 解析本次构建分区与 LAN 参数
-        id: build_params
-        env:
-          REQUESTED_KERNEL_PARTSIZE: ${{ inputs.kernel_partsize }}
-          REQUESTED_ROOTFS_PARTSIZE: ${{ inputs.rootfs_partsize }}
-          REQUESTED_LAN_IP: ${{ inputs.lan_ip }}
-        shell: bash
-        run: |
-          set -Eeuo pipefail
-          python3 - <<'PY' >> "$GITHUB_OUTPUT"
-          import ipaddress
-          import json
-          import os
-          from pathlib import Path
-
-          def read_json(path):
-              try:
-                  return json.loads(Path(path).read_text(encoding="utf-8"))
-              except (OSError, json.JSONDecodeError):
-                  return {}
-
-          partition = read_json("build-config/last-successful-partition-layout.json")
-          lan_state = read_json("build-config/last-successful-lan-address.json")
-          kernel = os.environ.get("REQUESTED_KERNEL_PARTSIZE", "").strip() or str(partition.get("kernel_partsize_mib") or 256)
-          rootfs = os.environ.get("REQUESTED_ROOTFS_PARTSIZE", "").strip() or str(partition.get("rootfs_partsize_mib") or 4096)
-          lan = os.environ.get("REQUESTED_LAN_IP", "").strip() or str(lan_state.get("lan_ip") or "192.168.23.1")
-          if not kernel.isdigit() or int(kernel) <= 0:
-              raise SystemExit("Kernel 分区大小必须是正整数 MiB。")
-          if not rootfs.isdigit() or int(rootfs) <= 0:
-              raise SystemExit("Rootfs 分区大小必须是正整数 MiB。")
-          try:
-              address = ipaddress.IPv4Address(lan)
-          except ipaddress.AddressValueError as error:
-              raise SystemExit(f"LAN 地址不是有效 IPv4：{error}") from error
-          private_networks = tuple(ipaddress.ip_network(item) for item in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"))
-          if not any(address in network for network in private_networks) or address.packed[-1] in (0, 255):
-              raise SystemExit("LAN 地址必须是 RFC1918 私有 IPv4，且主机位不能为 .0 或 .255。")
-          print(f"kernel_partsize={int(kernel)}")
-          print(f"rootfs_partsize={int(rootfs)}")
-          print(f"lan_ip={address}")
-          PY
-
       - name: 清理 Runner 磁盘空间
         uses: endersonmenezes/free-disk-space@v4
         with:
@@ -151,6 +109,83 @@ jobs:
           [[ "$LEDE_REF" == refs/heads/* ]] || { echo "::error::无法确定 LEDE 上游默认分支。"; exit 1; }
           echo "使用 LEDE 上游分支：${LEDE_REF#refs/heads/}"
           LEDE_REF="$LEDE_REF" bash .github/ci/clone-pinned-lede.sh
+
+      - name: 读取本次 LEDE 源码的原始分区与 LAN 默认值
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          python3 .github/ci/capture-private-build-defaults.py \
+            /home/ubuntu/lede/config/Config-images.in \
+            /home/ubuntu/lede/package/base-files/files/bin/config_generate \
+            "$RUNNER_TEMP/private-direct-upstream-defaults.json"
+
+      - name: 解析本次构建分区与 LAN 参数
+        id: build_params
+        env:
+          REQUESTED_KERNEL_PARTSIZE: ${{ inputs.kernel_partsize }}
+          REQUESTED_ROOTFS_PARTSIZE: ${{ inputs.rootfs_partsize }}
+          REQUESTED_LAN_IP: ${{ inputs.lan_ip }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import ipaddress
+          import json
+          import os
+          from pathlib import Path
+
+          def read_json(path):
+              try:
+                  return json.loads(Path(path).read_text(encoding="utf-8"))
+              except (OSError, json.JSONDecodeError):
+                  return {}
+
+          partition = read_json("build-config/last-successful-partition-layout.json")
+          lan_state = read_json("build-config/last-successful-lan-address.json")
+          upstream = read_json(os.path.join(os.environ["RUNNER_TEMP"], "private-direct-upstream-defaults.json"))
+
+          def positive_int(value):
+              return value if isinstance(value, int) and not isinstance(value, bool) and value > 0 else None
+
+          kernel_saved = positive_int(partition.get("kernel_partsize_mib"))
+          rootfs_saved = positive_int(partition.get("rootfs_partsize_mib"))
+          kernel_upstream = positive_int(upstream.get("kernel_partsize_mib"))
+          rootfs_upstream = positive_int(upstream.get("rootfs_partsize_mib"))
+          if kernel_upstream is None or rootfs_upstream is None:
+              raise SystemExit("无法读取本次 LEDE 源码的有效分区默认值。")
+
+          kernel = os.environ.get("REQUESTED_KERNEL_PARTSIZE", "").strip() or str(kernel_saved or kernel_upstream)
+          rootfs = os.environ.get("REQUESTED_ROOTFS_PARTSIZE", "").strip() or str(rootfs_saved or rootfs_upstream)
+          lan_saved = lan_state.get("lan_ip")
+          try:
+              lan_saved = str(ipaddress.IPv4Address(lan_saved))
+          except (ipaddress.AddressValueError, TypeError):
+              lan_saved = ""
+          private_networks = tuple(ipaddress.ip_network(item) for item in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"))
+
+          lan_upstream = str(upstream.get("lan_ip", ""))
+          try:
+              upstream_address = ipaddress.IPv4Address(lan_upstream)
+          except ipaddress.AddressValueError as error:
+              raise SystemExit(f"LEDE 上游 LAN 默认值无效：{error}") from error
+          if not any(upstream_address in network for network in private_networks) or upstream_address.packed[-1] in (0, 255):
+              raise SystemExit("LEDE 上游 LAN 默认值不是可用的 RFC1918 主机地址。")
+
+          lan = os.environ.get("REQUESTED_LAN_IP", "").strip() or lan_saved or str(upstream_address)
+          if not kernel.isdigit() or int(kernel) <= 0:
+              raise SystemExit("Kernel 分区大小必须是正整数 MiB。")
+          if not rootfs.isdigit() or int(rootfs) <= 0:
+              raise SystemExit("Rootfs 分区大小必须是正整数 MiB。")
+          try:
+              address = ipaddress.IPv4Address(lan)
+          except ipaddress.AddressValueError as error:
+              raise SystemExit(f"LAN 地址不是有效 IPv4：{error}") from error
+          if not any(address in network for network in private_networks) or address.packed[-1] in (0, 255):
+              raise SystemExit("LAN 地址必须是 RFC1918 私有 IPv4，且主机位不能为 .0 或 .255。")
+          print(f"kernel_partsize={int(kernel)}")
+          print(f"rootfs_partsize={int(rootfs)}")
+          print(f"lan_ip={address}")
+          PY
 
       - name: 私库配置提前注入并独立完整编译
         id: private_build
