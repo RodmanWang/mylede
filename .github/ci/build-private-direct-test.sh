@@ -3,7 +3,7 @@
 # a complete firmware from a fresh LEDE checkout. Never build/copy public image.
 set -Eeuo pipefail
 set +x
-umask 077
+umask 022  # LEDE's prerequisite check requires this exact build umask.
 export GIT_TERMINAL_PROMPT=0
 unset GIT_TRACE GIT_TRACE_SETUP GIT_TRACE_PACKET GIT_TRACE_PERFORMANCE GIT_CURL_VERBOSE
 
@@ -35,7 +35,7 @@ exec > >(tee -a "$BUILD_LOG") 2>&1
 
 publish_results() {
   local status="$1"
-  local tag="mylede-direct-test-${RUN_ID}-${RUN_ATTEMPT}"
+  local tag="mylede-diagnostics-${RUN_ID}-${RUN_ATTEMPT}"
   local info="$RUNNER_TEMP/private-direct-build-info.txt"
   local checksum="$RUNNER_TEMP/private-direct-image.sha256"
 
