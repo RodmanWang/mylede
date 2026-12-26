@@ -55,7 +55,7 @@ jobs:
         uses: actions/checkout@v7
         with:
           fetch-depth: 0
-          persist-credentials: false
+          persist-credentials: true
           token: ${{ secrets.PERSON_TOKEN }}
 
       - name: 运行 OTA 与源码契约测试
