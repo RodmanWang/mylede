@@ -189,7 +189,8 @@ meta = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
 lines = [
     "# MyLEDE x86-64 个人配置固件", "",
     f"- 固件版本：{meta['version']}",
-    f"- 私库配置提交：{meta['mylede_commit']}",
+    f"- MyLEDE workflow commit：{meta['mylede_commit']}",
+    f"- 私库配置提交：{meta['private_config_commit']}",
     f"- LEDE：[{meta['lede_commit'][:7]}]({meta['source_repositories']['lede']['url']}/commit/{meta['lede_commit']})",
     f"- LAN 地址：{meta['lan_address']['address']}",
     f"- 分区：Kernel {meta['partition_layout']['kernel_partsize_mib']} MiB / Rootfs {meta['partition_layout']['rootfs_partsize_mib']} MiB",
