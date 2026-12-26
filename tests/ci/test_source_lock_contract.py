@@ -132,11 +132,10 @@ out.write_bytes(b'fixture minisign archive')
         self.assertIn("**分区：**", script)
 
     def test_minisign_provenance_is_written_to_signed_manifest(self):
-        workflow = (ROOT / ".github/workflows/build.yml").read_text(encoding="utf-8")
+        publisher = (ROOT / ".github/ci/publish-private-firmware-direct.sh").read_text(encoding="utf-8")
         validator = (ROOT / "tests/ota/validate_release.py").read_text(encoding="utf-8")
-        self.assertIn('outputs["minisign_version"] = minisign_version', workflow)
-        self.assertIn("'minisign_release': {", workflow)
-        self.assertIn("'minisign_release': meta['minisign_release']", workflow)
+        self.assertIn('"minisign_release": {"url": minisign["url"]', publisher)
+        self.assertIn('"minisign_release": meta["minisign_release"]', publisher)
         self.assertIn('manifest.get("minisign_release")', validator)
         self.assertIn('minisign.get("sha256", "")', validator)
 
