@@ -112,7 +112,7 @@ cp -a "$PRIVATE_FILES/." "$BASE_DIR/files/"
 PRIVATE_VERSION="$(TZ=Asia/Shanghai date +%Y%m%d%H%M%S)"
 [[ "$PRIVATE_VERSION" =~ ^[0-9]{14}$ ]] || fail "无法生成有效的 14 位固件版本。"
 mkdir -p "$BASE_DIR/files/etc/myupdate"
-printf "%s\\n" "$PRIVATE_VERSION" > "$BASE_DIR/files/etc/myupdate/build-version"
+printf "%s\n" "$PRIVATE_VERSION" > "$BASE_DIR/files/etc/myupdate/build-version"
 chmod 0644 "$BASE_DIR/files/etc/myupdate/build-version"
 export PRIVATE_VERSION
 if [[ -n "$GITHUB_OUTPUT" ]]; then echo "private_version=$PRIVATE_VERSION" >> "$GITHUB_OUTPUT"; fi
