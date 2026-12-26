@@ -15,10 +15,6 @@ BASE_DIR=/home/ubuntu
 TOPDIR="$BASE_DIR/lede"
 PRIVATE_CHECKOUT="$RUNNER_TEMP/private-direct-config"
 GH_CONFIG_DIR="$RUNNER_TEMP/gh-private-config"
-TARGET_DIR="$TOPDIR/bin/targets/x86/64"
-IMAGE="$TARGET_DIR/openwrt-x86-64-generic-squashfs-combined-efi.img.gz"
-PRIVATE_BUILD_STARTED=0
-PRIVATE_COMMIT=unknown
 PRIVATE_REPO_URL="https://github.com/$PRIVATE_REPO"
 
 log() { printf '[private-direct-test] %s\n' "$*"; }
