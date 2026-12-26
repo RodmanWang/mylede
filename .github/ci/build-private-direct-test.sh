@@ -100,6 +100,7 @@ gh auth setup-git --hostname github.com
 log "从私有仓库读取私人配置。"
 git clone --depth=1 "$PRIVATE_REPO_URL.git" "$PRIVATE_CHECKOUT" >/dev/null 2>&1 || fail "无法克隆私人配置仓库。"
 PRIVATE_COMMIT="$(git -C "$PRIVATE_CHECKOUT" rev-parse HEAD)"
+if [[ -n "${GITHUB_OUTPUT:-}" ]]; then echo "private_config_commit=$PRIVATE_COMMIT" >> "$GITHUB_OUTPUT"; fi
 PRIVATE_FILES="$PRIVATE_CHECKOUT/files"
 [[ -d "$PRIVATE_FILES" && ! -L "$PRIVATE_FILES" ]] || fail "私库中不存在普通目录 files/。"
 find "$PRIVATE_FILES" -mindepth 1 -print -quit | grep -q . || fail "私库 files/ 目录为空。"
@@ -114,6 +115,7 @@ mkdir -p "$BASE_DIR/files/etc/myupdate"
 printf '%s\n' "$PRIVATE_VERSION" > "$BASE_DIR/files/etc/myupdate/build-version"
 chmod 0644 "$BASE_DIR/files/etc/myupdate/build-version"
 export PRIVATE_VERSION
+if [[ -n "${GITHUB_OUTPUT:-}" ]]; then echo "private_version=$PRIVATE_VERSION" >> "$GITHUB_OUTPUT"; fi
 # Capture genuine upstream defaults before 04-configure.sh changes source Kconfig.
 python3 - "$TOPDIR/config/Config-images.in" "$TOPDIR/package/base-files/files/bin/config_generate" "$RUNNER_TEMP/private-direct-upstream-defaults.json" <<'PY'
 import json, re, sys
