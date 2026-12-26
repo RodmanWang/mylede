@@ -48,6 +48,15 @@ UNSQUASHFS="$(command -v unsquashfs || find "$TOPDIR/staging_dir/host/bin" -maxd
 [[ -x "$UNSQUASHFS" ]] || fail "找不到 unsquashfs，拒绝发布未经验证的固件。"
 ROOTFS_VERSION="$("$UNSQUASHFS" -cat "$ROOTFS_IMAGE" etc/myupdate/build-version 2>/dev/null)" || fail "生成的 rootfs 中缺少 MyUpdate 版本标记。"
 [[ "$ROOTFS_VERSION" == "$PRIVATE_VERSION" ]] || fail "rootfs 中的 MyUpdate 版本与本次发布版本不一致。"
+PLUGIN_SOURCE_VERIFICATION="$RUNNER_TEMP/private-plugin-source-verification.json"
+python3 "$GITHUB_WORKSPACE/.github/ci/verify-plugin-source-archives.py" "$LOCK_FILE" /home/ubuntu/dl "$PLUGIN_SOURCE_VERIFICATION"
+python3 - "$PLUGIN_SOURCE_VERIFICATION" <<'PY'
+import json, sys
+from pathlib import Path
+results = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+verified = sum(bool(item.get("verified")) for item in results.values())
+print(f"Private plugin source archives verified: {verified}/{len(results)}.")
+PY
 python3 - "$LOCK_FILE" "$DEFAULTS_FILE" "$TOPDIR/.config" "$TOPDIR/target/linux/x86/Makefile" "$OUT/build-meta.json" "$OUT/manifest.json" "$IMAGE" <<'PY'
 import hashlib, json, os, re, sys
 from pathlib import Path
