@@ -124,46 +124,32 @@ class MinisignFallbackTests(unittest.TestCase):
 
     def test_workflow_updates_fallback_only_after_release_creation(self):
         workflow = (ROOT / ".github/workflows/build.yml").read_text(encoding="utf-8")
-        release = workflow.index("gh release create")
+        publisher = (ROOT / ".github/ci/publish-private-firmware-direct.sh").read_text(encoding="utf-8")
         update = workflow.index("scripts/update-minisign-fallback.py")
-        commit = workflow.index('git commit -m "ci(build): remember last successful firmware partition layout"')
+        commit = workflow.index('git commit -m "ci(build): remember last successful private firmware layout"')
+        release = publisher.index('gh release create "$TAG"')
         self.assertLess(release, update)
         self.assertLess(update, commit)
-        self.assertIn("release-input/manifest.json minisign/Makefile minisign/versions.mk", workflow)
+        self.assertIn('"$RUNNER_TEMP/private-release/manifest.json" minisign/Makefile minisign/versions.mk', workflow)
         self.assertIn("git add build-config/last-successful-partition-layout.json .github/workflows/build.yml minisign/Makefile minisign/versions.mk", workflow)
 
     def test_build_job_downloads_and_revalidates_locked_minisign_archive(self):
-        workflow = (ROOT / ".github/workflows/build.yml").read_text(encoding="utf-8")
-        build_job = workflow.split("  build:", 1)[1]
-        self.assertIn(
-            "name: 下载预检阶段锁定的 Minisign 源码归档",
-            build_job,
-        )
-        self.assertIn("name: 源码版本锁定清单", build_job)
-        self.assertIn("path: ${{ runner.temp }}/minisign-source-lock", build_job)
-        self.assertIn(
-            'SOURCE_ARCHIVE="$RUNNER_TEMP/minisign-source-lock/minisign-${MINISIGN_VERSION}.tar.gz"',
-            build_job,
-        )
-        self.assertIn(
-            'printf \'%s  %s\\n\' "$MINISIGN_SHA256" "$ARCHIVE" | sha256sum --check -',
-            build_job,
-        )
-        self.assertNotIn(
-            'SOURCE_ARCHIVE="/home/ubuntu/dl/minisign-',
-            build_job,
-        )
+        publisher = (ROOT / ".github/ci/publish-private-firmware-direct.sh").read_text(encoding="utf-8")
+        resolver = (ROOT / "scripts/resolve-local-source-lock.sh").read_text(encoding="utf-8")
+        self.assertIn('MINISIGN_RELEASE', resolver)
+        self.assertIn('https://github.com/jedisct1/minisign/archive/refs/tags/$MINISIGN_VERSION.tar.gz', publisher)
+        self.assertIn('sha256sum --check -', publisher)
+        self.assertIn('cmake --build "$MINISIGN_BUILD"', publisher)
+        self.assertIn('cmake --install "$MINISIGN_BUILD"', publisher)
+        self.assertNotIn('git archive', publisher)
 
     def test_release_notes_hide_internal_manifest_and_minisign_metadata(self):
-        workflow = (ROOT / ".github/workflows/build.yml").read_text(encoding="utf-8")
-        release_step = workflow.split("      - name: 发布固件版本", 1)[1].split(
-            "      - name: 保存成功构建元数据并更新 Minisign 托底版本", 1
-        )[0]
-        self.assertNotIn("- 发布清单：manifest.json", release_step)
-        self.assertNotIn("- 清单签名：manifest.minisig", release_step)
-        self.assertNotIn("- Minisign：", release_step)
-        self.assertIn("release-input/manifest.json", release_step)
-        self.assertIn("release-input/manifest.minisig", release_step)
+        publisher = (ROOT / ".github/ci/publish-private-firmware-direct.sh").read_text(encoding="utf-8")
+        self.assertIn("manifest.json.base64:", publisher)
+        self.assertIn("manifest.minisig.base64:", publisher)
+        self.assertIn("MYLEDE_OTA_METADATA_V1", publisher)
+        self.assertIn('len(assets) != 1', publisher)
+        self.assertIn('release.get("body")', publisher)
 
     def test_download_cache_filename_is_project_prefixed(self):
         makefile = (ROOT / "minisign" / "Makefile").read_text()
@@ -197,15 +183,11 @@ class MinisignFallbackTests(unittest.TestCase):
         self.assertIn(f"PKG_HASH:={hash_match.group(1)}", makefile)
 
     def test_preflight_hashes_upstream_tag_archive_not_git_archive(self):
-        workflow = (ROOT / ".github/workflows/build.yml").read_text(encoding="utf-8")
         source_lock = (ROOT / "scripts/resolve-local-source-lock.sh").read_text(encoding="utf-8")
-        self.assertIn(
-            "https://github.com/jedisct1/minisign/archive/refs/tags/${MINISIGN_VERSION}.tar.gz",
-            workflow,
-        )
-        self.assertNotIn('git -C "$MINISIGN_REPO" archive', workflow)
+        publisher = (ROOT / ".github/ci/publish-private-firmware-direct.sh").read_text(encoding="utf-8")
         self.assertIn('archive_url = f"{archive_base_url}/{minisign_version}.tar.gz"', source_lock)
-
+        self.assertIn('sha256sum --check -', publisher)
+        self.assertNotIn('git archive', publisher)
 
 if __name__ == "__main__":
     unittest.main()
