@@ -132,34 +132,31 @@ out.write_bytes(b'fixture minisign archive')
         self.assertIn("**分区：**", script)
 
     def test_minisign_provenance_is_written_to_signed_manifest(self):
-        workflow = (ROOT / ".github/workflows/build.yml").read_text(encoding="utf-8")
+        publisher = (ROOT / ".github/ci/publish-private-firmware-direct.sh").read_text(encoding="utf-8")
         validator = (ROOT / "tests/ota/validate_release.py").read_text(encoding="utf-8")
-        self.assertIn('outputs["minisign_version"] = minisign_version', workflow)
-        self.assertIn("'minisign_release': {", workflow)
-        self.assertIn("'minisign_release': meta['minisign_release']", workflow)
+        self.assertIn('"minisign_release": {"url": minisign["url"]', publisher)
+        self.assertIn('"minisign_release": meta["minisign_release"]', publisher)
         self.assertIn('manifest.get("minisign_release")', validator)
         self.assertIn('minisign.get("sha256", "")', validator)
 
     def test_release_job_builds_minisign_from_locked_upstream_archive(self):
-        workflow = (ROOT / ".github/workflows/build.yml").read_text(encoding="utf-8")
-        install_step = workflow.split(
-            "      - name: 使用源码锁定版本构建 Minisign 签名工具", 1
-        )[1].split("      - name: 使用 minisign 对发布清单进行签名", 1)[0]
-        self.assertIn('release-input/manifest.json', install_step)
-        self.assertIn('release.get("url", "")', install_step)
-        self.assertIn('release.get("version", "")', install_step)
-        self.assertIn('release.get("sha256", "")', install_step)
-        self.assertIn('SOURCE_ARCHIVE="$RUNNER_TEMP/minisign-source-lock/minisign-${MINISIGN_VERSION}.tar.gz"', install_step)
-        self.assertIn('cp "$SOURCE_ARCHIVE" "$ARCHIVE"', install_step)
-        self.assertNotIn("git archive", install_step)
-        self.assertIn('sha256sum --check -', install_step)
-        self.assertIn('cmake --build "$BUILD_DIR"', install_step)
-        self.assertIn('cmake --install "$BUILD_DIR"', install_step)
-        self.assertIn('"$MINISIGN_BIN" -S -W', install_step)
-        self.assertIn('"$MINISIGN_BIN" -V', install_step)
-        self.assertNotIn('apt-get install -y minisign', workflow)
-        self.assertNotIn('apt-get install -y --no-install-recommends minisign', workflow)
+        publisher = (ROOT / ".github/ci/publish-private-firmware-direct.sh").read_text(encoding="utf-8")
+        self.assertIn('MINISIGN_RELEASE', publisher)
+        self.assertIn('MINISIGN_VERSION=', publisher)
+        self.assertIn('MINISIGN_SHA=', publisher)
+        self.assertIn('sha256sum --check -', publisher)
+        self.assertIn('cmake --build "$MINISIGN_BUILD"', publisher)
+        self.assertIn('cmake --install "$MINISIGN_BUILD"', publisher)
+        self.assertIn('"$MINISIGN_BIN" -S -W', publisher)
+        self.assertIn('"$MINISIGN_BIN" -V', publisher)
+        self.assertIn('MINISIGN_SECRET_KEY', publisher)
+        self.assertNotIn('apt-get install -y minisign', publisher)
 
+    def test_private_release_verifies_locked_plugin_archives(self):
+        publisher = (ROOT / ".github/ci/publish-private-firmware-direct.sh").read_text(encoding="utf-8")
+        self.assertIn("verify-plugin-source-archives.py", publisher)
+        self.assertIn('"$LOCK_FILE" /home/ubuntu/dl "$PLUGIN_SOURCE_VERIFICATION"', publisher)
+        self.assertIn("Private plugin source archives verified:", publisher)
 
 if __name__ == "__main__":
     unittest.main()

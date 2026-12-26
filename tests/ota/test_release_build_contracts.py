@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Regression coverage for repository build/release contracts unaffected by MyUpdate rollback."""
+"""Regression coverage for the private-only official firmware release flow."""
 import io
 import json
 import re
@@ -13,149 +13,157 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 from validate_minisign_archive import validate_archive
 
 ROOT = Path(__file__).resolve().parents[2]
+WORKFLOW = ROOT / ".github/workflows/build.yml"
+DIRECT_BUILD = ROOT / ".github/ci/build-private-direct-test.sh"
+PUBLISH = ROOT / ".github/ci/publish-private-firmware-direct.sh"
+CAPTURE_DEFAULTS = ROOT / ".github/ci/capture-private-build-defaults.py"
 
 
 class ReleaseBuildContractTests(unittest.TestCase):
-    def test_build_records_upstream_defaults_and_effective_partition_sizes_with_source_commits(self):
-        workflow = (ROOT / ".github/workflows/build.yml").read_text(encoding="utf-8")
-        validator = (ROOT / "tests/ota/validate_release.py").read_text(encoding="utf-8")
+    def test_official_workflow_only_builds_and_publishes_private_firmware(self):
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn("workflow_dispatch:", workflow)
+        self.assertIn("schedule:", workflow)
+        self.assertIn("RodmanWang/mylede-c", workflow)
+        self.assertIn("build-private-direct-test.sh", workflow)
+        self.assertIn("publish-private-firmware-direct.sh", workflow)
+        self.assertIn("secrets.MINISIGN_SECRET_KEY", workflow)
+        self.assertIn("secrets.PERSON_TOKEN", workflow)
+        self.assertNotIn("upload-artifact", workflow)
+        self.assertNotIn("release-input", workflow)
+        self.assertNotIn("force_private_rebuild", workflow)
+        self.assertNotIn("build-private-firmware.sh", workflow)
+        self.assertNotIn("skip_public_publish", workflow)
 
-        # The preparation script captures the pristine pinned-upstream Kconfig
-        # defaults before applying the Actions overrides, then exposes them to
-        # the workflow through the preparation step outputs.
-        configure = (ROOT / "scripts/04-configure.sh").read_text(encoding="utf-8")
-        self.assertIn('read("config/Config-images.in")', configure)
-        self.assertIn('Capture the genuine pinned-upstream defaults BEFORE', configure)
-        self.assertIn('b"TARGET_KERNEL_PARTSIZE"', configure)
-        self.assertIn('b"TARGET_ROOTFS_PARTSIZE"', configure)
-        self.assertIn('b"TARGET_x86" in item[1].split()', configure)
-        self.assertIn('upstream_kernel_partsize=', configure)
-        self.assertIn('upstream_rootfs_partsize=', configure)
-        self.assertIn("id: prepare_scripts", workflow)
-        self.assertIn("steps.prepare_scripts.outputs.upstream_kernel_partsize", workflow)
-        self.assertIn("steps.prepare_scripts.outputs.upstream_rootfs_partsize", workflow)
-        self.assertIn("id: partition_defaults", workflow)
-        self.assertNotIn('source = Path("config/Config-images.in")', workflow)
-        self.assertIn('"boot-part" in features.group(1).split()', workflow)
-        self.assertIn("'partition_layout': {", workflow)
-        self.assertIn("'partition_layout': meta['partition_layout']", workflow)
-        self.assertIn("'schema_version': 2", workflow)
+    def test_private_overlay_is_injected_before_custom_configuration_and_full_build(self):
+        script = DIRECT_BUILD.read_text(encoding="utf-8")
+        injection = script.index('cp -a "$PRIVATE_FILES/." "$BASE_DIR/files/"')
+        first_stage = script.index("for stage in 01-check-env.sh")
+        configure = script.index("04-configure.sh")
+        prepare = script.index('bash "$BASE_DIR/scripts/07-build.sh" --prepare')
+        compile_full = script.index('bash "$GITHUB_WORKSPACE/scripts/08-compile.sh"')
+        self.assertLess(injection, first_stage)
+        self.assertLess(first_stage, configure)
+        self.assertLess(configure, prepare)
+        self.assertLess(prepare, compile_full)
+        for stage in (
+            "01-check-env.sh", "02-update-source.sh", "03-update-feeds.sh",
+            "04-configure.sh", "06-clean-build.sh",
+        ):
+            self.assertIn(stage, script)
+        publisher = PUBLISH.read_text(encoding="utf-8")
+        self.assertIn("MINISIGN_SECRET_KEY", publisher)
+        self.assertIn("gh release create", publisher)
+
+    def test_private_version_marker_is_written_before_rootfs_build(self):
+        script = DIRECT_BUILD.read_text(encoding="utf-8")
+        self.assertIn('date +%Y%m%d%H%M%S', script)
+        self.assertIn('files/etc/myupdate/build-version', script)
+        self.assertIn('echo "private_version=$PRIVATE_VERSION" >> "$GITHUB_OUTPUT"', script)
+        self.assertLess(
+            script.index('files/etc/myupdate/build-version'),
+            script.index("for stage in 01-check-env.sh"),
+        )
+        publisher = PUBLISH.read_text(encoding="utf-8")
+        self.assertIn('etc/myupdate/build-version', publisher)
+        self.assertIn('ROOTFS_VERSION" == "$PRIVATE_VERSION"', publisher)
+
+    def test_original_upstream_partition_and_lan_defaults_are_captured_before_customization(self):
+        script = DIRECT_BUILD.read_text(encoding="utf-8")
+        helper = CAPTURE_DEFAULTS.read_text(encoding="utf-8")
+        call = script.index("capture-private-build-defaults.py")
+        configure = script.index("for stage in 01-check-env.sh")
+        self.assertLess(call, configure)
+        self.assertIn('TARGET_KERNEL_PARTSIZE', helper)
+        self.assertIn('TARGET_ROOTFS_PARTSIZE', helper)
+        self.assertIn('config_generate', script)
+        self.assertIn('"kernel_partsize_mib"', helper)
+        self.assertIn('"rootfs_partsize_mib"', helper)
+        self.assertIn('"lan_ip"', helper)
+
+    def test_private_publisher_builds_locked_minisign_and_signs_ota_manifest(self):
+        publisher = PUBLISH.read_text(encoding="utf-8")
+        self.assertIn('MINISIGN_RELEASE', publisher)
+        self.assertIn('sha256sum --check', publisher)
+        self.assertIn('MINISIGN_SECRET_KEY', publisher)
+        self.assertIn('"$MINISIGN_BIN" -S -W', publisher)
+        self.assertIn('manifest.minisig', publisher)
+        self.assertIn('tests/ota/validate_release.py', publisher)
+        self.assertIn('MYLEDE_OTA_METADATA_V1', publisher)
+        self.assertIn('gh release create "$TAG" "$OUT/$IMAGE_NAME" --repo "$PRIVATE_REPO"', publisher)
+        self.assertIn('Private Release contract verified', publisher)
+        self.assertIn('private_config_commit', publisher)
+
+    def test_manifest_keeps_partition_lan_source_and_compatibility_metadata(self):
+        publisher = PUBLISH.read_text(encoding="utf-8")
+        validator = (ROOT / "tests/ota/validate_release.py").read_text(encoding="utf-8")
+        self.assertIn('"partition_layout"', publisher)
+        self.assertIn('"upstream_defaults_mib"', publisher)
+        self.assertIn('"lan_address"', publisher)
+        self.assertIn('"source_repositories"', publisher)
+        self.assertIn('"compatibility"', publisher)
+        self.assertIn('"schema_version": 2', publisher)
         self.assertIn('manifest.get("schema_version") != 2', validator)
         self.assertIn('"uses_boot_part") is not True', validator)
 
-
-    def test_release_notes_display_effective_partition_layout_from_manifest(self):
-        workflow = (ROOT / ".github/workflows/build.yml").read_text(encoding="utf-8")
-        self.assertIn("mapfile -t PARTITION_VALUES", workflow)
-        self.assertIn("release-input/manifest.json", workflow)
-        self.assertIn('layout.get("kernel_partsize_mib")', workflow)
-        self.assertIn('layout.get("rootfs_partsize_mib")', workflow)
-        self.assertIn("本次固件内核分区大小：${KERNEL_PARTSIZE} MiB", workflow)
-        self.assertIn("本次固件根文件系统分区大小：${ROOTFS_PARTSIZE} MiB", workflow)
-        self.assertIn("UPSTREAM_KERNEL_PARTSIZE", workflow)
-        self.assertIn("UPSTREAM_ROOTFS_PARTSIZE", workflow)
-
-    def test_build_uses_last_successful_partition_values_for_auto_and_manual_runs(self):
-        workflow = (ROOT / ".github/workflows/build.yml").read_text(encoding="utf-8")
-        state = json.loads((ROOT / "build-config/last-successful-partition-layout.json").read_text(encoding="utf-8"))
-
-        # The persisted values advance after successful releases, so validate
-        # their schema and wiring rather than freezing one historical layout.
-        for key in ("kernel_partsize_mib", "rootfs_partsize_mib"):
-            self.assertIsInstance(state.get(key), int)
-            self.assertNotIsInstance(state.get(key), bool)
-            self.assertGreater(state[key], 0)
-        # Historical input defaults are the last successful effective sizes.
-        # Upstream defaults are independent metadata and may be absent until a
-        # successful build records values captured from pristine Kconfig.
-        upstream = state.get("upstream_defaults_mib")
-        if upstream is not None:
-            for key in ("kernel_partsize", "rootfs_partsize"):
-                self.assertIsInstance(upstream.get(key), int)
-                self.assertGreater(upstream[key], 0)
-
-        for input_name, state_key in (
-            ("kernel_partsize", "kernel_partsize_mib"),
-            ("rootfs_partsize", "rootfs_partsize_mib"),
+    def test_source_lock_requires_expected_feeds_plugins_and_minisign_release(self):
+        resolver = (ROOT / "scripts/resolve-local-source-lock.sh").read_text(encoding="utf-8")
+        publisher = PUBLISH.read_text(encoding="utf-8")
+        self.assertIn('("plugin:smartdns"', resolver)
+        self.assertIn('("plugin:smartdns_webui"', resolver)
+        self.assertIn('("plugin:luci_app_smartdns"', resolver)
+        self.assertIn('("MINISIGN_RELEASE"', resolver)
+        for required in (
+            "LEDE", "feed:packages", "feed:luci", "feed:OpenClash",
+            "plugin:smartdns", "plugin:smartdns_webui",
+            "plugin:luci_app_smartdns", "MINISIGN_RELEASE",
         ):
-            block = re.search(
-                rf"(?ms)^      {input_name}:\n(.*?)(?=^      [a-z_]+:|\Z)",
-                workflow,
-            )
-            self.assertIsNotNone(block, f"missing workflow_dispatch input {input_name}")
-            self.assertRegex(
-                block.group(1),
-                rf"(?m)^        default: '{state[state_key]}'\s*$",
-            )
-            self.assertIn(f"当前上次成功构建值：{state[state_key]} MiB", block.group(1))
+            self.assertIn(required, publisher)
 
-        self.assertIn("id: last_partition_defaults", workflow)
-        self.assertIn("build-config/last-successful-partition-layout.json", workflow)
-        self.assertIn('data.get("kernel_partsize_mib")', workflow)
-        self.assertIn('data.get("rootfs_partsize_mib")', workflow)
-        self.assertNotIn('data.get("upstream_defaults_mib")', workflow)
-        self.assertIn('not isinstance(value, int) or isinstance(value, bool) or value <= 0', workflow)
-        self.assertIn("steps.last_partition_defaults.outputs.kernel_partsize", workflow)
-        self.assertIn("steps.last_partition_defaults.outputs.rootfs_partsize", workflow)
+    def test_scheduled_and_blank_inputs_reuse_last_successful_private_defaults(self):
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn("id: build_params", workflow)
         self.assertIn("REQUESTED_KERNEL_PARTSIZE", workflow)
         self.assertIn("REQUESTED_ROOTFS_PARTSIZE", workflow)
-        self.assertIn("LAST_KERNEL_PARTSIZE: ${{ steps.last_partition_defaults.outputs.kernel_partsize }}", workflow)
-        self.assertIn("LAST_ROOTFS_PARTSIZE: ${{ steps.last_partition_defaults.outputs.rootfs_partsize }}", workflow)
-        self.assertIn('upstream_default("TARGET_KERNEL_PARTSIZE")', workflow)
-        self.assertIn('upstream_default("TARGET_ROOTFS_PARTSIZE")', workflow)
-        self.assertIn("steps.detect.outputs.kernel_partsize", workflow)
-        self.assertIn("steps.detect.outputs.rootfs_partsize", workflow)
-        # Values written to GITHUB_OUTPUT are step outputs, not shell variables
-        # in the current detect process. The fingerprint therefore needs an
-        # explicit read-back before referencing KERNEL_PARTSIZE / ROOTFS_PARTSIZE.
-        self.assertIn('KERNEL_PARTSIZE="$(awk -F= \'$1 == "kernel_partsize" { value=$2 } END { print value }\' "$GITHUB_OUTPUT")"', workflow)
-        self.assertIn('ROOTFS_PARTSIZE="$(awk -F= \'$1 == "rootfs_partsize" { value=$2 } END { print value }\' "$GITHUB_OUTPUT")"', workflow)
-        self.assertIn('[[ "$KERNEL_PARTSIZE" =~ ^[1-9][0-9]*$ ]] ||', workflow)
-        self.assertIn('[[ "$ROOTFS_PARTSIZE" =~ ^[1-9][0-9]*$ ]] ||', workflow)
-        self.assertLess(workflow.index('KERNEL_PARTSIZE="$(awk -F='),
-                        workflow.index('FINGERPRINT="$(sha256sum'))
-        self.assertNotIn("|| '256'", workflow)
-        self.assertNotIn("|| '4096'", workflow)
-        self.assertIn("LAN_IP: ${{ inputs.lan_ip || steps.last_lan_defaults.outputs.lan_ip }}", workflow)
-        lan_state = json.loads((ROOT / "build-config/last-successful-lan-address.json").read_text(encoding="utf-8"))
-        lan_block = re.search(r"(?ms)^      lan_ip:\n(.*?)(?=^      [a-z_]+:|\Z)", workflow)
-        self.assertIsNotNone(lan_block, "missing workflow_dispatch input lan_ip")
-        self.assertIn(f"default: '{lan_state['lan_ip']}'", lan_block.group(1))
-        self.assertIn(f"当前上次成功构建值：{lan_state['lan_ip']}", lan_block.group(1))
-        self.assertIn('requested = sys.argv[2].strip() or upstream', workflow)
-        self.assertNotIn("needs.source_check.outputs.", workflow)
+        self.assertIn("REQUESTED_LAN_IP", workflow)
+        self.assertIn('build-config/last-successful-partition-layout.json', workflow)
+        self.assertIn('build-config/last-successful-lan-address.json', workflow)
+        self.assertIn('partition.get("kernel_partsize_mib") or 256', workflow)
+        self.assertIn('partition.get("rootfs_partsize_mib") or 4096', workflow)
+        self.assertIn('lan_state.get("lan_ip") or "192.168.23.1"', workflow)
+        self.assertIn("steps.build_params.outputs.kernel_partsize", workflow)
+        self.assertIn("steps.build_params.outputs.rootfs_partsize", workflow)
+        self.assertIn("steps.build_params.outputs.lan_ip", workflow)
+        self.assertNotIn("inputs.kernel_partsize || '256'", workflow)
+        self.assertNotIn("inputs.rootfs_partsize || '4096'", workflow)
+
+    def test_successful_private_release_persists_partition_and_minisign_defaults(self):
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        state = json.loads(
+            (ROOT / "build-config/last-successful-partition-layout.json").read_text(encoding="utf-8")
+        )
+        for key in ("kernel_partsize_mib", "rootfs_partsize_mib"):
+            self.assertIsInstance(state.get(key), int)
+            self.assertNotIsInstance(state[key], bool)
+            self.assertGreater(state[key], 0)
         self.assertIn("scripts/update-build-partition-defaults.py", workflow)
-        self.assertIn("id: last_lan_defaults", workflow)
-        self.assertIn("steps.last_lan_defaults.outputs.lan_ip", workflow)
-        self.assertIn("LAN_IP: ${{ inputs.lan_ip || steps.last_lan_defaults.outputs.lan_ip }}", workflow)
-        self.assertIn("build-config/last-successful-lan-address.json", workflow)
-        self.assertIn('git push origin "HEAD:${GITHUB_REF}"', workflow)
-        self.assertIn("contents: write", workflow)
+        self.assertIn("scripts/update-minisign-fallback.py", workflow)
+        self.assertIn("build-config/last-successful-partition-layout.json", workflow)
+        self.assertIn("minisign/versions.mk", workflow)
+        self.assertIn("github.ref == 'refs/heads/main'", workflow)
 
-    def test_generated_partition_state_commit_does_not_invalidate_build_fingerprint(self):
-        workflow = (ROOT / ".github/workflows/build.yml").read_text(encoding="utf-8")
-        self.assertIn("fetch-depth: 0", workflow)
-        self.assertIn("ci(build): remember last successful firmware partition layout", workflow)
-        self.assertIn("MYLEDE_BUILD_COMMIT", workflow)
-
-
-    def test_minisign_release_discovery_uses_git_not_github_rest_api(self):
-        workflow = (ROOT / ".github/workflows/build.yml").read_text(encoding="utf-8")
-        self.assertIn('git -C "$MINISIGN_REPO" ls-remote --tags --refs origin', workflow)
-        self.assertIn('MINISIGN_TAGS="$RUNNER_TEMP/minisign-tags.txt"', workflow)
-        self.assertIn('No stable numeric minisign version tags were found via Git.', workflow)
-        self.assertNotIn("api.github.com/repos/jedisct1/minisign/releases/latest", workflow)
-        self.assertNotIn("MINISIGN_RELEASE_API", workflow)
-
-    def test_minisign_repository_is_initialized_once_for_tag_archive_discovery(self):
-        workflow = (ROOT / ".github/workflows/build.yml").read_text(encoding="utf-8")
-        self.assertEqual(workflow.count('git init "$MINISIGN_REPO"'), 1)
-        self.assertEqual(workflow.count('git -C "$MINISIGN_REPO" remote add origin "$MINISIGN_REPO_URL"'), 1)
-        self.assertIn('MINISIGN_REPO_URL="$(cat "$RUNNER_TEMP/minisign-repository.txt")"', workflow)
-        self.assertIn('github_git_url(minisign_source, "minisign")', workflow)
-        self.assertNotIn('git -C "$MINISIGN_REPO" fetch --no-tags --depth=1 origin "refs/tags/${MINISIGN_VERSION}"', workflow)
-        self.assertIn('MINISIGN_ARCHIVE_URL="https://github.com/jedisct1/minisign/archive/refs/tags/${MINISIGN_VERSION}.tar.gz"', workflow)
-        self.assertNotIn('git -C "$MINISIGN_REPO" archive', workflow)
+    def test_build_and_signing_logs_are_not_persisted_or_published(self):
+        direct = DIRECT_BUILD.read_text(encoding="utf-8")
+        publisher = PUBLISH.read_text(encoding="utf-8")
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        self.assertNotIn("private-direct-build.log", direct)
+        self.assertNotIn("tee -a", direct)
+        self.assertNotIn("publish-private-build-diagnostics.sh", direct)
+        self.assertNotIn("private-direct-build.log", publisher)
+        self.assertNotIn("tee -a", publisher)
+        self.assertNotIn("publish-private-build-diagnostics.sh", publisher)
+        self.assertNotIn("RUN_ID:", workflow)
+        self.assertNotIn("RUN_ATTEMPT:", workflow)
 
     def test_minisign_archive_validator_accepts_upstream_tag_archive_root_directory_entry(self):
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -164,7 +172,7 @@ class ReleaseBuildContractTests(unittest.TestCase):
                 root = tarfile.TarInfo("minisign-0.12")
                 root.type = tarfile.DIRTYPE
                 tar.addfile(root)
-                payload = b"fixture\\n"
+                payload = b"fixture\n"
                 child = tarfile.TarInfo("minisign-0.12/README.md")
                 child.size = len(payload)
                 tar.addfile(child, io.BytesIO(payload))
@@ -176,74 +184,12 @@ class ReleaseBuildContractTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp_dir:
             archive = Path(temp_dir) / "invalid.tar.gz"
             with tarfile.open(archive, "w:gz") as tar:
-                payload = b"unexpected\\n"
+                payload = b"unexpected\n"
                 entry = tarfile.TarInfo("other/README.md")
                 entry.size = len(payload)
                 tar.addfile(entry, io.BytesIO(payload))
             with self.assertRaises(ValueError):
                 validate_archive(str(archive), "0.12")
-
-    def test_minisign_upstream_tag_archive_is_reused_by_firmware_job(self):
-        workflow = (ROOT / ".github/workflows/build.yml").read_text(encoding="utf-8")
-        self.assertIn('MINISIGN_ARCHIVE_URL="https://github.com/jedisct1/minisign/archive/refs/tags/${MINISIGN_VERSION}.tar.gz"', workflow)
-        self.assertNotIn('git -C "$MINISIGN_REPO" archive --format=tar.gz', workflow)
-        self.assertNotIn('git -C "$MINISIGN_GIT" archive --format=tar.gz', workflow)
-        self.assertIn('SOURCE_ARCHIVE="$RUNNER_TEMP/minisign-source-lock/minisign-${MINISIGN_VERSION}.tar.gz"', workflow)
-        self.assertIn('name: 下载预检阶段锁定的 Minisign 源码归档', workflow)
-        self.assertIn('printf \'%s  %s\\n\' "$MINISIGN_SHA256" "$ARCHIVE" | sha256sum --check -', workflow)
-        self.assertIn('cp "$SOURCE_ARCHIVE" "$ARCHIVE"', workflow)
-        self.assertIn('source-lock-artifact/source-revisions.tsv', workflow)
-        self.assertIn('shutil.copyfile(archive, artifact_dir / archive.name)', workflow)
-        self.assertIn('hashlib.sha256(archive.read_bytes()).hexdigest()', workflow)
-        self.assertIn('target = download_dir / archive.name', workflow)
-        self.assertIn('shutil.copyfile(archive, target)', workflow)
-        self.assertLess(workflow.index('path: /home/ubuntu/dl'), workflow.index('已安装并校验预检阶段锁定的 minisign 源码归档'))
-        validator = (ROOT / "scripts/validate_minisign_archive.py").read_text(encoding="utf-8")
-        self.assertIn(
-            'python3 scripts/validate_minisign_archive.py "$MINISIGN_ARCHIVE" "$MINISIGN_VERSION"',
-            workflow,
-        )
-        self.assertIn('tarfile.open(archive, "r:gz")', validator)
-
-    def test_source_lock_validates_git_commits_and_minisign_archive_digest_separately(self):
-        workflow = (ROOT / ".github/workflows/build.yml").read_text(encoding="utf-8")
-        self.assertIn('expected_length = 64 if name == "MINISIGN_RELEASE" else 40', workflow)
-        self.assertIn('rf"[0-9a-f]{{{expected_length}}}"', workflow)
-        self.assertIn('kind = "SHA-256 digest" if name == "MINISIGN_RELEASE" else "Git commit SHA"', workflow)
-
-    def test_build_reads_pinned_feeds_config_from_git_not_raw_cdn(self):
-        workflow = (ROOT / ".github/workflows/build.yml").read_text(encoding="utf-8")
-        self.assertIn('LEDE_REF="$(git ls-remote --symref "$LEDE_URL" HEAD', workflow)
-        self.assertIn('LEDE_BRANCH="${LEDE_REF#refs/heads/}"', workflow)
-        self.assertIn('clone --depth=1 --single-branch --branch "$LEDE_BRANCH" "$LEDE_URL"', workflow)
-        self.assertIn('FEEDS_FILE="$LEDE_PREFLIGHT_REPO/feeds.conf.default"', workflow)
-        self.assertIn('fetch --no-tags --depth=1 origin "$LEDE_COMMIT"', workflow)
-        self.assertNotIn('https://raw.githubusercontent.com/coolsnowwolf/lede/', workflow)
-        self.assertIn("LEDE_PREFLIGHT_REPO", workflow)
-        self.assertLess(workflow.index('clone --depth=1 --single-branch --branch "$LEDE_BRANCH" "$LEDE_URL"'), workflow.index('git ls-remote "$repo_url" "$repo_ref"'))
-
-    def test_upstream_plugin_repositories_are_derived_from_package_recipes(self):
-        workflow = (ROOT / ".github/workflows/build.yml").read_text(encoding="utf-8")
-        self.assertIn('make_value("smartdns/Makefile", "PKG_SOURCE_URL")', workflow)
-        self.assertIn('make_value("smartdns/Makefile", "SMARTDNS_WEBUI_SOURCE_URL")', workflow)
-        self.assertIn('make_value("luci-app-smartdns/Makefile", "PKG_SOURCE_URL")', workflow)
-        self.assertIn('scripts/03-update-feeds.sh', workflow)
-        self.assertNotIn("add('plugin:smartdns', 'https://github.com/", workflow)
-
-
-    def test_release_metadata_uses_locked_repository_urls_and_refs(self):
-        workflow = (ROOT / ".github/workflows/build.yml").read_text(encoding="utf-8")
-        self.assertIn('outputs[f"{output_name}_url"] = url', workflow)
-        self.assertIn('outputs[f"{output_name}_ref"] = ref', workflow)
-        self.assertIn('outputs["lede_url"] = locked["LEDE"][0]', workflow)
-        self.assertIn("'source_repositories': source_repositories", workflow)
-        self.assertIn("meta['source_repositories'].values()", workflow)
-        self.assertIn("OPENCLASH_SOURCE_REF", workflow)
-        self.assertIn("SMARTDNS_SOURCE_REF", workflow)
-        self.assertNotIn("'coolsnowwolf/lede': {", workflow)
-        self.assertNotIn("'pymumu/smartdns': {", workflow)
-        self.assertNotIn("'dev (preflight-locked)'", workflow)
-        self.assertNotIn("https://github.com/vernesong/OpenClash/commit/", workflow)
 
 
 if __name__ == "__main__":

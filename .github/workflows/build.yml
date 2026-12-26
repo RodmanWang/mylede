@@ -1,33 +1,28 @@
-name: MyLEDE编译与发布
+name: MyLEDE 私人固件编译与签名发布
 
 on:
   workflow_dispatch:
     inputs:
       kernel_version:
-        description: 固件 Linux 内核版本（留空自动选择 LEDE x86 目录中最高可用版本；也可手动填写，例如 6.6 或 6.12）
+        description: 固件 Linux 内核版本（留空自动选择 LEDE x86 目录中最高可用版本）
         type: string
         required: false
         default: ''
       kernel_partsize:
-        description: 内核分区大小（MiB）；当前上次成功构建值：256 MiB；留空时沿用上次成功 Manifest 记录；无历史记录时采用 LEDE 源码默认值（当前 x86 默认值：64 MiB）
+        description: 内核分区大小（MiB）
         type: string
         required: false
         default: '256'
       rootfs_partsize:
-        description: 根文件系统分区大小（MiB）；当前上次成功构建值：4096 MiB；留空时沿用上次成功 Manifest 记录；无历史记录时采用 LEDE 源码默认值（当前 x86 默认值：448 MiB）
+        description: 根文件系统分区大小（MiB）
         type: string
         required: false
         default: '4096'
       lan_ip:
-        description: 自定义 LAN 地址（仅 RFC1918 私有 IPv4 有效）；当前上次成功构建值：192.168.23.1；留空时沿用上次成功 Manifest 记录；无历史记录时采用 LEDE 源码默认值（当前默认值：192.168.1.1）
+        description: 自定义 LAN 地址（仅 RFC1918 私有 IPv4 有效）
         type: string
         required: false
         default: '192.168.23.1'
-      force_private_rebuild:
-        description: 仅编译并发布个人版，不上传公开固件 Artifact 或发布公开 Release（仍需在本次 Runner 重新编译）
-        type: boolean
-        required: false
-        default: false
 
   schedule:
     - cron: "35 22 * * *"
@@ -35,18 +30,20 @@ on:
 permissions:
   contents: read
 
-
 jobs:
-  build:
-    name: 完整固件编译
+  private-build:
+    name: 全新 LEDE + 提前注入私库配置 + 完整编译 + 私库签名发布
     runs-on: ubuntu-24.04
     timeout-minutes: 360
+    permissions:
+      contents: read
     env:
+      PRIVATE_REPO: RodmanWang/mylede-c
+      GH_TOKEN: ${{ secrets.PERSON_TOKEN }}
+      KERNEL_VERSION: ${{ inputs.kernel_version }}
       NPM_CONFIG_FUND: 'false'
       NPM_CONFIG_AUDIT: 'false'
-    permissions:
-      contents: write
-      actions: write
+
     steps:
       - name: 检出 MyLEDE 仓库源码
         uses: actions/checkout@v7
@@ -55,34 +52,7 @@ jobs:
           persist-credentials: true
           token: ${{ secrets.PERSON_TOKEN }}
 
-
-      - name: 读取上次成功发布 Manifest 的分区默认值
-        id: last_partition_defaults
-        shell: bash
-        run: |
-          set -Eeuo pipefail
-          python3 - build-config/last-successful-partition-layout.json <<'PY'
-          import json, os, sys
-          from pathlib import Path
-          path = Path(sys.argv[1])
-          data = json.loads(path.read_text(encoding="utf-8"))
-          values = {
-              "kernel_partsize": data.get("kernel_partsize_mib"),
-              "rootfs_partsize": data.get("rootfs_partsize_mib"),
-          }
-          for name, value in values.items():
-              if not isinstance(value, int) or isinstance(value, bool) or value <= 0:
-                  raise SystemExit(f"持久化分区配置无效：{name}={value!r}")
-          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as stream:
-              for name, value in values.items():
-                  stream.write(f"{name}={value}\n")
-          print("上次成功固件分区：Kernel={} MiB，Rootfs={} MiB".format(
-              values["kernel_partsize"], values["rootfs_partsize"]))
-          print("历史 Manifest 中的上游默认值不作为本次源码默认值依据；本次值将在 04-configure.sh 修改前重新读取。")
-          PY
-
-
-      - name: 运行 OTA 版本契约测试
+      - name: 运行 OTA 与源码契约测试
         shell: bash
         run: |
           set -Eeuo pipefail
@@ -99,481 +69,49 @@ jobs:
           bash tests/ota/test_partition_layout.sh
           sh tests/ota/test_release_metadata.sh
 
-
-      - name: 读取上次成功发布固件的 LAN 地址
-        id: last_lan_defaults
-        shell: bash
-        run: |
-          set -Eeuo pipefail
-          python3 - build-config/last-successful-lan-address.json <<'PY'
-          import ipaddress, json, os, sys
-          from pathlib import Path
-
-          path = Path(sys.argv[1])
-          address = ""
-          try:
-              data = json.loads(path.read_text(encoding="utf-8"))
-              parsed = ipaddress.IPv4Address(data.get("lan_ip", ""))
-              private = tuple(ipaddress.ip_network(item) for item in (
-                  "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"
-              ))
-              if not any(parsed in network for network in private) or parsed.packed[-1] in (0, 255):
-                  raise ValueError("LAN address is not an allowed RFC1918 host address")
-              address = str(parsed)
-          except (OSError, ValueError, TypeError, json.JSONDecodeError) as exc:
-              print(f"::warning::上次成功发布的 LAN 地址记录不可用，将回退到上游默认值：{exc}")
-          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as stream:
-              stream.write(f"lan_ip={address}\n")
-          if address:
-              print(f"上次成功发布固件的 LAN 地址：{address}")
-          else:
-              print("没有可用的成功发布 LAN 地址记录。")
-          PY
-
-
-      - name: 检测 LEDE、软件源及自定义软件包版本
-        id: detect
+      - name: 解析本次构建分区与 LAN 参数
+        id: build_params
         env:
-          BUILD_TARGET: x86_64
-          KERNEL_VERSION: ${{ inputs.kernel_version }}
           REQUESTED_KERNEL_PARTSIZE: ${{ inputs.kernel_partsize }}
           REQUESTED_ROOTFS_PARTSIZE: ${{ inputs.rootfs_partsize }}
-          LAST_KERNEL_PARTSIZE: ${{ steps.last_partition_defaults.outputs.kernel_partsize }}
-          LAST_ROOTFS_PARTSIZE: ${{ steps.last_partition_defaults.outputs.rootfs_partsize }}
-          LAN_IP: ${{ inputs.lan_ip || steps.last_lan_defaults.outputs.lan_ip }}
+          REQUESTED_LAN_IP: ${{ inputs.lan_ip }}
         shell: bash
         run: |
           set -Eeuo pipefail
-
-          LEDE_URL='https://github.com/coolsnowwolf/lede.git'
-          LEDE_REF="$(git ls-remote --symref "$LEDE_URL" HEAD | awk '$1 == "ref:" && $3 == "HEAD" {print $2; exit}')"
-          if [[ ! "$LEDE_REF" =~ ^refs/heads/.+ ]]; then
-            echo '::error::无法从 coolsnowwolf/lede 远程 HEAD 解析默认分支。'
-            exit 1
-          fi
-          LEDE_BRANCH="${LEDE_REF#refs/heads/}"
-          LEDE_COMMIT="$(git ls-remote "$LEDE_URL" "$LEDE_REF" | awk -v ref="$LEDE_REF" '$2 == ref {print $1; exit}')"
-          if [[ ! "$LEDE_COMMIT" =~ ^[0-9a-f]{40}$ ]]; then
-            echo "::error::无法获取 coolsnowwolf/lede 默认分支版本：$LEDE_REF"
-            exit 1
-          fi
-
-          # Clone the complete LEDE source tree first. All subsequent feed/plugin
-          # discovery and upstream revision checks are based on this checkout.
-          # The exact commit is pinned even if the default branch moves between ls-remote and clone.
-          LEDE_PREFLIGHT_REPO="$RUNNER_TEMP/lede-preflight"
-          git -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=30 \
-            clone --depth=1 --single-branch --branch "$LEDE_BRANCH" "$LEDE_URL" "$LEDE_PREFLIGHT_REPO"
-          if [[ "$(git -C "$LEDE_PREFLIGHT_REPO" rev-parse HEAD)" != "$LEDE_COMMIT" ]]; then
-            git -C "$LEDE_PREFLIGHT_REPO" -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=30 \
-              fetch --no-tags --depth=1 origin "$LEDE_COMMIT"
-            git -C "$LEDE_PREFLIGHT_REPO" reset --hard "$LEDE_COMMIT"
-          fi
-          [[ "$(git -C "$LEDE_PREFLIGHT_REPO" rev-parse HEAD)" == "$LEDE_COMMIT" ]] || {
-            echo '::error::完整 LEDE 源码未能固定到预检提交。'
-            exit 1
-          }
-
-          # Resolve partition sizes only after the exact LEDE commit is checked out.
-          # Priority: explicit dispatch input > last successful Manifest > pinned upstream Kconfig default.
-          python3 - "$LEDE_PREFLIGHT_REPO/config/Config-images.in" <<'PY'
-          import os, re, sys
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import ipaddress
+          import json
+          import os
           from pathlib import Path
 
-          source = Path(sys.argv[1])
-          lines = source.read_text(encoding="utf-8").splitlines()
-          def upstream_default(symbol):
-              headers = [i for i, line in enumerate(lines)
-                         if re.fullmatch(r"\s*config\s+" + re.escape(symbol) + r"\s*", line)]
-              if len(headers) != 1:
-                  raise SystemExit(f"{symbol}: expected one Kconfig definition, found {len(headers)}")
-              start = headers[0] + 1
-              end = next((i for i in range(start, len(lines))
-                          if re.match(r"\s*(?:config|menuconfig)\s+", lines[i])), len(lines))
-              defaults = []
-              for line in lines[start:end]:
-                  active = line.split("#", 1)[0].strip()
-                  match = re.fullmatch(r"default\s+([0-9]+)(?:\s+if\s+(.*))?", active)
-                  if match:
-                      defaults.append((int(match.group(1)), match.group(2)))
-              selected = next((value for value, condition in defaults
-                               if condition and "TARGET_x86" in condition.split()), None)
-              if selected is None:
-                  selected = next((value for value, condition in defaults if condition is None), None)
-              if selected is None or selected <= 0:
-                  raise SystemExit(f"{symbol}: cannot resolve a positive upstream default")
-              return selected
+          def read_json(path):
+              try:
+                  return json.loads(Path(path).read_text(encoding="utf-8"))
+              except (OSError, json.JSONDecodeError):
+                  return {}
 
-          def resolve(name, requested, previous, upstream):
-              if requested.strip():
-                  value, source = requested.strip(), "本次手动输入"
-              elif previous.strip():
-                  value, source = previous.strip(), "上次成功 Manifest"
-              else:
-                  value, source = str(upstream), "锁定 LEDE 源码默认值"
-              if not re.fullmatch(r"[1-9][0-9]*", value):
-                  raise SystemExit(f"{name} must be a positive integer MiB, got {value!r}")
-              print(f"{name}={value} MiB（{source}）")
-              return value
-
-          kernel_default = upstream_default("TARGET_KERNEL_PARTSIZE")
-          rootfs_default = upstream_default("TARGET_ROOTFS_PARTSIZE")
-          kernel = resolve("KERNEL_PARTSIZE", os.environ.get("REQUESTED_KERNEL_PARTSIZE", ""),
-                           os.environ.get("LAST_KERNEL_PARTSIZE", ""), kernel_default)
-          rootfs = resolve("ROOTFS_PARTSIZE", os.environ.get("REQUESTED_ROOTFS_PARTSIZE", ""),
-                           os.environ.get("LAST_ROOTFS_PARTSIZE", ""), rootfs_default)
-          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
-              output.write(f"kernel_partsize={kernel}\n")
-              output.write(f"rootfs_partsize={rootfs}\n")
-              output.write(f"upstream_kernel_partsize={kernel_default}\n")
-              output.write(f"upstream_rootfs_partsize={rootfs_default}\n")
-          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
-              summary.write("### x86 分区参数解析\n")
-              summary.write(f"- 内核分区：上游默认 **{kernel_default} MiB**；本次采用 **{kernel} MiB**\n")
-              summary.write(f"- 根文件系统分区：上游默认 **{rootfs_default} MiB**；本次采用 **{rootfs} MiB**\n")
-              summary.write("- 优先级：本次手动输入 > 上次成功 Manifest > 锁定 LEDE 源码默认值。\n")
-          PY
-
-          # Resolve the values emitted above into this shell as well as step outputs.
-          # GITHUB_OUTPUT is not automatically exported to the current step process.
-          KERNEL_PARTSIZE="$(awk -F= '$1 == "kernel_partsize" { value=$2 } END { print value }' "$GITHUB_OUTPUT")"
-          ROOTFS_PARTSIZE="$(awk -F= '$1 == "rootfs_partsize" { value=$2 } END { print value }' "$GITHUB_OUTPUT")"
-          [[ "$KERNEL_PARTSIZE" =~ ^[1-9][0-9]*$ ]] || { echo "::error::无法读取已解析的 KERNEL_PARTSIZE。"; exit 1; }
-          [[ "$ROOTFS_PARTSIZE" =~ ^[1-9][0-9]*$ ]] || { echo "::error::无法读取已解析的 ROOTFS_PARTSIZE。"; exit 1; }
-
-          readarray -t LAN_VALUES < <(python3 - "$LEDE_PREFLIGHT_REPO/package/base-files/files/bin/config_generate" "$LAN_IP" <<'PY'
-          import ipaddress, sys
-          from pathlib import Path
-
-          source = Path(sys.argv[1])
-          if not source.is_file():
-              raise SystemExit(f"锁定的 LEDE 源码缺少 LAN 默认值文件：{source}")
-          candidates = [
-              line.strip() for line in source.read_text(encoding="utf-8").splitlines()
-              if line.strip().startswith('lan) ipad=${ipaddr:-"')
-          ]
-          if len(candidates) != 1 or not candidates[0].endswith('"} ;;'):
-              raise SystemExit(f"无法从锁定的 config_generate 唯一解析上游 LAN 默认地址：{candidates!r}")
-          prefix = 'lan) ipad=${ipaddr:-"'
-          suffix = '"} ;;'
-          upstream = candidates[0][len(prefix):].split(suffix, 1)[0]
-          if not upstream:
-              raise SystemExit("锁定源码中的上游 LAN 默认地址为空")
-          requested = sys.argv[2].strip() or upstream
+          partition = read_json("build-config/last-successful-partition-layout.json")
+          lan_state = read_json("build-config/last-successful-lan-address.json")
+          kernel = os.environ.get("REQUESTED_KERNEL_PARTSIZE", "").strip() or str(partition.get("kernel_partsize_mib") or 256)
+          rootfs = os.environ.get("REQUESTED_ROOTFS_PARTSIZE", "").strip() or str(partition.get("rootfs_partsize_mib") or 4096)
+          lan = os.environ.get("REQUESTED_LAN_IP", "").strip() or str(lan_state.get("lan_ip") or "192.168.23.1")
+          if not kernel.isdigit() or int(kernel) <= 0:
+              raise SystemExit("Kernel 分区大小必须是正整数 MiB。")
+          if not rootfs.isdigit() or int(rootfs) <= 0:
+              raise SystemExit("Rootfs 分区大小必须是正整数 MiB。")
           try:
-              address = ipaddress.IPv4Address(requested)
-          except ipaddress.AddressValueError as exc:
-              raise SystemExit(f"LAN 地址不是合法 IPv4 地址：{requested!r}") from exc
-          private = tuple(ipaddress.ip_network(item) for item in (
-              "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"
-          ))
-          if not any(address in network for network in private):
-              raise SystemExit("LAN 地址必须属于 RFC1918 私有地址范围：10/8、172.16/12 或 192.168/16")
-          if address.packed[-1] in (0, 255):
-              raise SystemExit("LAN 地址不能使用 .0 或 .255 主机地址")
-          print(upstream)
-          print(str(address))
-          print("true" if str(address) != upstream else "false")
-          PY
-          )
-          if (( ${#LAN_VALUES[@]} != 3 )); then
-            echo '::error::无法解析锁定源码的 LAN 默认值或自定义 LAN 地址。'
-            exit 1
-          fi
-          UPSTREAM_LAN_IP="${LAN_VALUES[0]}"
-          LAN_IP="${LAN_VALUES[1]}"
-          CHANGE_LAN_IP="${LAN_VALUES[2]}"
-          {
-            echo "upstream_lan_ip=$UPSTREAM_LAN_IP"
-            echo "lan_ip=$LAN_IP"
-            echo "change_lan_ip=$CHANGE_LAN_IP"
-          } >> "$GITHUB_OUTPUT"
-          echo "锁定源码 LAN 默认地址：$UPSTREAM_LAN_IP；本次固件 LAN 地址：$LAN_IP"
-          FEEDS_FILE="$LEDE_PREFLIGHT_REPO/feeds.conf.default"
-          [[ -s "$FEEDS_FILE" ]] || { echo '::error::锁定的 LEDE 工作树中 feeds.conf.default 不存在或为空。'; exit 1; }
-          # Hash the normalized feeds.conf.default that the build will use after
-          # adding exactly one OpenClash dev source in scripts/03-update-feeds.sh.
-          FEEDS_SHA256="$(python3 - "$FEEDS_FILE" <<'PY'
-          import hashlib, sys
-          from pathlib import Path
-          path = Path(sys.argv[1])
-          lines = path.read_bytes().splitlines()
-          lines = [line for line in lines if not line.lstrip().startswith(b"src-git OpenClash ")]
-          lines.append(b"src-git OpenClash https://github.com/vernesong/OpenClash.git;dev")
-          print(hashlib.sha256(b"\n".join(lines) + b"\n").hexdigest())
-          PY
-          )"
-
-          python3 - "$FEEDS_FILE" "$RUNNER_TEMP/source-repositories.tsv" "$GITHUB_WORKSPACE" "$RUNNER_TEMP/minisign-repository.txt" <<'PY'
-          import re, sys
-          from pathlib import Path
-
-          feeds_file = Path(sys.argv[1])
-          output_file = Path(sys.argv[2])
-          repo_root = Path(sys.argv[3])
-          minisign_repo_output = Path(sys.argv[4])
-          repositories = set()
-
-          def add(name, url, ref):
-              repositories.add((name, url, ref))
-
-          def make_value(relative_path, variable):
-              path = repo_root / relative_path
-              pattern = re.compile(
-                  rf"^[ \t]*{re.escape(variable)}[ \t]*(?:\+|:|\?)?=[ \t]*([^ \t\r\n#]+)",
-                  re.MULTILINE,
-              )
-              matches = pattern.findall(path.read_text(encoding="utf-8"))
-              if len(matches) != 1:
-                  raise SystemExit(
-                      f"{relative_path}: expected exactly one {variable} assignment, found {len(matches)}"
-                  )
-              return matches[0]
-
-          def github_git_url(source_url, source_name):
-              match = re.match(
-                  r"^https://github\.com/([^/]+/[^/]+?)(?:\.git)?(?:/(?:archive/.*|releases/download/[^/]+))?/?$",
-                  source_url,
-              )
-              if not match:
-                  raise SystemExit(
-                      f"{source_name} source URL is not a supported GitHub repository URL: {source_url}"
-                  )
-              return f"https://github.com/{match.group(1)}.git"
-
-          for raw_line in feeds_file.read_text(encoding='utf-8', errors='replace').splitlines():
-              line = raw_line.strip()
-              if not line or line.startswith('#'):
-                  continue
-              fields = line.split()
-              if len(fields) < 3 or not fields[0].startswith('src-git'):
-                  continue
-              name, source = fields[1], fields[2]
-              if ';' in source:
-                  url, branch = source.rsplit(';', 1)
-                  ref = f'refs/heads/{branch}'
-              else:
-                  url, ref = source, 'HEAD'
-              if url:
-                  add(f'feed:{name}', url, ref)
-
-          # Derive all custom upstream URLs from the same package recipes used
-          # by LEDE. Changing a Makefile source URL automatically changes locking.
-          add('plugin:smartdns',
-              github_git_url(make_value("smartdns/Makefile", "PKG_SOURCE_URL"), "smartdns"),
-              'HEAD')
-          add('plugin:smartdns_webui',
-              github_git_url(make_value("smartdns/Makefile", "SMARTDNS_WEBUI_SOURCE_URL"), "smartdns webui"),
-              'HEAD')
-          add('plugin:luci_app_smartdns',
-              github_git_url(make_value("luci-app-smartdns/Makefile", "PKG_SOURCE_URL"), "LuCI SmartDNS"),
-              'HEAD')
-
-          # Use the feed declaration consumed by scripts/03-update-feeds.sh.
-          feeds_script = (repo_root / "scripts/03-update-feeds.sh").read_text(encoding="utf-8")
-          feed_match = re.search(
-              r"""OPENCLASH_FEED=['"]src-git[ \t]+([^ \t'"]+)[ \t]+([^'"]+)['"]""",
-              feeds_script,
-          )
-          if not feed_match:
-              raise SystemExit("Cannot discover OPENCLASH_FEED declaration in scripts/03-update-feeds.sh")
-          openclash_name, openclash_source = feed_match.groups()
-          if ';' in openclash_source:
-              openclash_url, openclash_branch = openclash_source.rsplit(';', 1)
-              openclash_ref = f'refs/heads/{openclash_branch}'
-          else:
-              openclash_url, openclash_ref = openclash_source, 'HEAD'
-          add(f'feed:{openclash_name}', openclash_url, openclash_ref)
-
-          minisign_source = make_value("minisign/Makefile", "PKG_SOURCE_URL")
-          minisign_repo_output.write_text(
-              github_git_url(minisign_source, "minisign") + "\n",
-              encoding="utf-8",
-          )
-
-          with output_file.open('w', encoding='utf-8') as stream:
-              for name, url, ref in sorted(repositories):
-                  stream.write(f'{name}\t{url}\t{ref}\n')
-          print(f'Found {len(repositories)} unique source references from checked-out LEDE feeds and MyLEDE package recipes.')
+              address = ipaddress.IPv4Address(lan)
+          except ipaddress.AddressValueError as error:
+              raise SystemExit(f"LAN 地址不是有效 IPv4：{error}") from error
+          private_networks = tuple(ipaddress.ip_network(item) for item in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"))
+          if not any(address in network for network in private_networks) or address.packed[-1] in (0, 255):
+              raise SystemExit("LAN 地址必须是 RFC1918 私有 IPv4，且主机位不能为 .0 或 .255。")
+          print(f"kernel_partsize={int(kernel)}")
+          print(f"rootfs_partsize={int(rootfs)}")
+          print(f"lan_ip={address}")
           PY
 
-          : > "$RUNNER_TEMP/source-revisions.tsv"
-          while IFS=$'\t' read -r repo_name repo_url repo_ref; do
-            [[ -n "$repo_name" && -n "$repo_url" && -n "$repo_ref" ]] || continue
-            echo "正在检查源码：$repo_name（$repo_url，$repo_ref）"
-            remote_output="$(git ls-remote "$repo_url" "$repo_ref")"
-            repo_commit="$(printf '%s\n' "$remote_output" | awk -v ref="$repo_ref" '$2 == ref {print $1; exit}')"
-            if [[ ! "$repo_commit" =~ ^[0-9a-f]{40}$ ]]; then
-              echo "::error::无法解析 $repo_name（$repo_url）的版本引用 $repo_ref。"
-              exit 1
-            fi
-            printf '%s\t%s\t%s\t%s\n' "$repo_name" "$repo_url" "$repo_ref" "$repo_commit" \
-              >> "$RUNNER_TEMP/source-revisions.tsv"
-          done < "$RUNNER_TEMP/source-repositories.tsv"
-
-          # Record the exact pinned LEDE checkout in the same immutable lock file.
-          printf 'LEDE\t%s\t%s\t%s\n' "$LEDE_URL" "$LEDE_REF" "$LEDE_COMMIT" \
-            >> "$RUNNER_TEMP/source-revisions.tsv"
-
-          # Discover stable version tags through Git instead of the GitHub Releases
-          # REST API, which returned HTTP 403 on this runner.
-          MINISIGN_REPO="$RUNNER_TEMP/minisign-git"
-          MINISIGN_TAGS="$RUNNER_TEMP/minisign-tags.txt"
-          git init "$MINISIGN_REPO"
-          MINISIGN_REPO_URL="$(cat "$RUNNER_TEMP/minisign-repository.txt")"
-          git -C "$MINISIGN_REPO" remote add origin "$MINISIGN_REPO_URL"
-          git -C "$MINISIGN_REPO" ls-remote --tags --refs origin > "$MINISIGN_TAGS"
-          MINISIGN_VERSION="$(python3 - "$MINISIGN_TAGS" <<'PY'
-          import re, sys
-          from pathlib import Path
-
-          candidates = []
-          for line in Path(sys.argv[1]).read_text(encoding="utf-8").splitlines():
-              fields = line.split()
-              if len(fields) != 2 or not fields[1].startswith("refs/tags/"):
-                  continue
-              tag = fields[1][len("refs/tags/"):]
-              # Accept plain numeric stable tags (e.g. 0.11 or v0.11), and
-              # deliberately exclude prerelease/build-suffix tags.
-              match = re.fullmatch(r"v?(0|[1-9][0-9]*)(?:\.(0|[1-9][0-9]*))+(?:\.(0|[1-9][0-9]*))*", tag)
-              if not match:
-                  continue
-              numbers = tuple(int(part) for part in tag.removeprefix("v").split("."))
-              candidates.append((numbers, tag))
-          if not candidates:
-              raise SystemExit("No stable numeric minisign version tags were found via Git.")
-          highest = max(numbers for numbers, _ in candidates)
-          tags = sorted(tag for numbers, tag in candidates if numbers == highest)
-          if len(tags) != 1:
-              raise SystemExit(f"Ambiguous minisign tags for latest version {highest}: {tags!r}")
-          print(tags[0])
-          PY
-          )"
-          # Download GitHub's canonical archive for the selected upstream tag.
-          # Do not substitute a locally generated git archive or a Release asset.
-          MINISIGN_ARCHIVE="$RUNNER_TEMP/minisign-${MINISIGN_VERSION}.tar.gz"
-          MINISIGN_ARCHIVE_URL="https://github.com/jedisct1/minisign/archive/refs/tags/${MINISIGN_VERSION}.tar.gz"
-          curl -fL --retry 2 --connect-timeout 10 --max-time 180 \
-            "$MINISIGN_ARCHIVE_URL" -o "$MINISIGN_ARCHIVE"
-          [[ -s "$MINISIGN_ARCHIVE" ]] || {
-            echo '::error::下载 minisign 上游 Git tag 源码归档失败或文件为空。'
-            exit 1
-          }
-          python3 scripts/validate_minisign_archive.py "$MINISIGN_ARCHIVE" "$MINISIGN_VERSION"
-          MINISIGN_SHA256="$(sha256sum "$MINISIGN_ARCHIVE" | awk '{print $1}')"
-          [[ "$MINISIGN_SHA256" =~ ^[0-9a-f]{64}$ ]] || {
-            echo '::error::无法计算 minisign 源码归档 SHA-256。'
-            exit 1
-          }
-          printf 'MINISIGN_RELEASE\t%s\t%s\t%s\n' "$MINISIGN_REPO_URL" \
-            "$MINISIGN_VERSION" "$MINISIGN_SHA256" >> "$RUNNER_TEMP/source-revisions.tsv"
-          echo "已锁定 minisign 最新正式 Release：$MINISIGN_VERSION（SHA-256: $MINISIGN_SHA256）"
-
-          # The successful-build persistence commit updates remembered partition defaults,
-          # workflow_dispatch hints, and the Minisign fallback. Walk through
-          # consecutive metadata-only commits so that they do
-          # not force an otherwise identical scheduled build to rebuild.
-          MYLEDE_BUILD_COMMIT="$GITHUB_SHA"
-          while [[ "$(git log -1 --format=%s "$MYLEDE_BUILD_COMMIT")" == "ci(build): remember last successful firmware partition layout" \
-              || "$(git log -1 --format=%s "$MYLEDE_BUILD_COMMIT")" == "ci(build): add isolated private firmware release" ]]; do
-            MYLEDE_BUILD_COMMIT="$(git rev-parse "${MYLEDE_BUILD_COMMIT}^")"
-          done
-          {
-            printf 'LEDE\t%s\n' "$LEDE_COMMIT"
-            printf 'FEEDS_CONF_SHA256\t%s\n' "$FEEDS_SHA256"
-            printf 'MYLEDE_COMMIT\t%s\n' "$MYLEDE_BUILD_COMMIT"
-            printf 'BUILD_TARGET\t%s\n' "$BUILD_TARGET"
-            printf 'KERNEL_VERSION\t%s\n' "$KERNEL_VERSION"
-            printf 'KERNEL_PARTSIZE\t%s\n' "$KERNEL_PARTSIZE"
-            printf 'ROOTFS_PARTSIZE\t%s\n' "$ROOTFS_PARTSIZE"
-            printf 'UPSTREAM_LAN_IP\t%s\n' "$UPSTREAM_LAN_IP"
-            printf 'LAN_IP\t%s\n' "$LAN_IP"
-            printf 'CHANGE_LAN_IP\t%s\n' "$CHANGE_LAN_IP"
-            sort "$RUNNER_TEMP/source-revisions.tsv"
-          } > "$RUNNER_TEMP/source-fingerprint-input.txt"
-
-          FINGERPRINT="$(sha256sum "$RUNNER_TEMP/source-fingerprint-input.txt" | awk '{print $1}')"
-          echo "已锁定 LEDE 源码版本：$LEDE_COMMIT"
-          echo "源码指纹：$FINGERPRINT"
-          echo "lede_commit=$LEDE_COMMIT" >> "$GITHUB_OUTPUT"
-          echo "lede_ref=$LEDE_REF" >> "$GITHUB_OUTPUT"
-
-          echo "fingerprint=$FINGERPRINT" >> "$GITHUB_OUTPUT"
-
-
-      - name: 打包不可变源码锁定清单和 minisign 源码归档
-        env:
-          UPSTREAM_LAN_IP: ${{ steps.detect.outputs.upstream_lan_ip }}
-          LAN_IP: ${{ steps.detect.outputs.lan_ip }}
-        shell: bash
-        run: |
-          set -Eeuo pipefail
-          mkdir -p "$RUNNER_TEMP/source-lock-artifact"
-          install -m 0644 "$RUNNER_TEMP/source-revisions.tsv" "$RUNNER_TEMP/source-lock-artifact/source-revisions.tsv"
-          python3 - "$RUNNER_TEMP/source-lock-artifact/lan-address.json" <<'PY'
-          import json, os, sys
-          from pathlib import Path
-          Path(sys.argv[1]).write_text(json.dumps({
-              "upstream_default": os.environ["UPSTREAM_LAN_IP"],
-              "requested": os.environ["LAN_IP"],
-          }, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-          PY
-          python3 - "$RUNNER_TEMP/source-revisions.tsv" "$RUNNER_TEMP" "$RUNNER_TEMP/source-lock-artifact" <<'PY'
-          import re, shutil, sys
-          from pathlib import Path
-
-          lock_path, temp_dir, artifact_dir = map(Path, sys.argv[1:])
-          entries = [
-              line.split("\t")
-              for line in lock_path.read_text(encoding="utf-8").splitlines()
-              if line.startswith("MINISIGN_RELEASE\t")
-          ]
-          if len(entries) != 1 or len(entries[0]) != 4:
-              raise SystemExit("源码锁定清单必须且只能包含一条有效的 MINISIGN_RELEASE")
-          version = entries[0][2]
-          if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._+-]*", version):
-              raise SystemExit(f"无效的 minisign 版本号：{version!r}")
-          archive = temp_dir / f"minisign-{version}.tar.gz"
-          if not archive.is_file() or archive.stat().st_size == 0:
-              raise SystemExit(f"预检生成的 minisign 源码归档不存在或为空：{archive}")
-          shutil.copyfile(archive, artifact_dir / archive.name)
-          print(f"已将 minisign {version} 源码归档加入不可变源码工件")
-          PY
-
-
-      - name: 上传不可变源码锁定清单和 minisign 源码归档
-        uses: actions/upload-artifact@v7
-        with:
-          name: 源码版本锁定清单
-          path: ${{ runner.temp }}/source-lock-artifact/
-          if-no-files-found: error
-          retention-days: 1
-
-
-      - name: 判断本次编译与发布范围
-        id: decision
-        env:
-          FORCE_PRIVATE_REBUILD: ${{ inputs.force_private_rebuild }}
-        shell: bash
-        run: |
-          set -Eeuo pipefail
-          if [[ "$GITHUB_EVENT_NAME" == 'push' && "$(git log -1 --format=%s "$GITHUB_SHA")" == "ci(build): add isolated private firmware release" ]]; then
-            echo 'skip_build=true' >> "$GITHUB_OUTPUT"
-            echo 'skip_public_publish=true' >> "$GITHUB_OUTPUT"
-            echo '仅合并个人固件工作流代码：不触发重复编译或发布。'
-          elif [[ "$FORCE_PRIVATE_REBUILD" == 'true' ]]; then
-            echo 'skip_build=false' >> "$GITHUB_OUTPUT"
-            echo 'skip_public_publish=true' >> "$GITHUB_OUTPUT"
-            echo '执行完整个人版构建；不上传公开固件 Artifact，也不发布公开 Release。'
-          else
-            echo 'skip_build=false' >> "$GITHUB_OUTPUT"
-            echo 'skip_public_publish=false' >> "$GITHUB_OUTPUT"
-            echo '每次工作流运行均执行完整固件编译，不使用成功编译标记跳过。'
-          fi
-
-
-      - name: 清理运行器磁盘空间
-        if: steps.decision.outputs.skip_build != 'true'
+      - name: 清理 Runner 磁盘空间
         uses: endersonmenezes/free-disk-space@v4
         with:
           remove_android: true
@@ -587,1015 +125,73 @@ jobs:
           rm_cmd: rm
           testing: false
 
-
-      - name: 检查清理后的磁盘空间
-        if: steps.decision.outputs.skip_build != 'true'
-        shell: bash
+      - name: 检查磁盘空间
         run: |
           set -Eeuo pipefail
           df -hT /
           df -i /
 
-
-      - name: 安装 Ubuntu 24.04 公共编译依赖
-        if: steps.decision.outputs.skip_build != 'true'
+      - name: 安装 Ubuntu 24.04 LEDE 编译依赖
         run: bash .github/ci/install-build-deps.sh
 
-
-      - name: 安装 SmartDNS WebUI 所需的 Node.js 22
-        if: steps.decision.outputs.skip_build != 'true'
+      - name: 安装 Node.js 22
         uses: actions/setup-node@v7
         with:
           node-version: '22'
           package-manager-cache: false
 
-
       - name: 准备 MyLEDE 工作目录
-        if: steps.decision.outputs.skip_build != 'true'
         run: bash .github/ci/prepare-workspace.sh
 
+      - name: 克隆全新的 LEDE 上游源码
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          LEDE_REF="$(git ls-remote --symref https://github.com/coolsnowwolf/lede.git HEAD | awk '$1 == "ref:" && $3 == "HEAD" {print $2; exit}')"
+          [[ "$LEDE_REF" == refs/heads/* ]] || { echo "::error::无法确定 LEDE 上游默认分支。"; exit 1; }
+          echo "使用 LEDE 上游分支：${LEDE_REF#refs/heads/}"
+          LEDE_REF="$LEDE_REF" bash .github/ci/clone-pinned-lede.sh
 
-      - name: 克隆 LEDE 上游默认分支最新源码
-        if: steps.decision.outputs.skip_build != 'true'
+      - name: 私库配置提前注入并独立完整编译
+        id: private_build
         env:
-          LEDE_REF: ${{ steps.detect.outputs.lede_ref }}
-        run: bash .github/ci/clone-pinned-lede.sh
-
-
-      - name: 下载并安装不可变源码版本锁定清单
-        if: steps.decision.outputs.skip_build != 'true'
-        uses: actions/download-artifact@v7
-        with:
-          name: 源码版本锁定清单
-          path: ${{ runner.temp }}/source-lock
-
-      - name: 安装源码版本锁定清单
-        if: steps.decision.outputs.skip_build != 'true'
+          KERNEL_PARTSIZE: ${{ steps.build_params.outputs.kernel_partsize }}
+          ROOTFS_PARTSIZE: ${{ steps.build_params.outputs.rootfs_partsize }}
+          LAN_IP: ${{ steps.build_params.outputs.lan_ip }}
         shell: bash
-        run: |
-          set -Eeuo pipefail
-          install -m 0644 "$RUNNER_TEMP/source-lock/source-revisions.tsv" /home/ubuntu/source-revisions.tsv
+        run: bash .github/ci/build-private-direct-test.sh
 
-
-      - name: 恢复 LEDE 下载缓存
-        if: steps.decision.outputs.skip_build != 'true'
-        id: firmware_dl_cache
-        uses: actions/cache/restore@v6
-        with:
-          path: /home/ubuntu/dl
-          key: lede-dl-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}-full
-          restore-keys: |
-            lede-dl-${{ runner.os }}-
-
-
-      - name: 写入 MyUpdate 固件版本信息
-        if: steps.decision.outputs.skip_build != 'true'
-        id: build_version
-        shell: bash
-        run: |
-          set -Eeuo pipefail
-          # Compact local timestamp to the second; keep seconds to distinguish same-minute builds.
-          # OTA compares this all-numeric version as a single numeric component.
-          # Release tags use the readable "mylede-v<timestamp>" form.
-          VERSION="$(TZ=Asia/Shanghai date +'%Y%m%d%H%M%S')"
-          TAG="mylede-v${VERSION}"
-          mkdir -p /home/ubuntu/files/etc/myupdate
-          printf '%s\n' "$VERSION" > /home/ubuntu/files/etc/myupdate/build-version
-          chmod 0644 /home/ubuntu/files/etc/myupdate/build-version
-          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
-          echo "已写入 MyUpdate 版本信息：$VERSION（$TAG）"
-
-
-      - name: 运行 01 至 04 号准备脚本及 06 号清理脚本
-        if: steps.decision.outputs.skip_build != 'true'
-        id: prepare_scripts
-        env:
-          KERNEL_VERSION: ${{ inputs.kernel_version }}
-          KERNEL_PARTSIZE: ${{ steps.detect.outputs.kernel_partsize }}
-          ROOTFS_PARTSIZE: ${{ steps.detect.outputs.rootfs_partsize }}
-          CHANGE_LAN_IP: ${{ steps.detect.outputs.change_lan_ip }}
-          LAN_IP: ${{ steps.detect.outputs.lan_ip }}
-        shell: bash
-        run: |
-          set -Eeuo pipefail
-          cd /home/ubuntu
-          for script in \
-            01-check-env.sh \
-            02-update-source.sh \
-            03-update-feeds.sh \
-            04-configure.sh \
-            06-clean-build.sh; do
-            echo "========== 正在执行脚本：$script =========="
-            bash "/home/ubuntu/scripts/$script"
-            df -hT /
-          done
-
-
-      - name: 安装并校验预检阶段锁定的 minisign 源码归档
-        if: steps.decision.outputs.skip_build != 'true'
-        shell: bash
-        run: |
-          set -Eeuo pipefail
-          python3 - "$RUNNER_TEMP/source-lock" /home/ubuntu/source-revisions.tsv /home/ubuntu/dl <<'PY'
-          import hashlib, re, shutil, sys
-          from pathlib import Path
-
-          artifact_dir, lock_path, download_dir = map(Path, sys.argv[1:])
-          entries = [
-              line.split("\t")
-              for line in lock_path.read_text(encoding="utf-8").splitlines()
-              if line.startswith("MINISIGN_RELEASE\t")
-          ]
-          if len(entries) != 1 or len(entries[0]) != 4:
-              raise SystemExit("源码锁定清单必须且只能包含一条有效的 MINISIGN_RELEASE")
-          _, _, version, expected_sha256 = entries[0]
-          if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._+-]*", version):
-              raise SystemExit(f"无效的 minisign 版本号：{version!r}")
-          if not re.fullmatch(r"[0-9a-f]{64}", expected_sha256):
-              raise SystemExit("源码锁定清单中的 minisign SHA-256 无效")
-          archive = artifact_dir / f"minisign-{version}.tar.gz"
-          if not archive.is_file() or archive.stat().st_size == 0:
-              raise SystemExit(f"源码锁定工件缺少 minisign 归档：{archive}")
-          actual_sha256 = hashlib.sha256(archive.read_bytes()).hexdigest()
-          if actual_sha256 != expected_sha256:
-              raise SystemExit(
-                  f"minisign 源码归档 SHA-256 不匹配：预期 {expected_sha256}，实际 {actual_sha256}"
-              )
-          download_dir.mkdir(parents=True, exist_ok=True)
-          target = download_dir / archive.name
-          shutil.copyfile(archive, target)
-          target.chmod(0o644)
-          print(f"已安装并校验预检阶段锁定的 minisign 源码归档：{version}")
-          PY
-
-
-      - name: 显示修改前读取的 LEDE 上游分区默认值
-        if: steps.decision.outputs.skip_build != 'true'
-        id: partition_defaults
-        env:
-          UPSTREAM_KERNEL_PARTSIZE: ${{ steps.prepare_scripts.outputs.upstream_kernel_partsize }}
-          UPSTREAM_ROOTFS_PARTSIZE: ${{ steps.prepare_scripts.outputs.upstream_rootfs_partsize }}
-        shell: bash
-        run: |
-          set -Eeuo pipefail
-          LEDE_DIR=/home/ubuntu/lede
-          [[ -f "$LEDE_DIR/target/linux/x86/Makefile" ]] || { echo "::error::找不到已准备的 LEDE x86 target Makefile"; exit 1; }
-          python3 - "$UPSTREAM_KERNEL_PARTSIZE" "$UPSTREAM_ROOTFS_PARTSIZE" "$LEDE_DIR/target/linux/x86/Makefile" <<'PY'
-          import os, re, sys
-          from pathlib import Path
-
-          kernel, rootfs = sys.argv[1:3]
-          if not kernel.isdigit() or int(kernel) <= 0 or not rootfs.isdigit() or int(rootfs) <= 0:
-              raise SystemExit(f"04-configure.sh 未提供有效的修改前上游分区默认值：{kernel!r}, {rootfs!r}")
-          makefile = Path(sys.argv[3])
-          features = re.search(r"(?m)^FEATURES\s*[:+?]?=\s*(.*)$", makefile.read_text(encoding="utf-8"))
-          if not features:
-              raise SystemExit("无法从 target/linux/x86/Makefile 读取 FEATURES")
-          uses_boot_part = "boot-part" in features.group(1).split()
-          if not uses_boot_part:
-              raise SystemExit("当前 x86 target 未启用 boot-part，无法安全生成 EFI 分区元数据")
-          print(f"LEDE 上游原始 Kconfig 默认值（04-configure.sh 修改前）：Kernel={kernel} MiB，Rootfs={rootfs} MiB")
-          print("USES_BOOT_PART：启用（x86 FEATURES）")
-          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as stream:
-              stream.write(f"kernel_partsize={int(kernel)}\n")
-              stream.write(f"rootfs_partsize={int(rootfs)}\n")
-              stream.write("uses_boot_part=true\n")
-          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as stream:
-              stream.write("### x86 分区参数（修改前的锁定 LEDE 源码）\n")
-              stream.write(f"- 上游内核分区默认值：**{kernel} MiB**（在 04-configure.sh 修改前读取）\n")
-              stream.write(f"- 上游根文件系统分区默认值：**{rootfs} MiB**（在 04-configure.sh 修改前读取）\n")
-              stream.write("- USES_BOOT_PART：**启用**\n")
-          PY
-
-
-      - name: 准备 feeds 与最终 LEDE 编译配置
-        if: steps.decision.outputs.skip_build != 'true'
-        env:
-          KERNEL_PARTSIZE: ${{ steps.detect.outputs.kernel_partsize }}
-          ROOTFS_PARTSIZE: ${{ steps.detect.outputs.rootfs_partsize }}
-        shell: bash
-        run: |
-          set -Eeuo pipefail
-          cd /home/ubuntu
-          bash /home/ubuntu/scripts/07-build.sh --prepare
-
-
-      - name: 恢复兼容的 LEDE host tools 与交叉工具链缓存
-        if: steps.decision.outputs.skip_build != 'true'
-        id: toolchain_cache
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ secrets.PERSON_TOKEN }}
-        working-directory: /home/ubuntu/lede
-        shell: bash
-        run: python3 "$GITHUB_WORKSPACE/.github/ci/lede-toolchain-cache.py" restore
-
-
-      - name: 在当前 Runner 完成 LEDE 完整原生编译
-        if: steps.decision.outputs.skip_build != 'true'
-        id: firmware_build
-        env:
-          KERNEL_PARTSIZE: ${{ steps.detect.outputs.kernel_partsize }}
-          ROOTFS_PARTSIZE: ${{ steps.detect.outputs.rootfs_partsize }}
-          TOOLCHAIN_CACHE_HIT: ${{ steps.toolchain_cache.outputs.hit }}
-          TOOLCHAIN_CACHE_TOOLCHAIN: ${{ steps.toolchain_cache.outputs.toolchain }}
-          TOOLCHAIN_CACHE_ASSET: ${{ steps.toolchain_cache.outputs.asset }}
-        shell: bash
-        run: |
-          set -Eeuo pipefail
-          cd /home/ubuntu
-          BUILD_LOG="$RUNNER_TEMP/lede-firmware-build.log"
-          echo "完整构建将在同一 Runner 中执行：主机工具、交叉工具链、软件包、内核和固件镜像。"
-          echo "若命中兼容缓存，将恢复 host tools 和交叉工具链；未命中则先构建并暂存它们，再继续 LEDE 完整编译。"
-          setsid bash -o pipefail -c \
-            'timeout --signal=INT --kill-after=30s 310m bash /home/ubuntu/scripts/08-compile.sh 2>&1 | tee "$1"' \
-            _ "$BUILD_LOG" &
-          BUILD_PID=$!
-          BUILD_PGID="$(ps -o pgid= -p "$BUILD_PID" | tr -d ' ')"
-          [[ -n "$BUILD_PGID" ]] || { echo '::error::无法识别完整编译进程组。'; exit 1; }
-          WATCHDOG_PID=""
-          stop_build_process_tree() {
-            python3 - "$BUILD_PID" "$BUILD_PGID" <<'PY'
-          import os, signal, sys, time
-          from pathlib import Path
-          root, pgid = int(sys.argv[1]), int(sys.argv[2])
-          def info(pid):
-              try:
-                  raw = Path(f"/proc/{pid}/stat").read_text()
-                  tail = raw[raw.rfind(")") + 2:].split()
-                  return int(tail[1]), int(tail[19])
-              except (OSError, ValueError, IndexError):
-                  return None
-          parents, starts = {}, {}
-          for entry in Path("/proc").iterdir():
-              if entry.name.isdigit():
-                  pid = int(entry.name); item = info(pid)
-                  if item:
-                      parents.setdefault(item[0], []).append(pid); starts[pid] = item[1]
-          found, stack, seen = [], [(root, 0)], set()
-          while stack:
-              pid, depth = stack.pop()
-              if pid in seen or pid not in starts: continue
-              seen.add(pid); found.append((pid, starts[pid], depth))
-              stack.extend((child, depth + 1) for child in parents.get(pid, []))
-          for pid, _, _ in sorted(found, key=lambda x: x[2], reverse=True):
-              try: os.kill(pid, signal.SIGTERM)
-              except (ProcessLookupError, PermissionError): pass
-          time.sleep(1.5)
-          for pid, start, _ in found:
-              item = info(pid)
-              if item and item[1] == start:
-                  try: os.kill(pid, signal.SIGKILL)
-                  except (ProcessLookupError, PermissionError): pass
-          try: os.killpg(pgid, signal.SIGKILL)
-          except ProcessLookupError: pass
-          PY
-          }
-          cancel_build() {
-            local sig="$1" code="$2"
-            trap '' INT TERM
-            echo "::warning::收到 ${sig}，正在终止完整编译进程树。"
-            stop_build_process_tree
-            [[ -z "$WATCHDOG_PID" ]] || { kill -TERM "$WATCHDOG_PID" 2>/dev/null || true; wait "$WATCHDOG_PID" 2>/dev/null || true; }
-            wait "$BUILD_PID" 2>/dev/null || true
-            exit "$code"
-          }
-          trap 'cancel_build INT 130' INT
-          trap 'cancel_build TERM 143' TERM
-          (
-            while kill -0 "$BUILD_PID" 2>/dev/null; do
-              sleep 60
-              kill -0 "$BUILD_PID" 2>/dev/null || exit 0
-              AVAILABLE_KB="$(df -Pk / | awk 'NR == 2 {print $4}')"
-              AVAILABLE_GB=$((AVAILABLE_KB / 1024 / 1024))
-              echo "完整编译磁盘监控：剩余 ${AVAILABLE_GB} GiB。"
-              if (( AVAILABLE_KB < 5 * 1024 * 1024 )); then
-                echo "::error::磁盘空间不足，仅剩 ${AVAILABLE_GB} GiB，停止编译。"
-                kill -TERM -- "-$BUILD_PGID" 2>/dev/null || true
-                sleep 20
-                kill -KILL -- "-$BUILD_PGID" 2>/dev/null || true
-                exit 0
-              fi
-            done
-          ) &
-          WATCHDOG_PID=$!
-          set +e
-          wait "$BUILD_PID"; BUILD_STATUS=$?
-          set -e
-          trap - INT TERM
-          kill "$WATCHDOG_PID" 2>/dev/null || true
-          wait "$WATCHDOG_PID" 2>/dev/null || true
-          df -hT /
-          exit "$BUILD_STATUS"
-
-
-      - name: 编译失败时上传固件编译日志
-        if: (always() && steps.firmware_build.outcome == 'failure') && steps.decision.outputs.skip_build != 'true'
-        uses: actions/upload-artifact@v7
-        with:
-          name: 固件编译日志-${{ github.run_number }}
-          path: ${{ runner.temp }}/lede-firmware-build.log
-          if-no-files-found: ignore
-          retention-days: 7
-
-
-      - name: 记录本次编译使用的精确源码版本
-        id: plugin_source_revisions
-        if: (success()) && steps.decision.outputs.skip_build != 'true'
-        env:
-          BUILD_TARGET: x86_64
-          KERNEL_VERSION: ${{ inputs.kernel_version }}
-          KERNEL_PARTSIZE: ${{ steps.detect.outputs.kernel_partsize }}
-          ROOTFS_PARTSIZE: ${{ steps.detect.outputs.rootfs_partsize }}
-          LAN_IP: ${{ steps.detect.outputs.lan_ip }}
-          UPSTREAM_LAN_IP: ${{ steps.detect.outputs.upstream_lan_ip }}
-          CHANGE_LAN_IP: ${{ steps.detect.outputs.change_lan_ip }}
-        shell: bash
-        run: |
-          set -Eeuo pipefail
-          python3 - <<'PY'
-          import os
-          import re
-          from pathlib import Path
-
-          lock_file = Path("/home/ubuntu/source-revisions.tsv")
-          if not lock_file.is_file():
-              raise SystemExit(f"immutable source lock file is missing: {lock_file}")
-
-          # Read the source revision snapshot generated from the actual LEDE and feed
-          # checkouts immediately before the build. Never infer a full SHA from
-          # shortened archive names in dl/.
-          locked = {}
-          for line in lock_file.read_text(encoding="utf-8").splitlines():
-              fields = line.split("\t")
-              if len(fields) != 4:
-                  raise SystemExit(f"invalid source lock row: {line!r}")
-              name, url, ref, commit = fields
-              # Git source revisions are 40-character commit IDs. The minisign
-              # release entry is different: its fourth column stores the SHA-256
-              # digest of the downloaded source archive (64 hexadecimal chars).
-              expected_length = 64 if name == "MINISIGN_RELEASE" else 40
-              if not re.fullmatch(rf"[0-9a-f]{{{expected_length}}}", commit):
-                  kind = "SHA-256 digest" if name == "MINISIGN_RELEASE" else "Git commit SHA"
-                  raise SystemExit(f"invalid {kind} in source lock for {name}: {commit!r}")
-              if name in locked:
-                  raise SystemExit(f"duplicate source lock entry: {name}")
-              locked[name] = (url, ref, commit)
-
-          expected = {
-              "lede_commit": "LEDE",
-              "smartdns": "plugin:smartdns",
-              "smartdns_webui": "plugin:smartdns_webui",
-              "luci_app_smartdns": "plugin:luci_app_smartdns",
-              "openclash_commit": "feed:OpenClash",
-              "packages_commit": "feed:packages",
-              "luci_commit": "feed:luci",
-          }
-          outputs = {}
-          for output_name, lock_name in expected.items():
-              if lock_name not in locked:
-                  raise SystemExit(f"source lock is missing required entry: {lock_name}")
-              url, ref, commit = locked[lock_name]
-              if not url.startswith("https://github.com/"):
-                  raise SystemExit(f"unexpected non-GitHub source URL for {lock_name}: {url}")
-              outputs[output_name] = commit
-              outputs[f"{output_name}_url"] = url
-              outputs[f"{output_name}_ref"] = ref
-              print(f"{output_name}: {commit} ({url}, configured ref: {ref})")
-
-          outputs["lede_url"] = locked["LEDE"][0]
-          outputs["lede_ref"] = locked["LEDE"][1]
-          if "MINISIGN_RELEASE" not in locked:
-              raise SystemExit("source lock is missing MINISIGN_RELEASE metadata")
-          minisign_url, minisign_version, minisign_sha256 = locked["MINISIGN_RELEASE"]
-          if not re.fullmatch(r"v?(0|[1-9][0-9]*)(?:\.(0|[1-9][0-9]*))+(?:\.(0|[1-9][0-9]*))*", minisign_version):
-              raise SystemExit(f"invalid locked Minisign version: {minisign_version!r}")
-          if not re.fullmatch(r"[0-9a-f]{64}", minisign_sha256):
-              raise SystemExit(f"invalid locked Minisign archive SHA-256: {minisign_sha256!r}")
-          outputs["minisign_url"] = minisign_url
-          outputs["minisign_version"] = minisign_version
-          outputs["minisign_sha256"] = minisign_sha256
-
-          # Recompute the fingerprint from the exact checked-out source revisions
-          # that were used by the build, not from the earlier preflight snapshot.
-          lede_commit = locked["LEDE"][2]
-          feeds_sha256 = __import__("hashlib").sha256(
-              Path("/home/ubuntu/lede/feeds.conf.default").read_bytes()
-          ).hexdigest()
-          mylede_build_commit = os.environ["GITHUB_SHA"]
-          import subprocess
-          while subprocess.check_output(
-              ["git", "log", "-1", "--format=%s", mylede_build_commit],
-              text=True,
-          ).strip() in (
-              "ci(build): remember last successful firmware partition layout",
-              "ci(build): add isolated private firmware release",
-          ):
-              mylede_build_commit = subprocess.check_output(
-                  ["git", "rev-parse", f"{mylede_build_commit}^"], text=True
-              ).strip()
-          fingerprint_input = [
-              f"LEDE\t{lede_commit}",
-              f"FEEDS_CONF_SHA256\t{feeds_sha256}",
-              f"MYLEDE_COMMIT\t{mylede_build_commit}",
-              f"BUILD_TARGET\t{os.environ['BUILD_TARGET']}",
-              f"KERNEL_VERSION\t{os.environ.get('KERNEL_VERSION', '')}",
-              f"KERNEL_PARTSIZE\t{os.environ['KERNEL_PARTSIZE']}",
-              f"ROOTFS_PARTSIZE\t{os.environ['ROOTFS_PARTSIZE']}",
-              f"UPSTREAM_LAN_IP\t{os.environ['UPSTREAM_LAN_IP']}",
-              f"LAN_IP\t{os.environ['LAN_IP']}",
-              f"CHANGE_LAN_IP\t{os.environ['CHANGE_LAN_IP']}",
-          ]
-          fingerprint_input.extend(
-              sorted(lock_file.read_text(encoding="utf-8").splitlines())
-          )
-          fingerprint = __import__("hashlib").sha256(
-              ("\n".join(fingerprint_input) + "\n").encode("utf-8")
-          ).hexdigest()
-          outputs["fingerprint"] = fingerprint
-          print(f"本次实际构建源码指纹：{fingerprint}")
-          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as stream:
-              for name, value in outputs.items():
-                  stream.write(f"{name}={value}\n")
-          PY
-
-      - name: 选择 UEFI 镜像并准备发布文件
-        if: (success()) && steps.decision.outputs.skip_build != 'true'
-        shell: bash
-        env:
-          BUILD_VERSION: ${{ steps.build_version.outputs.version }}
-          BUILD_TAG: ${{ steps.build_version.outputs.tag }}
-          SOURCE_FINGERPRINT: ${{ steps.plugin_source_revisions.outputs.fingerprint }}
-          LEDE_COMMIT: ${{ steps.plugin_source_revisions.outputs.lede_commit }}
-          LEDE_REF: ${{ steps.plugin_source_revisions.outputs.lede_ref }}
-          LEDE_SOURCE_URL: ${{ steps.plugin_source_revisions.outputs.lede_url }}
-          SMARTDNS_COMMIT: ${{ steps.plugin_source_revisions.outputs.smartdns }}
-          SMARTDNS_SOURCE_URL: ${{ steps.plugin_source_revisions.outputs.smartdns_url }}
-          SMARTDNS_SOURCE_REF: ${{ steps.plugin_source_revisions.outputs.smartdns_ref }}
-          SMARTDNS_WEBUI_COMMIT: ${{ steps.plugin_source_revisions.outputs.smartdns_webui }}
-          SMARTDNS_WEBUI_SOURCE_URL: ${{ steps.plugin_source_revisions.outputs.smartdns_webui_url }}
-          SMARTDNS_WEBUI_SOURCE_REF: ${{ steps.plugin_source_revisions.outputs.smartdns_webui_ref }}
-          LUCI_APP_SMARTDNS_COMMIT: ${{ steps.plugin_source_revisions.outputs.luci_app_smartdns }}
-          LUCI_APP_SMARTDNS_SOURCE_URL: ${{ steps.plugin_source_revisions.outputs.luci_app_smartdns_url }}
-          LUCI_APP_SMARTDNS_SOURCE_REF: ${{ steps.plugin_source_revisions.outputs.luci_app_smartdns_ref }}
-          OPENCLASH_COMMIT: ${{ steps.plugin_source_revisions.outputs.openclash_commit }}
-          OPENCLASH_SOURCE_URL: ${{ steps.plugin_source_revisions.outputs.openclash_commit_url }}
-          OPENCLASH_SOURCE_REF: ${{ steps.plugin_source_revisions.outputs.openclash_commit_ref }}
-          PACKAGES_COMMIT: ${{ steps.plugin_source_revisions.outputs.packages_commit }}
-          PACKAGES_SOURCE_URL: ${{ steps.plugin_source_revisions.outputs.packages_commit_url }}
-          PACKAGES_SOURCE_REF: ${{ steps.plugin_source_revisions.outputs.packages_commit_ref }}
-          LUCI_COMMIT: ${{ steps.plugin_source_revisions.outputs.luci_commit }}
-          LUCI_SOURCE_URL: ${{ steps.plugin_source_revisions.outputs.luci_commit_url }}
-          LUCI_SOURCE_REF: ${{ steps.plugin_source_revisions.outputs.luci_commit_ref }}
-          LAN_IP: ${{ steps.detect.outputs.lan_ip }}
-          UPSTREAM_LAN_IP: ${{ steps.detect.outputs.upstream_lan_ip }}
-          MINISIGN_SOURCE_URL: ${{ steps.plugin_source_revisions.outputs.minisign_url }}
-          MINISIGN_VERSION: ${{ steps.plugin_source_revisions.outputs.minisign_version }}
-          MINISIGN_SHA256: ${{ steps.plugin_source_revisions.outputs.minisign_sha256 }}
-          BUILD_TARGET: x86_64
-          KERNEL_PARTSIZE: ${{ steps.detect.outputs.kernel_partsize }}
-          ROOTFS_PARTSIZE: ${{ steps.detect.outputs.rootfs_partsize }}
-          UPSTREAM_KERNEL_PARTSIZE: ${{ steps.partition_defaults.outputs.kernel_partsize }}
-          UPSTREAM_ROOTFS_PARTSIZE: ${{ steps.partition_defaults.outputs.rootfs_partsize }}
-          USES_BOOT_PART: ${{ steps.partition_defaults.outputs.uses_boot_part }}
-        run: |
-          set -Eeuo pipefail
-          TARGET_DIR=/home/ubuntu/lede/bin/targets/x86/64
-          RELEASE_INPUT="$GITHUB_WORKSPACE/release-input"
-          mkdir -p "$RELEASE_INPUT"
-          [[ -d "$TARGET_DIR" ]] || { echo "::error::找不到目标输出目录：$TARGET_DIR"; exit 1; }
-
-          mapfile -t IMAGES < <(find "$TARGET_DIR" -maxdepth 1 -type f \
-            -name 'openwrt-x86-64-generic-squashfs-combined-efi.img.gz' -print | sort)
-          if (( ${#IMAGES[@]} != 1 )); then
-            echo "::error::预期应生成一个 EFI 合并镜像，实际找到 ${#IMAGES[@]} 个。"
-            find "$TARGET_DIR" -maxdepth 1 -type f -printf '%f (%s bytes)\n' | sort || true
-            exit 1
-          fi
-
-          cp -f "${IMAGES[0]}" "$RELEASE_INPUT/"
-          cp -f "$TARGET_DIR/version.buildinfo" "$RELEASE_INPUT/version.buildinfo"
-          python3 - "$RELEASE_INPUT/build-meta.json" "$BUILD_VERSION" "$BUILD_TAG" "$SOURCE_FINGERPRINT" "$LEDE_COMMIT" "$GITHUB_SHA" <<'PY'
-          import json, os, re, sys
-          from pathlib import Path
-          output, version, tag, fingerprint, lede_commit, mylede_commit = sys.argv[1:]
-          final_config = Path('/home/ubuntu/lede/.config')
-          if not final_config.is_file():
-              raise SystemExit('最终 LEDE .config 不存在，不能记录固件分区布局')
-          config_values = {}
-          for line in final_config.read_text(encoding='utf-8').splitlines():
-              match = re.fullmatch(r'CONFIG_TARGET_(KERNEL|ROOTFS)_PARTSIZE=(\d+)', line)
-              if match:
-                  config_values[match.group(1)] = int(match.group(2))
-          if set(config_values) != {'KERNEL', 'ROOTFS'}:
-              raise SystemExit(f'最终 .config 缺少分区大小：{config_values!r}')
-          if config_values['KERNEL'] != int(os.environ['KERNEL_PARTSIZE']) or config_values['ROOTFS'] != int(os.environ['ROOTFS_PARTSIZE']):
-              raise SystemExit(f'最终 .config 分区大小与 Actions 输入不一致：{config_values!r}')
-          sources = {
-              'smartdns': os.environ['SMARTDNS_COMMIT'],
-              'smartdns_webui': os.environ['SMARTDNS_WEBUI_COMMIT'],
-              'luci_app_smartdns': os.environ['LUCI_APP_SMARTDNS_COMMIT'],
-              'openclash': os.environ['OPENCLASH_COMMIT'],
-              'packages': os.environ['PACKAGES_COMMIT'],
-              'luci': os.environ['LUCI_COMMIT'],
-          }
-          source_repositories = {
-              'lede': {'url': os.environ['LEDE_SOURCE_URL'], 'ref': os.environ['LEDE_REF'], 'commit': lede_commit},
-              'smartdns': {'url': os.environ['SMARTDNS_SOURCE_URL'], 'ref': os.environ['SMARTDNS_SOURCE_REF'], 'commit': sources['smartdns']},
-              'smartdns_webui': {'url': os.environ['SMARTDNS_WEBUI_SOURCE_URL'], 'ref': os.environ['SMARTDNS_WEBUI_SOURCE_REF'], 'commit': sources['smartdns_webui']},
-              'luci_app_smartdns': {'url': os.environ['LUCI_APP_SMARTDNS_SOURCE_URL'], 'ref': os.environ['LUCI_APP_SMARTDNS_SOURCE_REF'], 'commit': sources['luci_app_smartdns']},
-              'openclash': {'url': os.environ['OPENCLASH_SOURCE_URL'], 'ref': os.environ['OPENCLASH_SOURCE_REF'], 'commit': sources['openclash']},
-              'packages': {'url': os.environ['PACKAGES_SOURCE_URL'], 'ref': os.environ['PACKAGES_SOURCE_REF'], 'commit': sources['packages']},
-              'luci': {'url': os.environ['LUCI_SOURCE_URL'], 'ref': os.environ['LUCI_SOURCE_REF'], 'commit': sources['luci']},
-          }
-          for name, commit in sources.items():
-              if not re.fullmatch(r'[0-9a-f]{40}', commit):
-                  raise SystemExit(f'Invalid full source commit SHA for {name}: {commit!r}')
-          if not re.fullmatch(r'[0-9a-f]{40}', lede_commit):
-              raise SystemExit(f'Invalid full LEDE commit SHA: {lede_commit!r}')
-          with open(output, 'w', encoding='utf-8') as f:
-              json.dump({
-                  'version': version,
-                  'tag': tag,
-                  'source_fingerprint': fingerprint,
-                  'lede_commit': lede_commit,
-                  'lede_ref': os.environ['LEDE_REF'],
-                  'mylede_commit': mylede_commit,
-                  'sources': sources,
-                  'source_repositories': source_repositories,
-                  'minisign_release': {
-                      'url': os.environ['MINISIGN_SOURCE_URL'],
-                      'version': os.environ['MINISIGN_VERSION'],
-                      'sha256': os.environ['MINISIGN_SHA256'],
-                  },
-                  'partition_layout': {
-                      'kernel_partsize_mib': config_values['KERNEL'],
-                      'rootfs_partsize_mib': config_values['ROOTFS'],
-                      'uses_boot_part': os.environ['USES_BOOT_PART'].lower() == 'true',
-                      'upstream_defaults_mib': {
-                          'kernel_partsize': int(os.environ['UPSTREAM_KERNEL_PARTSIZE']),
-                          'rootfs_partsize': int(os.environ['UPSTREAM_ROOTFS_PARTSIZE'])
-                      }
-                  },
-                  'lan_address': {
-                      'address': os.environ['LAN_IP'],
-                      'upstream_default': os.environ['UPSTREAM_LAN_IP']
-                  },
-                  'build_target': os.environ.get('BUILD_TARGET', 'x86_64'),
-                  # This workflow builds only the LEDE x86/64 target.
-                  # Keep release compatibility metadata explicit instead of
-                  # depending on optional fields in version.buildinfo.
-                  'compatibility': {
-                      'target': 'x86',
-                      'subtarget': '64',
-                      'arch': 'x86_64'
-                  }
-              }, f, ensure_ascii=False, indent=2)
-              f.write('\n')
-          PY
-
-          echo '待发布文件：'
-          find "$RELEASE_INPUT" -maxdepth 1 -type f -printf '%f (%s bytes)\n'
-
-
-      - name: 上传固件供独立发布任务使用
-        if: (success() && steps.decision.outputs.skip_public_publish != 'true') && steps.decision.outputs.skip_build != 'true'
-        uses: actions/upload-artifact@v7
-        with:
-          name: 固件发布文件
-          path: release-input/
-          if-no-files-found: error
-          compression-level: 0
-          retention-days: 1
-
-
-      - name: 下载预检阶段锁定的 Minisign 源码归档
-        if: success() && steps.decision.outputs.skip_build != 'true'
-        uses: actions/download-artifact@v7
-        with:
-          name: 源码版本锁定清单
-          path: ${{ runner.temp }}/minisign-source-lock
-
-
-      - name: 生成发布清单与 SHA256 校验值
-        if: success() && steps.decision.outputs.skip_build != 'true'
-        id: release_meta
-        shell: bash
-        run: |
-          set -Eeuo pipefail
-          python3 - release-input/version.buildinfo release-input/build-meta.json release-input/manifest.json <<'PY'
-          import hashlib, json, re, sys
-          from pathlib import Path
-
-          info_path, meta_path, manifest_path = map(Path, sys.argv[1:])
-          meta = json.loads(meta_path.read_text(encoding='utf-8'))
-          info_values = {}
-          for line in info_path.read_text(errors='replace').splitlines():
-              match = re.match(r"^([A-Z0-9_]+)=(?:'([^']*)'|\"([^\"]*)\"|(.*))$", line.strip())
-              if match:
-                  info_values[match.group(1)] = next((v for v in match.groups()[1:] if v is not None), '')
-
-          # The build workflow is intentionally fixed to LEDE x86/64.
-          # Read compatibility from build-meta.json, which we generate ourselves,
-          # rather than relying on version.buildinfo to contain optional fields.
-          compatibility = meta.get('compatibility') or {}
-          target = compatibility.get('target', '')
-          subtarget = compatibility.get('subtarget', '')
-          arch = compatibility.get('arch', '')
-
-          expected = {'target': 'x86', 'subtarget': '64', 'arch': 'x86_64'}
-          actual = {'target': target, 'subtarget': subtarget, 'arch': arch}
-          if actual != expected:
-              raise SystemExit(
-                  'Invalid firmware compatibility metadata: '
-                  f'expected={expected!r}, actual={actual!r}'
-              )
-
-          # If version.buildinfo does contain compatibility fields, make sure
-          # they agree with the fixed target; missing fields are not fatal.
-          info_target = info_values.get('DISTRIB_TARGET', '').strip()
-          info_arch = info_values.get('DISTRIB_ARCH', '').strip()
-          if info_target and info_target != f'{target}/{subtarget}':
-              raise SystemExit(
-                  f'version.buildinfo target mismatch: {info_target!r} '
-                  f'!= {target}/{subtarget}'
-              )
-          if info_arch and info_arch != arch:
-              raise SystemExit(
-                  f'version.buildinfo arch mismatch: {info_arch!r} != {arch}'
-              )
-
-          images = list(Path('release-input').glob('openwrt-x86-64-generic-squashfs-combined-efi.img.gz'))
-          if len(images) != 1 or images[0].stat().st_size == 0:
-              raise SystemExit('Expected exactly one non-empty combined EFI image.')
-          if target != 'x86' or subtarget != '64' or arch != 'x86_64':
-              raise SystemExit('Firmware image and compatibility target do not match.')
-          image = images[0]
-          digest = hashlib.sha256()
-          with image.open('rb') as stream:
-              for chunk in iter(lambda: stream.read(1024 * 1024), b''):
-                  digest.update(chunk)
-
-          sources = {}
-          for source in meta['source_repositories'].values():
-              url = source['url']
-              match = re.fullmatch(r'https://github\.com/([^/]+/[^/]+?)(?:\.git)?', url)
-              if not match:
-                  raise SystemExit(f'Invalid locked GitHub repository URL in build metadata: {url!r}')
-              repository = match.group(1)
-              commit = source['commit']
-              ref = source['ref']
-              if not re.fullmatch(r'[0-9a-f]{40}', commit):
-                  raise SystemExit(f'Invalid full source commit SHA for {repository}: {commit!r}')
-              display_ref = ref.removeprefix('refs/heads/') if ref.startswith('refs/heads/') else ref
-              sources[repository] = {
-                  'ref': f'{display_ref} (preflight-locked)',
-                  'commit': commit,
-                  'short_commit': commit[:7],
-              }
-          manifest = {
-              'schema_version': 2,
-              'version': meta['version'],
-              'tag': meta['tag'],
-              'channel': 'stable',
-              'sources': sources,
-              'source_repositories': meta['source_repositories'],
-              'minisign_release': meta['minisign_release'],
-              'partition_layout': meta['partition_layout'],
-              'lan_address': meta['lan_address'],
-              'compatibility': {
-                  'target': target,
-                  'subtarget': subtarget,
-                  'arch': arch,
-                  'device_policy': 'target',
-                  'devices': []
-              },
-              'image': {
-                  'asset': image.name,
-                  'sha256': digest.hexdigest(),
-                  'size': image.stat().st_size
-              }
-          }
-          manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
-          print(json.dumps(manifest, ensure_ascii=False, indent=2))
-          print(f"version={meta['version']}")
-          print(f"tag={meta['tag']}")
-          PY
-          META="$(cat release-input/build-meta.json)"
-          VERSION="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["version"])' <<< "$META")"
-          TAG="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["tag"])' <<< "$META")"
-          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
-
-
-      - name: 使用源码锁定版本构建 Minisign 签名工具
-        if: success() && steps.decision.outputs.skip_build != 'true'
-        shell: bash
-        run: |
-          set -Eeuo pipefail
-          sudo apt-get update
-          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-            build-essential cmake libsodium-dev pkg-config ca-certificates
-          sudo apt-get clean
-          sudo rm -rf /var/lib/apt/lists/*
-
-          # The signed manifest carries the exact upstream repository, release
-          # version and archive digest selected by the preflight source lock.
-          readarray -t MINISIGN_LOCK < <(python3 - release-input/manifest.json <<'PY'
-          import json, re, sys
-          from pathlib import Path
-
-          manifest = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
-          release = manifest.get("minisign_release") or {}
-          repository = release.get("url", "").rstrip("/").removesuffix(".git")
-          version = release.get("version", "")
-          digest = release.get("sha256", "")
-          if repository != "https://github.com/jedisct1/minisign":
-              raise SystemExit(f"Unexpected Minisign source repository: {repository!r}")
-          if not re.fullmatch(r"[0-9]+(?:\.[0-9]+)+", version):
-              raise SystemExit(f"Invalid locked Minisign release version: {version!r}")
-          if not re.fullmatch(r"[0-9a-f]{64}", digest):
-              raise SystemExit(f"Invalid locked Minisign source SHA-256: {digest!r}")
-          print(repository)
-          print(version)
-          print(digest)
-          PY
-          )
-          if (( ${#MINISIGN_LOCK[@]} != 3 )); then
-            echo '::error::Manifest 中的 Minisign 源码锁定信息不完整。'
-            exit 1
-          fi
-          MINISIGN_REPOSITORY="${MINISIGN_LOCK[0]}"
-          MINISIGN_VERSION="${MINISIGN_LOCK[1]}"
-          MINISIGN_SHA256="${MINISIGN_LOCK[2]}"
-          ARCHIVE="$RUNNER_TEMP/minisign-${MINISIGN_VERSION}.tar.gz"
-          SOURCE_ARCHIVE="$RUNNER_TEMP/minisign-source-lock/minisign-${MINISIGN_VERSION}.tar.gz"
-          SOURCE_DIR="$RUNNER_TEMP/minisign-source"
-          BUILD_DIR="$RUNNER_TEMP/minisign-build"
-          INSTALL_DIR="$RUNNER_TEMP/minisign-install"
-
-          # Reuse the exact upstream Release asset downloaded and hashed by
-          # source preflight; never regenerate a different archive from Git.
-          [[ -s "$SOURCE_ARCHIVE" ]] || {
-            echo "::error::源码锁定工件缺少上游 Minisign Git tag 归档：$SOURCE_ARCHIVE"
-            exit 1
-          }
-          cp "$SOURCE_ARCHIVE" "$ARCHIVE"
-          printf '%s  %s\n' "$MINISIGN_SHA256" "$ARCHIVE" | sha256sum --check -
-          mkdir -p "$SOURCE_DIR"
-          tar -xzf "$ARCHIVE" --strip-components=1 -C "$SOURCE_DIR"
-
-          # Check the version declared by the actual source before compiling.
-          python3 - "$SOURCE_DIR/CMakeLists.txt" "$MINISIGN_VERSION" <<'PY'
-          import re, sys
-          from pathlib import Path
-
-          source = Path(sys.argv[1]).read_text(encoding="utf-8")
-          version = sys.argv[2]
-          fields = {}
-          for name in ("MAJOR", "MINOR", "PATCH"):
-              prefix = f'set(CPACK_PACKAGE_VERSION_{name} "'
-              line = next((item for item in source.splitlines() if item.startswith(prefix)), None)
-              if line is None:
-                  raise SystemExit(f"Minisign CMakeLists.txt lacks version field {name}")
-              value = line[len(prefix):].split('"', 1)[0]
-              if not re.fullmatch(r"[0-9]+", value):
-                  raise SystemExit(f"Invalid Minisign source version field {name}: {value!r}")
-              fields[name.lower()] = value
-          source_version = ".".join(fields[name] for name in ("major", "minor", "patch"))
-          if ".".join(source_version.split(".")[:2]) != ".".join(version.split(".")[:2]):
-              raise SystemExit(
-                  f"Minisign source version mismatch: lock={version}, source={source_version}"
-              )
-          print(f"Building locked upstream Minisign {source_version}")
-          PY
-
-          cmake -S "$SOURCE_DIR" -B "$BUILD_DIR" \
-            -DCMAKE_BUILD_TYPE=Release \
-            -DCMAKE_INSTALL_PREFIX="$INSTALL_DIR" \
-            -DBUILD_STATIC_EXECUTABLES=OFF
-          cmake --build "$BUILD_DIR" --parallel "$(nproc)"
-          cmake --install "$BUILD_DIR"
-
-          MINISIGN_BIN="$INSTALL_DIR/bin/minisign"
-          [[ -x "$MINISIGN_BIN" ]] || {
-            echo '::error::从锁定源码构建后未找到 minisign 可执行文件。'
-            exit 1
-          }
-          TEST_DIR="$RUNNER_TEMP/minisign-smoke-test"
-          mkdir -p "$TEST_DIR"
-          "$MINISIGN_BIN" -G -W -s "$TEST_DIR/test.key" -p "$TEST_DIR/test.pub"
-          printf 'MyLEDE Minisign release smoke test\n' > "$TEST_DIR/message.txt"
-          "$MINISIGN_BIN" -S -W -s "$TEST_DIR/test.key" \
-            -m "$TEST_DIR/message.txt" -x "$TEST_DIR/message.minisig"
-          "$MINISIGN_BIN" -V -p "$TEST_DIR/test.pub" \
-            -m "$TEST_DIR/message.txt" -x "$TEST_DIR/message.minisig"
-          rm -rf "$TEST_DIR"
-          echo "$INSTALL_DIR/bin" >> "$GITHUB_PATH"
-          echo "已从校验通过的上游源码构建并验证 Minisign $MINISIGN_VERSION。"
-
-
-      - name: 使用 minisign 对发布清单进行签名
-        if: success() && steps.decision.outputs.skip_public_publish != 'true'
+      - name: 构建锁定版本 Minisign、签名 OTA Manifest 并发布私库固件
         env:
           MINISIGN_SECRET_KEY: ${{ secrets.MINISIGN_SECRET_KEY }}
+          PRIVATE_VERSION: ${{ steps.private_build.outputs.private_version }}
+          PRIVATE_CONFIG_COMMIT: ${{ steps.private_build.outputs.private_config_commit }}
+          KERNEL_PARTSIZE: ${{ steps.build_params.outputs.kernel_partsize }}
+          ROOTFS_PARTSIZE: ${{ steps.build_params.outputs.rootfs_partsize }}
+          LAN_IP: ${{ steps.build_params.outputs.lan_ip }}
+        shell: bash
+        run: bash .github/ci/publish-private-firmware-direct.sh
+
+      - name: 保存成功发布的分区默认值与 Minisign 托底版本
+        if: success() && github.ref == 'refs/heads/main'
         shell: bash
         run: |
           set -Eeuo pipefail
-          if [[ -z "${MINISIGN_SECRET_KEY:-}" ]]; then
-            echo '::error::仓库尚未配置 MINISIGN_SECRET_KEY 密钥。'
-            exit 1
-          fi
-          KEY_FILE="$RUNNER_TEMP/minisign.key"
-          printf '%s' "$MINISIGN_SECRET_KEY" | base64 --decode > "$KEY_FILE"
-          chmod 600 "$KEY_FILE"
-          minisign -S -W -s "$KEY_FILE" \
-            -m "$GITHUB_WORKSPACE/release-input/manifest.json" \
-            -x "$GITHUB_WORKSPACE/release-input/manifest.minisig" \
-            -t 'MyLEDE firmware release'
-          rm -f "$KEY_FILE"
-
-
-      - name: 验证已签名的 OTA 发布文件
-        if: success() && steps.decision.outputs.skip_public_publish != 'true'
-        shell: bash
-        run: |
-          set -Eeuo pipefail
-          IMAGE="$(find release-input -maxdepth 1 -type f -name 'openwrt-x86-64-generic-squashfs-combined-efi.img.gz' -print -quit)"
-          [[ -n "$IMAGE" ]] || { echo '::error::缺少 OTA 测试镜像。'; exit 1; }
-          python3 tests/ota/validate_release.py release-input/manifest.json "$IMAGE"
-
-
-      - name: 发布固件版本
-        if: success() && steps.decision.outputs.skip_public_publish != 'true'
-        env:
-          GH_TOKEN: ${{ secrets.PERSON_TOKEN }}
-          RELEASE_TAG: ${{ steps.release_meta.outputs.tag }}
-          RELEASE_VERSION: ${{ steps.release_meta.outputs.version }}
-        shell: bash
-        run: |
-          set -Eeuo pipefail
-          IMAGE="$(find release-input -maxdepth 1 -type f -name 'openwrt-x86-64-generic-squashfs-combined-efi.img.gz' -print -quit)"
-          [[ -n "$IMAGE" ]] || { echo '::error::发布文件中缺少固件镜像。'; exit 1; }
-          META="$(cat release-input/build-meta.json)"
-          LEDE_COMMIT="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["lede_commit"])' <<< "$META")"
-          PACKAGES_COMMIT="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["sources"]["packages"])' <<< "$META")"
-          LUCI_COMMIT="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["sources"]["luci"])' <<< "$META")"
-          PACKAGES_REPO="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["source_repositories"]["packages"]["url"].removeprefix("https://github.com/").removesuffix(".git"))' <<< "$META")"
-          LUCI_REPO="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["source_repositories"]["luci"]["url"].removeprefix("https://github.com/").removesuffix(".git"))' <<< "$META")"
-          LEDE_REPO="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["source_repositories"]["lede"]["url"].removeprefix("https://github.com/").removesuffix(".git"))' <<< "$META")"
-          SMARTDNS_REPO="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["source_repositories"]["smartdns"]["url"].removeprefix("https://github.com/").removesuffix(".git"))' <<< "$META")"
-          SMARTDNS_WEBUI_REPO="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["source_repositories"]["smartdns_webui"]["url"].removeprefix("https://github.com/").removesuffix(".git"))' <<< "$META")"
-          LUCI_APP_SMARTDNS_REPO="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["source_repositories"]["luci_app_smartdns"]["url"].removeprefix("https://github.com/").removesuffix(".git"))' <<< "$META")"
-          OPENCLASH_REPO="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["source_repositories"]["openclash"]["url"].removeprefix("https://github.com/").removesuffix(".git"))' <<< "$META")"
-          SMARTDNS_COMMIT="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["sources"]["smartdns"])' <<< "$META")"
-          SMARTDNS_WEBUI_COMMIT="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["sources"]["smartdns_webui"])' <<< "$META")"
-          LUCI_APP_SMARTDNS_COMMIT="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["sources"]["luci_app_smartdns"])' <<< "$META")"
-          OPENCLASH_COMMIT="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["sources"]["openclash"])' <<< "$META")"
-          # Read effective partition sizes from the exact manifest that will be signed
-          # and published; do not reconstruct them from workflow inputs or defaults.
-          mapfile -t PARTITION_VALUES < <(python3 - release-input/manifest.json <<'PY'
-          import json, sys
-          manifest = json.load(open(sys.argv[1], encoding="utf-8"))
-          layout = manifest.get("partition_layout") or {}
-          upstream = layout.get("upstream_defaults_mib") or {}
-          values = [
-              layout.get("kernel_partsize_mib"),
-              layout.get("rootfs_partsize_mib"),
-              upstream.get("kernel_partsize"),
-              upstream.get("rootfs_partsize"),
-          ]
-          if any(not isinstance(value, int) or isinstance(value, bool) or value <= 0 for value in values):
-              raise SystemExit(f"Manifest 分区布局字段无效：{values!r}")
-          for value in values:
-              print(value)
-          PY
-          )
-          if (( ${#PARTITION_VALUES[@]} != 4 )); then
-            echo "::error::无法从 Manifest 读取完整的实际分区大小和上游默认值。"
-            exit 1
-          fi
-          KERNEL_PARTSIZE="${PARTITION_VALUES[0]}"
-          ROOTFS_PARTSIZE="${PARTITION_VALUES[1]}"
-          UPSTREAM_KERNEL_PARTSIZE="${PARTITION_VALUES[2]}"
-          UPSTREAM_ROOTFS_PARTSIZE="${PARTITION_VALUES[3]}"
-
-          cat > release-input/release-notes.md <<EOF
-          MyLEDE x86-64 固件自动编译发布。
-
-          - 固件版本：${RELEASE_VERSION}
-          - 固件文件：$(basename "$IMAGE")
-
-          ### 本次固件分区布局
-
-          - 本次固件内核分区大小：${KERNEL_PARTSIZE} MiB
-          - 本次固件根文件系统分区大小：${ROOTFS_PARTSIZE} MiB
-          - 上游源码默认值：内核 ${UPSTREAM_KERNEL_PARTSIZE} MiB，根文件系统 ${UPSTREAM_ROOTFS_PARTSIZE} MiB
-
-          ### 本次编译使用的源码版本
-
-          - LEDE: [${LEDE_COMMIT:0:7}](https://github.com/${LEDE_REPO}/commit/${LEDE_COMMIT})
-          - Packages: [${PACKAGES_COMMIT:0:7}](https://github.com/${PACKAGES_REPO}/commit/${PACKAGES_COMMIT})
-          - LuCI: [${LUCI_COMMIT:0:7}](https://github.com/${LUCI_REPO}/commit/${LUCI_COMMIT})
-          - SmartDNS: [${SMARTDNS_COMMIT:0:7}](https://github.com/${SMARTDNS_REPO}/commit/${SMARTDNS_COMMIT})
-          - SmartDNS WebUI: [${SMARTDNS_WEBUI_COMMIT:0:7}](https://github.com/${SMARTDNS_WEBUI_REPO}/commit/${SMARTDNS_WEBUI_COMMIT})
-          - LuCI App SmartDNS: [${LUCI_APP_SMARTDNS_COMMIT:0:7}](https://github.com/${LUCI_APP_SMARTDNS_REPO}/commit/${LUCI_APP_SMARTDNS_COMMIT})
-          - OpenClash: [${OPENCLASH_COMMIT:0:7}](https://github.com/${OPENCLASH_REPO}/commit/${OPENCLASH_COMMIT})
-          EOF
-          # Keep the signed OTA metadata in an HTML comment in the Release body.
-          # GitHub's rendered page hides this block, while the Release API returns
-          # it to MyUpdate for signature verification. The only downloadable
-          # Release asset is the firmware image.
-          MANIFEST_B64="$(base64 < release-input/manifest.json | tr -d '\n')"
-          SIGNATURE_B64="$(base64 < release-input/manifest.minisig | tr -d '\n')"
-          [[ -n "$MANIFEST_B64" && -n "$SIGNATURE_B64" ]] || {
-            echo '::error::无法编码 OTA Manifest 或签名。'
-            exit 1
-          }
-          cat >> release-input/release-notes.md <<EOF
-
-          <!-- MYLEDE_OTA_METADATA_V1
-          manifest.json.base64:$MANIFEST_B64
-          manifest.minisig.base64:$SIGNATURE_B64
-          -->
-          EOF
-
-          # Publish only the firmware image as a downloadable Release asset.
-          # The signed manifest and signature remain available to MyUpdate via
-          # the hidden Release-body metadata block above.
-          gh release create "$RELEASE_TAG" \
-            "$IMAGE" \
-            --repo "$GITHUB_REPOSITORY" \
-            --title "MyLEDE ${RELEASE_VERSION}" \
-            --notes-file release-input/release-notes.md \
-            --latest
-
-
-      # Run only after the public Release has been published. Private-only runs
-      # skip public publication; failures do not affect an already-published public Release.
-
-      - name: 保存 LEDE host tools 与交叉工具链缓存
-        if: success() && steps.decision.outputs.skip_build != 'true' && steps.decision.outputs.skip_public_publish != 'true' && steps.firmware_build.outputs.cache_staged == 'true'
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ secrets.PERSON_TOKEN }}
-          TOOLCHAIN_CACHE_TAG: ${{ steps.toolchain_cache.outputs.cache_tag }}
-          TOOLCHAIN_CACHE_ASSET: ${{ steps.toolchain_cache.outputs.asset }}
-          TOOLCHAIN_CACHE_ARCHIVE: ${{ runner.temp }}/${{ steps.toolchain_cache.outputs.asset }}
-        shell: bash
-        run: python3 .github/ci/lede-toolchain-cache.py publish
-
-
-      - name: 复用公共编译产物增量编译并发布私有固件
-        if: (success() && github.ref == 'refs/heads/main' && steps.decision.outputs.skip_build != 'true') && steps.decision.outputs.skip_build != 'true'
-        continue-on-error: true
-        timeout-minutes: 300
-        env:
-          GH_TOKEN: ${{ secrets.PERSON_TOKEN }}
-          MINISIGN_SECRET_KEY: ${{ secrets.MINISIGN_SECRET_KEY }}
-        shell: bash
-        run: bash .github/ci/build-private-firmware.sh
-
-
-      - name: 保存本次 LEDE 下载缓存
-        if: (success()) && steps.decision.outputs.skip_build != 'true'
-        uses: actions/cache/save@v6
-        continue-on-error: true
-        with:
-          path: /home/ubuntu/dl
-          key: lede-dl-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}-full
-
-
-
-      - name: 保存成功构建元数据并更新 Minisign 托底版本
-        if: success() && steps.decision.outputs.skip_public_publish != 'true'
-        shell: bash
-        run: |
-          set -Eeuo pipefail
-          [[ "$GITHUB_REF" == "refs/heads/main" ]] || {
-            echo "::error::成功固件只允许从 main 分支发布，拒绝将分区默认值写入其他分支。"
-            exit 1
-          }
           python3 scripts/update-build-partition-defaults.py \
-            release-input/manifest.json \
+            "$RUNNER_TEMP/private-release/manifest.json" \
             build-config/last-successful-partition-layout.json \
             .github/workflows/build.yml
-          # Only a successfully compiled, signed, validated and published firmware
-          # may advance the standalone Minisign fallback used without a CI lock.
           python3 scripts/update-minisign-fallback.py \
-            release-input/manifest.json minisign/Makefile minisign/versions.mk
+            "$RUNNER_TEMP/private-release/manifest.json" minisign/Makefile minisign/versions.mk
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add build-config/last-successful-partition-layout.json .github/workflows/build.yml minisign/Makefile minisign/versions.mk
           git add build-config/last-successful-lan-address.json
           if ! git diff --cached --quiet; then
-            git commit -m "ci(build): remember last successful firmware partition layout"
+            git commit -m "ci(build): remember last successful private firmware layout"
             git fetch origin main
             git rebase origin/main
-            git push origin "HEAD:${GITHUB_REF}"
+            git push origin HEAD:main
           else
-            echo "本次分区值与持久化默认值相同，无需提交更新。"
+            echo "成功发布的分区参数与持久化默认值相同，无需更新。"
           fi
-
-

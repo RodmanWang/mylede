@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# Diagnostic-only build: inject private files/ before configuration and build
-# a complete firmware from a fresh LEDE checkout. Never build/copy public image.
+# Build the private firmware from a fresh LEDE checkout. Never build/copy a public image.
 set -Eeuo pipefail
 set +x
 umask 022  # LEDE's prerequisite check requires this exact build umask.
@@ -9,8 +8,6 @@ unset GIT_TRACE GIT_TRACE_SETUP GIT_TRACE_PACKET GIT_TRACE_PERFORMANCE GIT_CURL_
 
 : "${GITHUB_WORKSPACE:?}"
 : "${RUNNER_TEMP:?}"
-: "${RUN_ID:?}"
-: "${RUN_ATTEMPT:?}"
 : "${GH_TOKEN:?}"
 : "${PRIVATE_REPO:?}"
 
@@ -18,68 +15,15 @@ BASE_DIR=/home/ubuntu
 TOPDIR="$BASE_DIR/lede"
 PRIVATE_CHECKOUT="$RUNNER_TEMP/private-direct-config"
 GH_CONFIG_DIR="$RUNNER_TEMP/gh-private-config"
-BUILD_LOG="$RUNNER_TEMP/private-direct-build.log"
-TARGET_DIR="$TOPDIR/bin/targets/x86/64"
-IMAGE="$TARGET_DIR/openwrt-x86-64-generic-squashfs-combined-efi.img.gz"
-PRIVATE_BUILD_STARTED=0
-PRIVATE_COMMIT=unknown
 PRIVATE_REPO_URL="https://github.com/$PRIVATE_REPO"
 
 log() { printf '[private-direct-test] %s\n' "$*"; }
 fail() { echo "::error::$*" >&2; exit 1; }
 
-# Capture all preparation and compilation output. The release helper redacts
-# credentials and splits the complete log into ordered 2,500-line assets.
-mkdir -p "$RUNNER_TEMP"
-exec > >(tee -a "$BUILD_LOG") 2>&1
-
-publish_results() {
-  local status="$1"
-  local tag="mylede-diagnostics-${RUN_ID}-${RUN_ATTEMPT}"
-  local info="$RUNNER_TEMP/private-direct-build-info.txt"
-  local checksum="$RUNNER_TEMP/private-direct-image.sha256"
-
-  if [[ -s "$BUILD_LOG" ]]; then
-    if bash "$GITHUB_WORKSPACE/.github/ci/publish-private-build-diagnostics.sh" \
-      "$BUILD_LOG" "private-direct-full-build" "$status" "$RUN_ID" "$RUN_ATTEMPT" "$PRIVATE_REPO"; then
-      log "完整脱敏分段日志已发布到私库 Release。"
-    else
-      echo "::warning::日志 Release 发布失败；原始构建退出码保持不变。"
-      return 0
-    fi
-  fi
-
-  if [[ -s "$IMAGE" ]]; then
-    gzip -t "$IMAGE" || { echo "::warning::生成镜像 gzip 校验失败，跳过镜像上传。"; return 0; }
-    sha256sum "$IMAGE" > "$checksum"
-    cat > "$info" <<EOF
-Private direct-overlay diagnostic build
-Workflow run: $RUN_ID
-Attempt: $RUN_ATTEMPT
-Private config repository: $PRIVATE_REPO
-Private config commit: $PRIVATE_COMMIT
-MyLEDE source commit: $(git -C "$GITHUB_WORKSPACE" rev-parse HEAD)
-LEDE source commit: $(git -C "$TOPDIR" rev-parse HEAD)
-Build exit code: $status
-Firmware: $(basename "$IMAGE")
-SHA-256: $(awk '{print $1}' "$checksum")
-EOF
-    if gh release upload "$tag" "$IMAGE" "$checksum" "$info" --repo "$PRIVATE_REPO" --clobber >/dev/null; then
-      log "独立编译固件、SHA-256 和构建信息已上传到私库 Release：$tag"
-    else
-      echo "::warning::固件或构建信息上传私库 Release 失败。"
-    fi
-  else
-    log "本次未生成完整 EFI 镜像；私库 Release 仅保留诊断日志。"
-  fi
-}
 
 cleanup() {
   local status=$?
   trap - EXIT
-  if [[ "$PRIVATE_BUILD_STARTED" == 1 ]]; then
-    publish_results "$status" || true
-  fi
   rm -rf -- "$PRIVATE_CHECKOUT" "$GH_CONFIG_DIR"
   exit "$status"
 }
@@ -98,15 +42,22 @@ gh auth setup-git --hostname github.com
 log "从私有仓库读取私人配置。"
 git clone --depth=1 "$PRIVATE_REPO_URL.git" "$PRIVATE_CHECKOUT" >/dev/null 2>&1 || fail "无法克隆私人配置仓库。"
 PRIVATE_COMMIT="$(git -C "$PRIVATE_CHECKOUT" rev-parse HEAD)"
+if [[ -n "$GITHUB_OUTPUT" ]]; then echo "private_config_commit=$PRIVATE_COMMIT" >> "$GITHUB_OUTPUT"; fi
 PRIVATE_FILES="$PRIVATE_CHECKOUT/files"
 [[ -d "$PRIVATE_FILES" && ! -L "$PRIVATE_FILES" ]] || fail "私库中不存在普通目录 files/。"
 find "$PRIVATE_FILES" -mindepth 1 -print -quit | grep -q . || fail "私库 files/ 目录为空。"
 
-# Start logging/publishing coverage before the first private file is injected.
-PRIVATE_BUILD_STARTED=1
 log "将私库 files/ 合并进全新工作树的 /home/ubuntu/files。"
 cp -a "$PRIVATE_FILES/." "$BASE_DIR/files/"
-log "私人文件已在 feeds、配置生成和编译之前注入。"
+PRIVATE_VERSION="$(TZ=Asia/Shanghai date +%Y%m%d%H%M%S)"
+[[ "$PRIVATE_VERSION" =~ ^[0-9]{14}$ ]] || fail "无法生成有效的 14 位固件版本。"
+mkdir -p "$BASE_DIR/files/etc/myupdate"
+printf "%s\n" "$PRIVATE_VERSION" > "$BASE_DIR/files/etc/myupdate/build-version"
+chmod 0644 "$BASE_DIR/files/etc/myupdate/build-version"
+export PRIVATE_VERSION
+if [[ -n "$GITHUB_OUTPUT" ]]; then echo "private_version=$PRIVATE_VERSION" >> "$GITHUB_OUTPUT"; fi
+python3 "$GITHUB_WORKSPACE/.github/ci/capture-private-build-defaults.py" "$TOPDIR/config/Config-images.in" "$TOPDIR/package/base-files/files/bin/config_generate" "$RUNNER_TEMP/private-direct-upstream-defaults.json"
+log "私人固件版本：$PRIVATE_VERSION；私人 files/ 已在 feeds、配置生成和编译之前注入。"
 
 export TOPDIR FILES_SRC="$BASE_DIR/files"
 export KERNEL_VERSION="${KERNEL_VERSION:-}"
@@ -135,4 +86,4 @@ bash "$GITHUB_WORKSPACE/scripts/08-compile.sh"
 
 [[ -s "$IMAGE" ]] || fail "编译命令返回成功，但没有生成预期的 EFI 固件镜像。"
 gzip -t "$IMAGE" || fail "生成的 EFI 固件镜像未通过 gzip 完整性检查。"
-log "独立私人固件完整编译成功；现在发布镜像和完整分段日志。"
+log "独立私人固件完整编译成功；固件交由后续签名步骤发布。"
