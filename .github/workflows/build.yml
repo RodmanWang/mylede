@@ -207,6 +207,15 @@ jobs:
         shell: bash
         run: bash .github/ci/publish-private-firmware-direct.sh
 
+      - name: 发布成功后清理 GitHub Actions 历史与旧固件
+        if: success()
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.PERSON_TOKEN }}
+          PRIVATE_REPO: RodmanWang/mylede-c
+        shell: bash
+        run: bash .github/ci/cleanup-github-history.sh
+
       - name: 保存成功发布的分区默认值与 Minisign 托底版本
         if: success() && github.ref == 'refs/heads/main'
         shell: bash
