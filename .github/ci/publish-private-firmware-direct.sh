@@ -2,6 +2,8 @@
 set -Eeuo pipefail
 set +x
 umask 077
+BUILD_LOG="$RUNNER_TEMP/private-direct-build.log"
+exec > >(tee -a "$BUILD_LOG") 2>&1
 for name in GITHUB_WORKSPACE RUNNER_TEMP GH_TOKEN MINISIGN_SECRET_KEY PRIVATE_REPO PRIVATE_VERSION PRIVATE_CONFIG_COMMIT KERNEL_PARTSIZE ROOTFS_PARTSIZE LAN_IP; do
   [[ -n "$(printenv "$name" || true)" ]] || { echo "::error::缺少环境变量：$name" >&2; exit 1; }
 done
@@ -14,6 +16,21 @@ OUT="$RUNNER_TEMP/private-release"
 KEY_FILE="$RUNNER_TEMP/private-minisign.key"
 GH_CONFIG_DIR="$RUNNER_TEMP/gh-private-release-config"
 fail() { echo "::error::$*" >&2; exit 1; }
+finish() {
+  local status=$?
+  trap - EXIT
+  rm -f "$KEY_FILE"
+  if [[ -s "$BUILD_LOG" ]]; then
+    if bash "$GITHUB_WORKSPACE/.github/ci/publish-private-build-diagnostics.sh" \
+      "$BUILD_LOG" "private signing and release" "$status" "$RUN_ID" "$RUN_ATTEMPT" "$PRIVATE_REPO" >/dev/null 2>&1; then
+      echo "[private-release] 已将签名与发布阶段日志追加到私库诊断 Release。"
+    else
+      echo "::warning::签名阶段诊断日志更新失败；原始发布结果保持不变。"
+    fi
+  fi
+  exit "$status"
+}
+trap finish EXIT
 [[ -s "$IMAGE" ]] || fail "独立编译没有生成 EFI 固件镜像。"
 [[ -s "$TARGET_DIR/version.buildinfo" ]] || fail "缺少 version.buildinfo。"
 [[ -s "$LOCK_FILE" ]] || fail "缺少本次独立构建生成的源码锁定清单。"
