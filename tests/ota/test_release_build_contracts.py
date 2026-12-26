@@ -151,14 +151,18 @@ class ReleaseBuildContractTests(unittest.TestCase):
         self.assertIn("minisign/versions.mk", workflow)
         self.assertIn("github.ref == 'refs/heads/main'", workflow)
 
-    def test_build_and_signing_logs_are_retained_as_private_diagnostics(self):
+    def test_build_and_signing_logs_are_not_persisted_or_published(self):
         direct = DIRECT_BUILD.read_text(encoding="utf-8")
         publisher = PUBLISH.read_text(encoding="utf-8")
-        self.assertIn("publish-private-build-diagnostics.sh", direct)
-        self.assertIn("private-direct-build.log", direct)
-        self.assertIn("publish-private-build-diagnostics.sh", publisher)
-        self.assertIn("private signing and release", publisher)
-        self.assertIn("PRIVATE_PUBLISH_IMAGE: 'false'", WORKFLOW.read_text(encoding="utf-8"))
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        self.assertNotIn("private-direct-build.log", direct)
+        self.assertNotIn("tee -a", direct)
+        self.assertNotIn("publish-private-build-diagnostics.sh", direct)
+        self.assertNotIn("private-direct-build.log", publisher)
+        self.assertNotIn("tee -a", publisher)
+        self.assertNotIn("publish-private-build-diagnostics.sh", publisher)
+        self.assertNotIn("RUN_ID:", workflow)
+        self.assertNotIn("RUN_ATTEMPT:", workflow)
 
     def test_minisign_archive_validator_accepts_upstream_tag_archive_root_directory_entry(self):
         with tempfile.TemporaryDirectory() as temp_dir:
