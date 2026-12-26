@@ -43,9 +43,6 @@ jobs:
       RUN_ID: ${{ github.run_id }}
       RUN_ATTEMPT: ${{ github.run_attempt }}
       KERNEL_VERSION: ${{ inputs.kernel_version }}
-      KERNEL_PARTSIZE: ${{ inputs.kernel_partsize || '256' }}
-      ROOTFS_PARTSIZE: ${{ inputs.rootfs_partsize || '4096' }}
-      LAN_IP: ${{ inputs.lan_ip || '192.168.23.1' }}
       PRIVATE_PUBLISH_IMAGE: 'false'
       NPM_CONFIG_FUND: 'false'
       NPM_CONFIG_AUDIT: 'false'
@@ -74,6 +71,48 @@ jobs:
           sh -n luci-app-myupdate/root/usr/libexec/myupdate/extract-release-metadata.sh
           bash tests/ota/test_partition_layout.sh
           sh tests/ota/test_release_metadata.sh
+
+      - name: 解析本次构建分区与 LAN 参数
+        id: build_params
+        env:
+          REQUESTED_KERNEL_PARTSIZE: ${{ inputs.kernel_partsize }}
+          REQUESTED_ROOTFS_PARTSIZE: ${{ inputs.rootfs_partsize }}
+          REQUESTED_LAN_IP: ${{ inputs.lan_ip }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import ipaddress
+          import json
+          import os
+          from pathlib import Path
+
+          def read_json(path):
+              try:
+                  return json.loads(Path(path).read_text(encoding="utf-8"))
+              except (OSError, json.JSONDecodeError):
+                  return {}
+
+          partition = read_json("build-config/last-successful-partition-layout.json")
+          lan_state = read_json("build-config/last-successful-lan-address.json")
+          kernel = os.environ.get("REQUESTED_KERNEL_PARTSIZE", "").strip() or str(partition.get("kernel_partsize_mib") or 256)
+          rootfs = os.environ.get("REQUESTED_ROOTFS_PARTSIZE", "").strip() or str(partition.get("rootfs_partsize_mib") or 4096)
+          lan = os.environ.get("REQUESTED_LAN_IP", "").strip() or str(lan_state.get("lan_ip") or "192.168.23.1")
+          if not kernel.isdigit() or int(kernel) <= 0:
+              raise SystemExit("Kernel 分区大小必须是正整数 MiB。")
+          if not rootfs.isdigit() or int(rootfs) <= 0:
+              raise SystemExit("Rootfs 分区大小必须是正整数 MiB。")
+          try:
+              address = ipaddress.IPv4Address(lan)
+          except ipaddress.AddressValueError as error:
+              raise SystemExit(f"LAN 地址不是有效 IPv4：{error}") from error
+          private_networks = tuple(ipaddress.ip_network(item) for item in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"))
+          if not any(address in network for network in private_networks) or address.packed[-1] in (0, 255):
+              raise SystemExit("LAN 地址必须是 RFC1918 私有 IPv4，且主机位不能为 .0 或 .255。")
+          print(f"kernel_partsize={int(kernel)}")
+          print(f"rootfs_partsize={int(rootfs)}")
+          print(f"lan_ip={address}")
+          PY
 
       - name: 清理 Runner 磁盘空间
         uses: endersonmenezes/free-disk-space@v4
@@ -118,6 +157,10 @@ jobs:
 
       - name: 私库配置提前注入并独立完整编译
         id: private_build
+        env:
+          KERNEL_PARTSIZE: ${{ steps.build_params.outputs.kernel_partsize }}
+          ROOTFS_PARTSIZE: ${{ steps.build_params.outputs.rootfs_partsize }}
+          LAN_IP: ${{ steps.build_params.outputs.lan_ip }}
         shell: bash
         run: bash .github/ci/build-private-direct-test.sh
 
@@ -126,6 +169,9 @@ jobs:
           MINISIGN_SECRET_KEY: ${{ secrets.MINISIGN_SECRET_KEY }}
           PRIVATE_VERSION: ${{ steps.private_build.outputs.private_version }}
           PRIVATE_CONFIG_COMMIT: ${{ steps.private_build.outputs.private_config_commit }}
+          KERNEL_PARTSIZE: ${{ steps.build_params.outputs.kernel_partsize }}
+          ROOTFS_PARTSIZE: ${{ steps.build_params.outputs.rootfs_partsize }}
+          LAN_IP: ${{ steps.build_params.outputs.lan_ip }}
         shell: bash
         run: bash .github/ci/publish-private-firmware-direct.sh
 
