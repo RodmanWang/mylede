@@ -14,7 +14,13 @@ OUT="$RUNNER_TEMP/private-release"
 KEY_FILE="$RUNNER_TEMP/private-minisign.key"
 GH_CONFIG_DIR="$RUNNER_TEMP/gh-private-release-config"
 fail() { echo "::error::$*" >&2; exit 1; }
-rm -f "$KEY_FILE"
+cleanup() {
+  local status=$?
+  trap - EXIT
+  rm -f "$KEY_FILE"
+  exit "$status"
+}
+trap cleanup EXIT
 
 [[ -s "$IMAGE" ]] || fail "独立编译没有生成 EFI 固件镜像。"
 [[ -s "$TARGET_DIR/version.buildinfo" ]] || fail "缺少 version.buildinfo。"
