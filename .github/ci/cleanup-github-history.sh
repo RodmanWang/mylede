@@ -19,7 +19,7 @@ warn() {
 delete_failed_runs() {
   local repo="$1" ids id
   ids="$(gh api --paginate --slurp "repos/$repo/actions/runs?per_page=100&status=completed" |
-    jq -r 'add[] | select(.conclusion == "failure" or .conclusion == "cancelled") | .id')"
+    jq -r 'map(.workflow_runs[]) | .[] | select(.conclusion == "failure" or .conclusion == "cancelled") | .id')"
 
   while IFS= read -r id; do
     [[ -n "$id" ]] || continue
