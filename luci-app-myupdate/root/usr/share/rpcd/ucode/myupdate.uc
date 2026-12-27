@@ -462,8 +462,8 @@ function stop_task() {
 	let active_action = trim(fs.readfile(RUNTIME + '/task-action') ||
 		fs.readfile(RUNTIME + '/dispatch/action') ||
 		fs.readfile(REQUEST + '/action') || status.action || '');
-	if (status.state == 'upgrading')
-		return { ok: false, error: '升级任务已经进入 sysupgrade 阶段，不支持停止；请勿断电或重启设备' };
+	if (status.state == 'upgrading' || status.state == 'resetting')
+		return { ok: false, error: status.state == 'resetting' ? '恢复出厂设置已经开始，不能停止；请勿断电或重启设备' : '升级任务已经进入 sysupgrade 阶段，不支持停止；请勿断电或重启设备' };
 
 	remove_queued_request();
 	if (fs.access(LOCK) !== true) {
