@@ -93,6 +93,9 @@ class ReleaseBuildContractTests(unittest.TestCase):
         self.assertIn('gh release create "$TAG" "$OUT/$IMAGE_NAME" --repo "$PRIVATE_REPO"', publisher)
         self.assertIn('Private Release contract verified', publisher)
         self.assertIn('private_config_commit', publisher)
+        self.assertIn("https://github.com/RodmanWang/mylede/commit/{meta['mylede_commit']}", publisher)
+        self.assertIn("https://github.com/{os.environ['PRIVATE_REPO']}/commit/{meta['private_config_commit']}", publisher)
+        self.assertIn("{meta['minisign_release']['url']}/releases/tag/{meta['minisign_release']['version']}", publisher)
 
     def test_manifest_keeps_partition_lan_source_and_compatibility_metadata(self):
         publisher = PUBLISH.read_text(encoding="utf-8")
