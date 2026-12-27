@@ -1,4 +1,4 @@
-name: MyLEDE 私人固件编译与签名发布
+name: MyLEDE Build
 
 on:
   workflow_dispatch:
