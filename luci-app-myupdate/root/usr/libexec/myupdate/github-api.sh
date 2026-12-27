@@ -62,7 +62,37 @@ case "$CODE" in
 esac
 [ -s "$TMP/release.json" ] || { fail 'Release 响应为空'; exit 1; }
 if [ "$SELECTED_TAG" = "__list__" ]; then
-	cp "$TMP/release.json" "$R/releases.json"
+	ALL="$TMP/releases.json"
+	: > "$ALL"
+	printf '[' > "$ALL"
+	COUNT="$(jsonfilter -i "$TMP/release.json" -e '@[*].tag_name' 2>/dev/null | wc -l | tr -d ' ')"
+	if [ "$COUNT" -gt 0 ]; then
+		sed -e '1s/^\\[//' -e '$s/\\]$//' "$TMP/release.json" >> "$ALL"
+	fi
+	PAGE=2
+	while [ "$COUNT" -eq 100 ] && [ "$PAGE" -le 100 ]; do
+		PAGE_FILE="$TMP/page-$PAGE.json"
+		PAGE_URL="https://api.github.com/repos/$OWNER/$REPO/releases?per_page=100&page=$PAGE"
+		curl --silent --show-error --connect-timeout 10 --max-time 120 --retry 2 --retry-delay 2 --retry-max-time 300 --proto '=https' --tlsv1.2 --config "$CFG" -o "$PAGE_FILE" -w '%{http_code}' "$PAGE_URL" > "$TMP/page-code" &
+		CURL_PID="$!"
+		while kill -0 "$CURL_PID" 2>/dev/null; do
+			[ ! -e "$R/cancel" ] || { kill "$CURL_PID" 2>/dev/null || true; wait "$CURL_PID" 2>/dev/null || true; CURL_PID=""; fail 'GitHub API 请求已取消'; exit 1; }
+			sleep 1
+		done
+		wait "$CURL_PID" || { CURL_PID=""; fail 'GitHub Release 分页请求失败'; exit 1; }
+		CURL_PID=""
+		PAGE_CODE="$(cat "$TMP/page-code" 2>/dev/null || true)"
+		[ "$PAGE_CODE" = 200 ] || { fail "GitHub Release 分页请求返回 HTTP $PAGE_CODE"; exit 1; }
+		COUNT="$(jsonfilter -i "$PAGE_FILE" -e '@[*].tag_name' 2>/dev/null | wc -l | tr -d ' ')"
+		[ "$COUNT" -gt 0 ] || break
+		printf ',' >> "$ALL"
+		sed -e '1s/^\\[//' -e '$s/\\]$//' "$PAGE_FILE" >> "$ALL"
+		[ "$COUNT" -eq 100 ] || break
+		PAGE=$((PAGE + 1))
+	done
+	printf ']' >> "$ALL"
+	jsonfilter -i "$ALL" -e '@[*].tag_name' >/dev/null 2>&1 || { fail 'GitHub Release 分页结果不是有效 JSON'; exit 1; }
+	cp "$ALL" "$R/releases.json"
 else
 	cp "$TMP/release.json" "$R/release.json"
 fi
