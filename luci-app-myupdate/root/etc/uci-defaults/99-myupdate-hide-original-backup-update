@@ -1,0 +1,39 @@
+#!/bin/sh
+# Hide only the stock LuCI "Backup / Flash Firmware" menu entry. Keep the
+# sysupgrade, backup, restore, and factory-reset commands available.
+MENU=/usr/share/luci/menu.d/luci-mod-system.json
+[ -f "$MENU" ] || exit 0
+TMP="$(mktemp /tmp/myupdate-menu.XXXXXX)" || exit 1
+trap 'rm -f "$TMP"' EXIT HUP INT TERM
+awk '
+function braces(line, open, close) {
+	open = gsub(/\{/, "{", line)
+	close = gsub(/\}/, "}", line)
+	return open - close
+}
+BEGIN { skip = 0; depth = 0; found = 0 }
+{
+	if (!skip && $0 ~ /"admin\/system\/flash"[[:space:]]*:/) {
+		found = 1
+		skip = 1
+		depth = braces($0)
+		if (depth <= 0) skip = 0
+		next
+	}
+	if (skip) {
+		depth += braces($0)
+		if (depth <= 0) skip = 0
+		next
+	}
+	print
+}
+END { if (!found) exit 2 }
+' "$MENU" > "$TMP" || {
+	# An absent menu entry is not an error; preserve the original menu file.
+	[ -s "$TMP" ] || exit 0
+}
+if [ -s "$TMP" ] && ! cmp -s "$MENU" "$TMP"; then
+	chmod 0644 "$TMP"
+	cat "$TMP" > "$MENU" || exit 1
+fi
+exit 0
