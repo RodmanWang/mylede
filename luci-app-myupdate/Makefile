@@ -51,8 +51,8 @@ ROOT="$${IPKG_INSTROOT}"
 [ -n "$$ROOT" ] || ROOT=""
 
 chmod 0755 "$$ROOT/etc/init.d/myupdate" || exit 1
-[ ! -e "$ROOT/etc/uci-defaults/90-myupdate" ] || chmod 0755 "$ROOT/etc/uci-defaults/90-myupdate" || exit 1
-[ ! -e "$ROOT/etc/uci-defaults/99-myupdate-hide-original-backup-update" ] || chmod 0755 "$ROOT/etc/uci-defaults/99-myupdate-hide-original-backup-update" || exit 1
+[ ! -e "$$ROOT/etc/uci-defaults/90-myupdate" ] || chmod 0755 "$$ROOT/etc/uci-defaults/90-myupdate" || exit 1
+[ ! -e "$$ROOT/etc/uci-defaults/99-myupdate-hide-original-backup-update" ] || chmod 0755 "$$ROOT/etc/uci-defaults/99-myupdate-hide-original-backup-update" || exit 1
 chmod 0644 "$$ROOT/usr/share/rpcd/ucode/myupdate.uc" || exit 1
 chmod 0644 "$$ROOT/usr/share/rpcd/acl.d/luci-app-myupdate.json" || exit 1
 
