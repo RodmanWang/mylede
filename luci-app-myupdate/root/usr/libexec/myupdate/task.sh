@@ -249,14 +249,8 @@ HASH="$(sed -n '4p' "$R/verified-manifest.txt")"
 SIZE="$(sed -n '5p' "$R/verified-manifest.txt")"
 LATEST="$VERSION"
 # Compare numeric dot-separated components, including the run number and attempt.
-if [ "$CURRENT_VERSION" = unknown ] || [ "$CURRENT_VERSION" = "${DISTRIB_RELEASE:-}" ]; then
+if [ "$CURRENT_VERSION" = unknown ] || [ "$LATEST" != "$CURRENT_VERSION" ]; then
 	UPDATE=true
-elif [ "$LATEST" != "$CURRENT_VERSION" ]; then
-	if awk -v a="$LATEST" -v b="$CURRENT_VERSION" 'BEGIN {
-		na=split(a,x,"."); nb=split(b,y,"."); n=(na>nb?na:nb);
-		for(i=1;i<=n;i++){ ax=x[i]+0; by=y[i]+0; if(ax>by) exit 0; if(ax<by) exit 1; }
-		exit 1;
-	}'; then UPDATE=true; fi
 fi
 
 ASSET_ID=''
