@@ -88,6 +88,7 @@ log "生成独立 x86_64 Kconfig；私人 files/ 已提前注入。"
 bash "$BASE_DIR/scripts/07-build.sh" --prepare
 
 log "按本次 LEDE 配置恢复兼容的 host tools 与交叉工具链缓存。"
+cd "$TOPDIR"
 if python3 "$GITHUB_WORKSPACE/.github/ci/lede-toolchain-cache.py" restore; then
   while IFS='=' read -r key value; do
     case "$key" in
