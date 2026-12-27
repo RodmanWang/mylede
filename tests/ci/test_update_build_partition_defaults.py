@@ -23,6 +23,7 @@ class UpdateBuildPartitionDefaultsTests(unittest.TestCase):
                 "schema_version": 2,
                 "tag": "mylede-v-test",
                 "version": "test",
+                "kernel_version": "6.12",
                 "partition_layout": {
                     "kernel_partsize_mib": 256,
                     "rootfs_partsize_mib": 4096,
@@ -70,7 +71,7 @@ class UpdateBuildPartitionDefaultsTests(unittest.TestCase):
             )
 
             result = workflow.read_text(encoding="utf-8")
-            self.assertIn("      kernel_version:\n        type: string\n        default: ''", result)
+            self.assertIn("      kernel_version:\n        description: 固件 Linux 内核版本；当前上次成功构建值：6.12；留空时自动选择本次 LEDE x86 目录中最高可用版本；也可手动指定其他可用版本\n        type: string\n        default: '6.12'", result)
             self.assertIn("        default: '256'", result)
             self.assertIn("        default: '4096'", result)
             self.assertIn("        default: '192.168.23.1'", result)
@@ -86,6 +87,7 @@ class UpdateBuildPartitionDefaultsTests(unittest.TestCase):
                 json.loads(state.read_text(encoding="utf-8"))["kernel_partsize_mib"],
                 256,
             )
+            self.assertEqual(json.loads(state.read_text(encoding="utf-8"))["kernel_version"], "6.12")
             self.assertEqual(
                 json.loads(state.with_name("last-successful-lan-address.json").read_text(
                     encoding="utf-8"
