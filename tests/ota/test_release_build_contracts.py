@@ -120,6 +120,20 @@ class ReleaseBuildContractTests(unittest.TestCase):
         ):
             self.assertIn(required, publisher)
 
+    def test_kernel_version_blank_defaults_to_highest_available_x86_config(self):
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        direct = DIRECT_BUILD.read_text(encoding="utf-8")
+        configure = (ROOT / "scripts/04-configure.sh").read_text(encoding="utf-8")
+        self.assertRegex(workflow, r"kernel_version:[\s\S]*?default: ''")
+        self.assertIn("默认留空并自动选择本次 LEDE x86 目录中最高可用版本", workflow)
+        self.assertIn("例如 6.6 或 6.12", workflow)
+        self.assertIn("KERNEL_VERSION: ${{ inputs.kernel_version }}", workflow)
+        self.assertIn('export KERNEL_VERSION="${KERNEL_VERSION:-}"', direct)
+        self.assertIn('kernel_version = os.environ.get("KERNEL_VERSION", "").strip()', configure)
+        self.assertIn('selected = kernel_version or max(versions)[1]', configure)
+        self.assertIn('x86_dir / f"config-{selected}"', configure)
+        self.assertIn("当前可选：", configure)
+
     def test_scheduled_and_blank_inputs_reuse_last_successful_private_defaults(self):
         workflow = WORKFLOW.read_text(encoding="utf-8")
         self.assertIn("id: build_params", workflow)
