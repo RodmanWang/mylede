@@ -185,8 +185,12 @@ function get_releases() {
 	if (substr(url, 0, length(prefix)) != prefix)
 		return { ok: false, error: '请先配置有效的 GitHub 仓库地址' };
 	let repo_path = substr(url, length(prefix));
-	repo_path = replace(repo_path, /\.git\/?$/, '');
-	repo_path = replace(repo_path, /\/$/, '');
+	let path_len = length(repo_path);
+	if (path_len >= 4 && substr(repo_path, path_len - 4, 4) == '.git')
+		repo_path = substr(repo_path, 0, path_len - 4);
+	path_len = length(repo_path);
+	if (path_len > 0 && substr(repo_path, path_len - 1, 1) == '/')
+		repo_path = substr(repo_path, 0, path_len - 1);
 	let parts = split(repo_path, '/');
 	if (length(parts) != 2 || !match(parts[0], /^[A-Za-z0-9_.-]+$/) || !match(parts[1], /^[A-Za-z0-9_.-]+$/))
 		return { ok: false, error: 'GitHub 仓库地址格式无效' };
