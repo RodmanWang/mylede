@@ -67,7 +67,7 @@ if [ "$SELECTED_TAG" = "__list__" ]; then
 	printf '[' > "$ALL"
 	COUNT="$(jsonfilter -i "$TMP/release.json" -e '@[*].tag_name' 2>/dev/null | wc -l | tr -d ' ')"
 	if [ "$COUNT" -gt 0 ]; then
-		sed -e '1s/^\\[//' -e '$s/\\]$//' "$TMP/release.json" >> "$ALL"
+		sed -e '1s/^\[//' -e '$s/\]$//' "$TMP/release.json" >> "$ALL"
 	fi
 	PAGE=2
 	while [ "$COUNT" -eq 100 ] && [ "$PAGE" -le 100 ]; do
@@ -86,7 +86,7 @@ if [ "$SELECTED_TAG" = "__list__" ]; then
 		COUNT="$(jsonfilter -i "$PAGE_FILE" -e '@[*].tag_name' 2>/dev/null | wc -l | tr -d ' ')"
 		[ "$COUNT" -gt 0 ] || break
 		printf ',' >> "$ALL"
-		sed -e '1s/^\\[//' -e '$s/\\]$//' "$PAGE_FILE" >> "$ALL"
+		sed -e '1s/^\[//' -e '$s/\]$//' "$PAGE_FILE" >> "$ALL"
 		[ "$COUNT" -eq 100 ] || break
 		PAGE=$((PAGE + 1))
 	done
