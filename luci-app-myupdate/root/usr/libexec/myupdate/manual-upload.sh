@@ -48,7 +48,8 @@ for TAG in $TAGS; do
 	printf '%s\n' "$ASSET" > "$R/image-name"
 	printf '%s\n' "$VERSION" > "$R/image-version"
 	printf '%s\n' private > "$R/image-type"
-	chmod 600 "$R/firmware.bin" "$R/image-name" "$R/image-version" "$R/image-type"
+	printf '%s\n' "$TAG" > "$R/image-tag"
+	chmod 600 "$R/firmware.bin" "$R/image-name" "$R/image-version" "$R/image-type" "$R/image-tag"
 	echo "private:$VERSION"
 	exit 0
 done
