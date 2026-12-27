@@ -725,7 +725,7 @@ return view.extend({
 						}).then(function(reply) {
 							manualUploadPending = true;
 							uploadProgressText.data = _('固件已上传，验证任务正在提交…');
-							notify(_('固件上传完成，正在依据签名 Manifest 验证…'), 'info');
+							notify(_('固件上传完成，正在识别类型并执行相应验证…'), 'info');
 							return reportTaskStart(callUpload(), _('手动固件验证任务启动失败'), notify).then(function(result) {
 								if (!result || !result.ok) {
 									manualUploadPending = false;
