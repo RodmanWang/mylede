@@ -74,7 +74,7 @@ function read_status() {
 	if (pending_action != '' && status.busy !== true) {
 		let labels = {
 			check: '检查更新', download: '下载并验证固件',
-			upload: '验证手动上传的固件', upgrade: '执行固件升级'
+			upload: '验证手动上传的固件', upgrade: '执行固件升级', reset: '恢复出厂设置'
 		};
 		status.state = 'queued';
 		status.action = pending_action;
