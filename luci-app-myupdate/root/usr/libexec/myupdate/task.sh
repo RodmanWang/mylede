@@ -2,7 +2,7 @@
 set -eu
 umask 077
 ACTION="${1:-}"
-case "$ACTION" in check|download|upload|upgrade) ;; *) exit 2;; esac
+case "$ACTION" in check|download|upload|upgrade|reset) ;; *) exit 2;; esac
 R="${MYUPDATE_RUNTIME_DIR:-/tmp/myupdate}"
 ETC_DIR="${MYUPDATE_ETC_DIR:-${MYUPDATE_CONFIG_DIR:-/etc/myupdate}}"
 LIBEXEC_DIR="${MYUPDATE_LIBEXEC_DIR:-/usr/libexec/myupdate}"
@@ -34,10 +34,20 @@ write_status() {
 	TMP="$R/status.tmp"
 	printf '{"state":"%s","action":"%s","message":"%s","current_version":"%s","latest_version":"%s","update_available":%s,"image_ready":%s,"image_verified":%s,"busy":%s,"updated_at":"%s"}\n' \
 		"$(json_escape "$STATE")" "$(json_escape "$ACTION")" "$(json_escape "$MSG")" "$(json_escape "$CURRENT")" "$(json_escape "$LATEST")" \
-		"$UPDATE" "$READY" "$VERIFIED" "$(case "$STATE" in running|downloading|verifying|upgrading) echo true;; *) echo false;; esac)" \
+		"$UPDATE" "$READY" "$VERIFIED" "$(case "$STATE" in running|downloading|verifying|upgrading|resetting) echo true;; *) echo false;; esac)" \
 		"$(date -Iseconds 2>/dev/null || date)" > "$TMP"
 	chmod 600 "$TMP"; mv "$TMP" "$STATUS"
 }
+
+if [ "$ACTION" = reset ]; then
+	command -v firstboot >/dev/null 2>&1 || { write_status error '系统未提供 firstboot 恢复出厂设置工具' false false false; exit 1; }
+	write_status resetting '正在恢复出厂设置，配置和 Overlay 中安装的软件将被清除，设备随后重启' false false false
+	sync
+	firstboot -y || { write_status error '恢复出厂设置命令执行失败' false false false; exit 1; }
+	sync
+	reboot
+	exit 0
+fi
 
 PROXY_ENABLED="$(CFG proxy_enabled 0)"
 if [ "$PROXY_ENABLED" = 1 ]; then
@@ -69,6 +79,21 @@ handle_signal() {
 }
 trap 'handle_signal' HUP INT TERM
 write_status running '任务正在初始化，读取设备版本信息' false false false
+if [ "$ACTION" = upgrade ] && [ "$(cat "$R/image-type" 2>/dev/null || true)" = standard ]; then
+	cancel_if_requested
+	command -v sysupgrade >/dev/null 2>&1 || { write_status error '系统没有 sysupgrade 命令' false true false; exit 1; }
+	write_status running '正在执行 OpenWrt 原生镜像预检查' false true false
+	sysupgrade -T "$R/firmware.bin" || { write_status error 'OpenWrt sysupgrade 镜像预检查失败，已取消刷写' false true false; exit 1; }
+	cancel_if_requested
+	/bin/sh "$LIBEXEC_DIR/prepare-sysupgrade-backup.sh" || { write_status error '自定义文件保留路径准备失败，已取消刷写' false true false; exit 1; }
+	cancel_if_requested
+	if ! mkdir "$R/upgrade-commit.lock" 2>/dev/null; then write_status error '无法取得升级提交锁；已取消刷写' false true false; exit 1; fi
+	if [ -e "$R/cancel" ]; then rmdir "$R/upgrade-commit.lock" 2>/dev/null || true; cancel_if_requested; fi
+	write_status upgrading 'OpenWrt 原生预检查通过，正在执行保留配置的升级；设备将自动重启' false true false
+	rmdir "$R/upgrade-commit.lock" 2>/dev/null || true
+	sync
+	exec sysupgrade -v "$R/firmware.bin"
+fi
 VIS="$(CFG repo_visibility public)"; CHANNEL=stable
 REPO_URL="$(CFG repo_url '')"
 if [ -n "$REPO_URL" ]; then
@@ -92,11 +117,14 @@ else
 fi
 CURRENT_VERSION="$(cat "$BUILD_VERSION_FILE" 2>/dev/null || true)"
 [ -n "$CURRENT_VERSION" ] || CURRENT_VERSION="${DISTRIB_RELEASE:-unknown}"
-[ -n "$OWNER" ] && [ -n "$REPO" ] || {
-	write_status error '未配置有效的 GitHub 仓库地址。请填写 https://github.com/OWNER/REPO 后再检查。' false false false
-	exit 1
-}
-if [ "$VIS" = private ]; then
+if [ -z "$OWNER" ] || [ -z "$REPO" ]; then
+	if [ "$ACTION" != upload ]; then
+		write_status error '未配置有效的 GitHub 仓库地址。请填写 https://github.com/OWNER/REPO 后再检查。' false false false
+		exit 1
+	fi
+	OWNER=''; REPO=''
+fi
+if [ "$VIS" = private ] && [ -n "$OWNER" ] && [ -n "$REPO" ]; then
 	[ -s "$ETC_DIR/token" ] || {
 		write_status error '当前选择的是私有仓库，但尚未配置 GitHub Token。请填写 Token 并保存后再检查。' false false false
 		exit 1
@@ -111,6 +139,36 @@ if [ "$VIS" = private ]; then
 	esac
 	unset TOKEN_VALUE
 fi
+if [ "$ACTION" = upload ]; then
+	LOCAL_IMAGE="$R/manual-firmware.bin"
+	[ -s "$LOCAL_IMAGE" ] || { write_status error '没有找到手动上传的固件文件，请重新上传' false false false; exit 1; }
+	write_status verifying '正在识别手动固件类型并检查设备兼容性' false false false
+	if [ -n "$OWNER" ] && [ -n "$REPO" ]; then
+		sh "$LIBEXEC_DIR/manual-upload.sh" "$LOCAL_IMAGE" "$OWNER" "$REPO" "$VIS" "$CHANNEL" > "$R/manual-upload-result" 2>&1 || {
+			MSG="$(tail -n 1 "$R/manual-upload-result" 2>/dev/null || true)"
+			[ -n "$MSG" ] || MSG='手动固件验证失败'
+			write_status error "$MSG" false false false
+			exit 1
+		}
+	else
+		command -v sysupgrade >/dev/null 2>&1 || { write_status error '系统没有 sysupgrade 命令' false false false; exit 1; }
+		sysupgrade -T "$LOCAL_IMAGE" || { write_status error 'OpenWrt sysupgrade -T 镜像预检查失败' false false false; exit 1; }
+		cp "$LOCAL_IMAGE" "$R/firmware.bin"
+		printf '%s\\n' 'OpenWrt 兼容固件' > "$R/image-name"
+		printf '%s\\n' standard > "$R/image-version"
+		printf '%s\\n' standard > "$R/image-type"
+		chmod 600 "$R/firmware.bin" "$R/image-name" "$R/image-version" "$R/image-type"
+	fi
+	cancel_if_requested
+	rm -f "$LOCAL_IMAGE"
+	IMAGE_TYPE="$(cat "$R/image-type" 2>/dev/null || true)"
+	if [ "$IMAGE_TYPE" = private ]; then
+		write_status downloaded '私库固件已通过 Minisign、设备兼容性和 SHA256 验证；尚未刷写' true true true
+	else
+		write_status downloaded 'OpenWrt 固件已通过设备原生 sysupgrade -T 兼容性检查；尚未刷写' true true false
+	fi
+	exit 0
+fi
 MINISIGN_KEY="$(uci -q get myupdate.main.minisign_public_key 2>/dev/null || true)"
 [ -n "$MINISIGN_KEY" ] || {
 	write_status error '尚未配置 Minisign 公钥。请填写与发布签名密钥配对的公钥后再检查。' false false false
@@ -121,8 +179,10 @@ printf '%s\n' "$MINISIGN_KEY" | grep -Eq '^RW[A-Za-z0-9+/]{54}$' || {
 	exit 1
 }
 cancel_if_requested
+SELECTED_TAG=''
+if [ "$ACTION" = download ]; then SELECTED_TAG="$(cat "$R/selected-tag" 2>/dev/null || true)"; fi
 write_status running '正在查询 GitHub Release' false false false
-if ! "$LIBEXEC_DIR/github-api.sh" "$OWNER" "$REPO" "$VIS" "$CHANNEL"; then
+if ! "$LIBEXEC_DIR/github-api.sh" "$OWNER" "$REPO" "$VIS" "$CHANNEL" "$SELECTED_TAG"; then
 	cancel_if_requested
 	API_ERROR="$(cat "$R/api-error" 2>/dev/null || true)"
 	write_status error "${API_ERROR:-查询 GitHub Release 失败}" false false false
@@ -190,12 +250,9 @@ elif [ "$LATEST" != "$CURRENT_VERSION" ]; then
 		na=split(a,x,"."); nb=split(b,y,"."); n=(na>nb?na:nb);
 		for(i=1;i<=n;i++){ ax=x[i]+0; by=y[i]+0; if(ax>by) exit 0; if(ax<by) exit 1; }
 		exit 1;
-	}'; then
-		UPDATE=true
-	elif [ "$(CFG allow_downgrade 0)" = 1 ]; then
-		UPDATE=true
-	fi
+	}'; then UPDATE=true; fi
 fi
+
 ASSET_ID=''
 while IFS= read -r name && IFS= read -r id <&3; do [ "$name" = "$ASSET" ] && ASSET_ID="$id"; done < "$NAMES_FILE" 3< "$IDS_FILE"
 [ -n "$ASSET_ID" ] || { write_status error 'Manifest 指定的固件资产不存在' "$UPDATE" false false; exit 1; }
@@ -203,7 +260,7 @@ if [ "$ACTION" = check ]; then
 	if [ "$UPDATE" = true ]; then write_status checked "发现可用更新 $TAG；Manifest 签名和设备兼容性已验证" true false false; else write_status current "当前已是最新版本 $CURRENT_VERSION" false false false; fi
 	exit 0
 fi
-[ "$UPDATE" = true ] || { write_status current '当前已经是最新版本，不需要重复刷写' false false false; exit 1; }
+if [ "$ACTION" = check ] && [ "$UPDATE" != true ]; then write_status current "当前已是最新版本 $CURRENT_VERSION" false false false; exit 0; fi
 KERNEL_PARTSIZE="$(sed -n '6p' "$R/verified-manifest.txt")"
 ROOTFS_PARTSIZE="$(sed -n '7p' "$R/verified-manifest.txt")"
 # Download stores the image under /tmp/myupdate, so only /tmp capacity
