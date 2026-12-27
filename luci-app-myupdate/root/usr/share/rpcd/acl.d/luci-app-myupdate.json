@@ -9,6 +9,7 @@
         "myupdate": [
           "get_status",
           "get_config",
+          "get_releases",
           "list_keep_paths"
         ]
       }
@@ -34,6 +35,7 @@
           "start_download",
           "start_upload",
           "start_upgrade",
+          "start_reset",
           "stop_task"
         ]
       }
