@@ -572,8 +572,8 @@ function start_task(action, tag) {
 		if (fs.chmod(temp_dir, 0o700) !== true)
 			error = '无法设置任务请求目录权限：' + (fs.error() || '未知文件系统错误');
 
-		if (tag != null && tag != '' && (fs.writefile(temp_dir + '/tag', tag + '\n') == null || fs.chmod(temp_dir + '/tag', 0o600) !== true))
-			return { ok: false, error: '无法保存所选 Release Tag' };
+		if (error == null && tag != null && tag != '' && (fs.writefile(temp_dir + '/tag', tag + '\n') == null || fs.chmod(temp_dir + '/tag', 0o600) !== true))
+			error = '无法保存所选 Release Tag：' + (fs.error() || '未知文件系统错误');
 		stage = '写入任务请求';
 		action_file = temp_dir + '/action';
 		if (error == null && fs.writefile(action_file, action + '\n') == null)
