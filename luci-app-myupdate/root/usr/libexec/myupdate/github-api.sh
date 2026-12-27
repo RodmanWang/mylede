@@ -9,8 +9,8 @@ fail() {
 	printf '%s\n' "$1" > "$API_ERROR"
 	return 1
 }
-[ "$#" -eq 4 ] || exit 2
-OWNER="$1"; REPO="$2"; VISIBILITY="$3"; CHANNEL="$4"
+[ "$#" -ge 4 ] && [ "$#" -le 5 ] || exit 2
+OWNER="$1"; REPO="$2"; VISIBILITY="$3"; CHANNEL="$4"; SELECTED_TAG="${5:-}"
 case "$OWNER" in ''|*[!A-Za-z0-9_.-]*) exit 2;; esac
 case "$REPO" in ''|*[!A-Za-z0-9_.-]*) exit 2;; esac
 case "$VISIBILITY" in public|private) ;; *) exit 2;; esac
@@ -26,7 +26,14 @@ cleanup() {
 }
 trap cleanup EXIT
 trap 'exit 143' HUP INT TERM
-URL="https://api.github.com/repos/$OWNER/$REPO/releases/latest"
+if [ "$SELECTED_TAG" = "__list__" ]; then
+	URL="https://api.github.com/repos/$OWNER/$REPO/releases?per_page=100"
+elif [ -n "$SELECTED_TAG" ]; then
+	case "$SELECTED_TAG" in *[!A-Za-z0-9._+-]*) fail 'Release Tag 格式无效'; exit 1;; esac
+	URL="https://api.github.com/repos/$OWNER/$REPO/releases/tags/$SELECTED_TAG"
+else
+	URL="https://api.github.com/repos/$OWNER/$REPO/releases/latest"
+fi
 CFG="$TMP/curl.conf"
 printf 'header = "Accept: application/vnd.github+json"\nheader = "X-GitHub-Api-Version: 2022-11-28"\n' > "$CFG"
 if [ "$VISIBILITY" = private ]; then
@@ -54,6 +61,12 @@ case "$CODE" in
 	*) fail "GitHub API 返回 HTTP $CODE"; exit 1;;
 esac
 [ -s "$TMP/release.json" ] || { fail 'Release 响应为空'; exit 1; }
-cp "$TMP/release.json" "$R/release.json"
+if [ "$SELECTED_TAG" = "__list__" ]; then
+	cp "$TMP/release.json" "$R/releases.json"
+else
+	cp "$TMP/release.json" "$R/release.json"
+fi
 : > "$R/selected-tag"
-chmod 600 "$R/release.json" "$R/selected-tag"
+chmod 600 "$R/selected-tag"
+[ ! -f "$R/release.json" ] || chmod 600 "$R/release.json"
+[ ! -f "$R/releases.json" ] || chmod 600 "$R/releases.json"
