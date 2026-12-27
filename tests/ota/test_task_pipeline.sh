@@ -4,6 +4,14 @@ set -eu
 ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)"
 sh "$ROOT/tests/ota/test_release_metadata.sh"
 TASK="$ROOT/luci-app-myupdate/root/usr/libexec/myupdate/task.sh"
+for SCRIPT in \
+	"$TASK" \
+	"$ROOT/luci-app-myupdate/root/usr/libexec/myupdate/manual-upload.sh" \
+	"$ROOT/luci-app-myupdate/root/usr/libexec/myupdate/github-api.sh" \
+	"$ROOT/luci-app-myupdate/root/usr/libexec/myupdate/scheduler.sh" \
+	"$ROOT/luci-app-myupdate/root/etc/uci-defaults/99-myupdate-hide-original-backup-update"; do
+	sh -n "$SCRIPT"
+done
 TMP="$(mktemp -d)"
 cleanup() { rm -rf "$TMP"; }
 trap cleanup EXIT HUP INT TERM
