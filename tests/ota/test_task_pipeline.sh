@@ -73,7 +73,11 @@ manifest.json.base64:$MANIFEST_B64
 manifest.minisig.base64:$SIGNATURE_B64
 -->
 BODY
-printf '%s\n' '{"tag_name":"v2.0.0","assets":[{"name":"firmware.bin","id":103}]}' > "\$MYUPDATE_RUNTIME_DIR/release.json"
+if [ "\${5:-}" = __list__ ]; then
+	printf '%s\\n' '[{"tag_name":"v2.0.0","assets":[{"name":"firmware.bin","id":103}]}]' > "\$MYUPDATE_RUNTIME_DIR/releases.json"
+else
+	printf '%s\\n' '{"tag_name":"v2.0.0","assets":[{"name":"firmware.bin","id":103}]}' > "\$MYUPDATE_RUNTIME_DIR/release.json"
+fi
 EOF
 
 cat > "$TMP/libexec/github-download-asset.sh" <<'EOF'
