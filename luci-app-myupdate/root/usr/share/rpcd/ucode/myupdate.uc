@@ -199,7 +199,7 @@ function get_releases() {
 	if (visibility == 'private' && trim(fs.readfile(TOKEN) || '') == '')
 		return { ok: false, error: '私有仓库尚未配置 GitHub Token' };
 	let script = '/usr/libexec/myupdate/github-api.sh';
-	if (fs.access(script, 'x') !== true)
+	if (fs.access(script) !== true)
 		return { ok: false, error: 'GitHub API 查询脚本不可用' };
 	let proc = fs.popen(script + " '" + owner + "' '" + repo + "' '" + visibility + "' stable __list__", 'r');
 	if (proc == null) return { ok: false, error: '无法启动 GitHub Release 查询' };
