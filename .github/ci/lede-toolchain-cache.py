@@ -281,10 +281,6 @@ def restore_command():
         message = f"Toolchain cache restore failed; a normal build will recreate it: {error}"
         print(f"::warning::{message}", flush=True)
     print(message, flush=True)
-    summary = os.environ.get("GITHUB_STEP_SUMMARY")
-    if summary:
-        with open(summary, "a", encoding="utf-8") as stream:
-            print(message, file=stream)
     write_outputs(values)
 
 
