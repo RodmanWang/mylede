@@ -101,6 +101,15 @@ jobs:
       - name: 准备 MyLEDE 工作目录
         run: bash .github/ci/prepare-workspace.sh
 
+      - name: 恢复 LEDE 下载缓存
+        id: firmware_dl_cache
+        uses: actions/cache/restore@v6
+        with:
+          path: /home/ubuntu/dl
+          key: lede-dl-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}-full
+          restore-keys: |
+            lede-dl-${{ runner.os }}-
+
       - name: 克隆全新的 LEDE 上游源码
         shell: bash
         run: |
@@ -195,6 +204,25 @@ jobs:
           LAN_IP: ${{ steps.build_params.outputs.lan_ip }}
         shell: bash
         run: bash .github/ci/build-private-direct-test.sh
+
+      - name: 保存 LEDE host tools 与交叉工具链缓存
+        if: success() && steps.private_build.outputs.cache_staged == 'true'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.PERSON_TOKEN }}
+          TOOLCHAIN_CACHE_TAG: ${{ steps.private_build.outputs.cache_tag }}
+          TOOLCHAIN_CACHE_ASSET: ${{ steps.private_build.outputs.asset }}
+          TOOLCHAIN_CACHE_ARCHIVE: ${{ runner.temp }}/${{ steps.private_build.outputs.asset }}
+        shell: bash
+        run: python3 .github/ci/lede-toolchain-cache.py publish
+
+      - name: 保存本次 LEDE 下载缓存
+        if: success() && steps.private_build.outcome == 'success'
+        uses: actions/cache/save@v6
+        continue-on-error: true
+        with:
+          path: /home/ubuntu/dl
+          key: lede-dl-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}-full
 
       - name: 构建锁定版本 Minisign、签名 OTA Manifest 并发布私库固件
         env:
