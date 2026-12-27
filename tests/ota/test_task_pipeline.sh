@@ -74,6 +74,16 @@ EOF
 
 cp "$ROOT/luci-app-myupdate/root/usr/libexec/myupdate/extract-release-metadata.sh" "$TMP/libexec/extract-release-metadata.sh"
 
+cat > "$TMP/libexec/manual-upload.sh" <<'EOF'
+#!/bin/sh
+set -eu
+cp "$1" "$MYUPDATE_RUNTIME_DIR/firmware.bin"
+printf '%s\n' firmware.bin > "$MYUPDATE_RUNTIME_DIR/image-name"
+printf '%s\n' 2.0.0 > "$MYUPDATE_RUNTIME_DIR/image-version"
+printf '%s\n' private > "$MYUPDATE_RUNTIME_DIR/image-type"
+printf '%s\n' v2.0.0 > "$MYUPDATE_RUNTIME_DIR/image-tag"
+EOF
+
 cat > "$TMP/libexec/verify-manifest.sh" <<'EOF'
 #!/bin/sh
 printf '%s\n' \
