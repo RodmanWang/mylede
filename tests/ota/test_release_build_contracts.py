@@ -137,12 +137,27 @@ class ReleaseBuildContractTests(unittest.TestCase):
         self.assertIn('REQUESTED_LAN_IP', workflow)
         self.assertIn('RFC1918 私有 IPv4 有效', workflow)
         self.assertIn('没有历史记录时读取本次 LEDE 源码的真实默认值', workflow)
-        self.assertRegex(workflow, r'kernel_partsize:[\s\S]*?default: \'\'')
-        self.assertRegex(workflow, r'rootfs_partsize:[\s\S]*?default: \'\'')
-        self.assertRegex(workflow, r'lan_ip:[\s\S]*?default: \'\'')
-        self.assertNotIn('default: \'256\'', workflow)
-        self.assertNotIn('default: \'4096\'', workflow)
-        self.assertNotIn('default: \'192.168.23.1\'', workflow)
+        partition_state = json.loads(
+            (ROOT / "build-config/last-successful-partition-layout.json").read_text(encoding="utf-8")
+        )
+        lan_state = json.loads(
+            (ROOT / "build-config/last-successful-lan-address.json").read_text(encoding="utf-8")
+        )
+        self.assertRegex(
+            workflow,
+            rf"kernel_partsize:[\s\S]*?default: '{partition_state['kernel_partsize_mib']}'",
+        )
+        self.assertRegex(
+            workflow,
+            rf"rootfs_partsize:[\s\S]*?default: '{partition_state['rootfs_partsize_mib']}'",
+        )
+        self.assertRegex(
+            workflow,
+            rf"lan_ip:[\s\S]*?default: '{lan_state['lan_ip']}'",
+        )
+        self.assertNotRegex(workflow, r"kernel_partsize:[\s\S]*?default: ''")
+        self.assertNotRegex(workflow, r"rootfs_partsize:[\s\S]*?default: ''")
+        self.assertNotRegex(workflow, r"lan_ip:[\s\S]*?default: ''")
         self.assertIn("steps.build_params.outputs.kernel_partsize", workflow)
         self.assertIn("steps.build_params.outputs.rootfs_partsize", workflow)
         self.assertIn("steps.build_params.outputs.lan_ip", workflow)
