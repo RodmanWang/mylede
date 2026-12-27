@@ -159,9 +159,9 @@ if [ "$ACTION" = upload ]; then
 		command -v sysupgrade >/dev/null 2>&1 || { write_status error '系统没有 sysupgrade 命令' false false false; exit 1; }
 		sysupgrade -T "$LOCAL_IMAGE" || { write_status error 'OpenWrt sysupgrade -T 镜像预检查失败' false false false; exit 1; }
 		cp "$LOCAL_IMAGE" "$R/firmware.bin"
-		printf '%s\\n' 'OpenWrt 兼容固件' > "$R/image-name"
-		printf '%s\\n' standard > "$R/image-version"
-		printf '%s\\n' standard > "$R/image-type"
+		printf '%s\n' 'OpenWrt 兼容固件' > "$R/image-name"
+		printf '%s\n' standard > "$R/image-version"
+		printf '%s\n' standard > "$R/image-type"
 		chmod 600 "$R/firmware.bin" "$R/image-name" "$R/image-version" "$R/image-type"
 	fi
 	cancel_if_requested
