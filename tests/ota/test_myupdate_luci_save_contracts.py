@@ -53,6 +53,17 @@ class MyUpdateLucISaveContracts(unittest.TestCase):
         self.assertNotIn('"save_config"', self.acl)
         self.assertNotIn('"save_proxy"', self.acl)
 
+    def test_firmware_flashing_shows_modal_and_locks_navigation(self):
+        self.assertIn("state == 'upgrading'", self.index)
+        self.assertIn("id: 'myupdate-flash-overlay'", self.index)
+        self.assertIn("'aria-modal': 'true'", self.index)
+        self.assertIn("_('正在刷写固件')", self.index)
+        self.assertIn("请保持设备供电", self.index)
+        self.assertIn("请勿切换菜单", self.index)
+        self.assertIn("position:fixed;inset:0;z-index:2147483000", self.index)
+        self.assertIn("event.stopImmediatePropagation()", self.index)
+        self.assertIn("[ 'Tab', 'Enter', ' ', 'Escape' ]", self.index)
+
     def test_custom_layout_requeries_rows_after_save(self):
         self.assertIn("Rebuild the custom grid", self.index)
         self.assertIn("var currentRepo = mapNode.querySelector", self.index)
