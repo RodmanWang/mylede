@@ -47,6 +47,14 @@ function showStatus(node, s, progressFill, progressLabel, progressPanel, actionP
 			stopButton.disabled = !stoppable || state == 'upgrading';
 		}
 	}
+	var flashOverlay = document.getElementById('myupdate-flash-overlay');
+	if (flashOverlay) {
+		var flashing = state == 'upgrading';
+		var wasVisible = flashOverlay.style.display != 'none';
+		flashOverlay.style.display = flashing ? 'flex' : 'none';
+		if (flashing && !wasVisible)
+			flashOverlay.focus();
+	}
 	var downloading = state == 'downloading';
 	progressPanel.style.display = downloading ? '' : 'none';
 	if (downloading) {
@@ -583,6 +591,24 @@ return view.extend({
 			E('div', { 'class': 'myupdate-progress-track' }, [ progressFill ]),
 			progressLabel
 		]);
+		var flashOverlay = E('div', {
+			id: 'myupdate-flash-overlay',
+			'class': 'myupdate-flash-overlay',
+			role: 'dialog',
+			'aria-modal': 'true',
+			'aria-labelledby': 'myupdate-flash-title',
+			'tabindex': '-1',
+			style: 'display:none'
+		}, [
+			E('div', { 'class': 'myupdate-flash-dialog' }, [
+				E('div', { 'class': 'myupdate-flash-spinner', 'aria-hidden': 'true' }),
+				E('h2', { id: 'myupdate-flash-title' }, _('正在刷写固件')),
+				E('p', { 'class': 'myupdate-flash-message', 'aria-live': 'polite' },
+					_('系统正在写入新固件，请保持设备供电。刷写完成后设备将自动重启。')),
+				E('p', { 'class': 'myupdate-flash-warning' },
+					_('刷写期间已锁定当前页面，请勿切换菜单、关闭页面或断开设备电源。'))
+			])
+		]);
 		var downgrade = s.option(form.Flag, 'allow_downgrade', _('允许降级'));
 		downgrade.default = '0';
 		downgrade.rmempty = false;
@@ -963,6 +989,14 @@ return view.extend({
 				.myupdate-field-time input{width:100px;max-width:100px}
 				.myupdate-field-downgrade input{margin:0}
 				.myupdate-progress{margin-top:12px;padding:12px 14px;border:1px solid var(--border-color-low,#e4e9ef);border-radius:8px;background:var(--background-color,#fafbfc)}
+				.myupdate-flash-overlay{position:fixed;inset:0;z-index:2147483000;display:flex;align-items:center;justify-content:center;box-sizing:border-box;padding:20px;background:rgba(10,18,32,.78);backdrop-filter:blur(5px);pointer-events:auto;cursor:wait}
+				.myupdate-flash-dialog{display:flex;flex-direction:column;align-items:center;width:min(460px,100%);box-sizing:border-box;padding:32px 28px;border:1px solid var(--border-color-medium,#d5dce5);border-radius:16px;background:var(--background-color-high,#fff);box-shadow:0 24px 80px rgba(0,0,0,.32);text-align:center;cursor:default}
+				.myupdate-flash-dialog h2{margin:18px 0 8px;color:var(--text-color-high,#1f2937);font-size:1.35rem;font-weight:750}
+				.myupdate-flash-message{margin:0;color:var(--text-color-high,#334155);line-height:1.7}
+				.myupdate-flash-warning{margin:14px 0 0;padding:10px 12px;border:1px solid rgba(234,88,12,.25);border-radius:8px;background:rgba(234,88,12,.08);color:var(--warning-color,#c2410c);font-size:.9em;line-height:1.55}
+				.myupdate-flash-spinner{width:46px;height:46px;border:4px solid var(--border-color-medium,#dbe2ea);border-top-color:var(--primary-color,#2563eb);border-radius:50%;animation:myupdate-flash-spin .85s linear infinite}
+				@keyframes myupdate-flash-spin{to{transform:rotate(360deg)}}
+				@media(prefers-reduced-motion:reduce){.myupdate-flash-spinner{animation-duration:2.5s}}
 				.myupdate-progress-track{height:9px;border-radius:20px;background:var(--border-color-low,#e5eaf0);overflow:hidden}
 				.myupdate-progress-fill{height:100%;width:0;background:linear-gradient(90deg,#2563eb,#0d9488);border-radius:20px;transition:width .35s ease}
 				.myupdate-progress-label{margin-top:7px;text-align:right;font-size:.85em;color:var(--gray-color-medium,#64748b);font-variant-numeric:tabular-nums}
@@ -1520,7 +1554,8 @@ return view.extend({
 					]);
 					return hero;
 				})(),
-				mapNode
+				mapNode,
+				flashOverlay
 			]);
 		});
 	}
