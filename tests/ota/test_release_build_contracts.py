@@ -127,7 +127,7 @@ class ReleaseBuildContractTests(unittest.TestCase):
         configure = (ROOT / "scripts/04-configure.sh").read_text(encoding="utf-8")
         self.assertRegex(workflow, r"kernel_version:[\s\S]*?default: '(?:|[0-9]+(?:\.[0-9]+)+)'")
         self.assertIn("自动选择本次 LEDE x86 目录中最高可用版本", workflow)
-        self.assertIn("例如 6.6 或 6.12", workflow)
+        self.assertIn("也可手动指定其他可用版本", workflow)
         self.assertIn("KERNEL_VERSION: ${{ inputs.kernel_version }}", workflow)
         self.assertIn('export KERNEL_VERSION="${KERNEL_VERSION:-}"', direct)
         self.assertIn('kernel_version = os.environ.get("KERNEL_VERSION", "").strip()', configure)
@@ -151,7 +151,7 @@ class ReleaseBuildContractTests(unittest.TestCase):
         self.assertIn('REQUESTED_ROOTFS_PARTSIZE', workflow)
         self.assertIn('REQUESTED_LAN_IP', workflow)
         self.assertIn('RFC1918 私有 IPv4 有效', workflow)
-        self.assertIn('没有历史记录时读取本次 LEDE 源码的真实默认值', workflow)
+        self.assertIn("无历史记录时采用 LEDE 源码默认值", workflow)
         partition_state = json.loads(
             (ROOT / "build-config/last-successful-partition-layout.json").read_text(encoding="utf-8")
         )
