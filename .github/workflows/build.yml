@@ -4,22 +4,22 @@ on:
   workflow_dispatch:
     inputs:
       kernel_version:
-        description: 固件 Linux 内核版本；默认留空并自动选择本次 LEDE x86 目录中最高可用版本；也可手动指定，例如 6.6 或 6.12（必须存在对应 config 文件）
+        description: 固件 Linux 内核版本；当前上次成功构建值：7.3；留空时自动选择本次 LEDE x86 目录中最高可用版本；也可手动指定其他可用版本
         type: string
         required: false
-        default: ''
+        default: '7.3'
       kernel_partsize:
-        description: 内核分区大小（MiB）；当前上次成功值：256 MiB；留空时运行时读取上次成功 Manifest 记录；没有历史记录时读取本次 LEDE 源码的真实默认值
+        description: 内核分区大小（MiB）；当前上次成功构建值：256 MiB；留空时沿用上次成功 Manifest 记录；无历史记录时采用 LEDE 源码默认值（当前 x86 默认值：64 MiB）
         type: string
         required: false
         default: '256'
       rootfs_partsize:
-        description: 根文件系统分区大小（MiB）；当前上次成功值：4096 MiB；留空时运行时读取上次成功 Manifest 记录；没有历史记录时读取本次 LEDE 源码的真实默认值
+        description: 根文件系统分区大小（MiB）；当前上次成功构建值：4096 MiB；留空时沿用上次成功 Manifest 记录；无历史记录时采用 LEDE 源码默认值（当前 x86 默认值：448 MiB）
         type: string
         required: false
         default: '4096'
       lan_ip:
-        description: 自定义 LAN 地址（仅 RFC1918 私有 IPv4 有效）；当前上次成功值：192.168.23.1；留空时运行时读取上次成功 Manifest 记录；没有历史记录时读取本次 LEDE 源码的真实默认值
+        description: 自定义 LAN 地址（仅 RFC1918 私有 IPv4 有效）；当前上次成功构建值：192.168.23.1；留空时沿用上次成功 Manifest 记录；无历史记录时采用 LEDE 源码默认值（当前默认值：192.168.1.1）
         type: string
         required: false
         default: '192.168.23.1'
