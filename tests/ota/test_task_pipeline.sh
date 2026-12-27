@@ -43,9 +43,9 @@ case "$EXPR" in
 	'@[*].tag_name'|*@.tag_name*) printf '%s\n' v2.0.0 ;;
 	*@.image.sha256*) printf '%s\n' "$MYUPDATE_TEST_HASH" ;;
 	*@.image.size*) printf '%s\n' "$MYUPDATE_TEST_SIZE" ;;
-	*@.body*|*@[*].body*) cat "$MYUPDATE_RUNTIME_DIR/release-body-fixture" ;;
-	*@.assets*name*) printf '%s\n' firmware.bin ;;
-	*@.assets*id*) printf '%s\n' 103 ;;
+	*@*body*) cat "$MYUPDATE_RUNTIME_DIR/release-body-fixture" ;;
+	*@*assets*name*) printf '%s\n' firmware.bin ;;
+	*@*assets*id*) printf '%s\n' 103 ;;
 	*@.state*) sed -n 's/.*"state":"\([^"]*\)".*/\1/p' "$FILE" ;;
 	*@.valid*) printf '%s\n' true ;;
 	*@.task_id*) sed -n 's/.*"task_id":"\([^"]*\)".*/\1/p' "$FILE" ;;
