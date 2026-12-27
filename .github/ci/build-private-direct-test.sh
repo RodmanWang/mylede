@@ -109,3 +109,7 @@ bash "$GITHUB_WORKSPACE/scripts/08-compile.sh"
 [[ -s "$IMAGE" ]] || fail "编译命令返回成功，但没有生成预期的 EFI 固件镜像。"
 gzip -t "$IMAGE" || fail "生成的 EFI 固件镜像未通过 gzip 完整性检查。"
 log "独立私人固件完整编译成功；固件交由后续签名步骤发布。"
+
+log "打包本次兼容的 LEDE host tools 与交叉工具链缓存。"
+python3 "$GITHUB_WORKSPACE/.github/ci/lede-toolchain-cache.py" \
+  stage "$TOOLCHAIN_CACHE_TOOLCHAIN" "$TOOLCHAIN_CACHE_ASSET"
