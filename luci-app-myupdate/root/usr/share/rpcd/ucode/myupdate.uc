@@ -181,16 +181,17 @@ function get_releases() {
 		return { ok: false, error: '无法读取 MyUpdate 配置' };
 	let url = c.get(CONFIG, 'main', 'repo_url') || '';
 	let visibility = c.get(CONFIG, 'main', 'repo_visibility') || 'public';
+	if (visibility != 'public' && visibility != 'private') return { ok: false, error: '仓库可见性配置无效' };
 	let prefix = 'https://github.com/';
 	if (substr(url, 0, length(prefix)) != prefix)
 		return { ok: false, error: '请先配置有效的 GitHub 仓库地址' };
 	let repo_path = substr(url, length(prefix));
 	let path_len = length(repo_path);
-	if (path_len >= 4 && substr(repo_path, path_len - 4, 4) == '.git')
-		repo_path = substr(repo_path, 0, path_len - 4);
-	path_len = length(repo_path);
 	if (path_len > 0 && substr(repo_path, path_len - 1, 1) == '/')
 		repo_path = substr(repo_path, 0, path_len - 1);
+	path_len = length(repo_path);
+	if (path_len >= 4 && substr(repo_path, path_len - 4, 4) == '.git')
+		repo_path = substr(repo_path, 0, path_len - 4);
 	let parts = split(repo_path, '/');
 	if (length(parts) != 2 || !match(parts[0], /^[A-Za-z0-9_.-]+$/) || !match(parts[1], /^[A-Za-z0-9_.-]+$/))
 		return { ok: false, error: 'GitHub 仓库地址格式无效' };
