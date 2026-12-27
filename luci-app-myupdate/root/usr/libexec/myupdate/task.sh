@@ -307,7 +307,8 @@ if [ "$ACTION" = download ]; then
 	write_status verifying '下载完成，正在校验固件大小和 SHA256' true false false
 	"$LIBEXEC_DIR/verify-image.sh" "$R/firmware.bin" "$HASH" "$SIZE" >/dev/null || { rm -f "$R/firmware.bin"; write_status error '固件大小或 SHA256 校验失败' true false false; exit 1; }
 	printf '%s\n' "$ASSET" > "$R/image-name"; printf '%s\n' "$VERSION" > "$R/image-version"
-	chmod 600 "$R/image-name" "$R/image-version"
+	printf '%s\n' private > "$R/image-type"; printf '%s\n' "$TAG" > "$R/image-tag"
+	chmod 600 "$R/image-name" "$R/image-version" "$R/image-type" "$R/image-tag"
 fi
 if [ "$ACTION" = download ]; then
 	write_status downloaded "版本 $VERSION 已下载，签名和 SHA256 校验通过；尚未刷写" true true true
