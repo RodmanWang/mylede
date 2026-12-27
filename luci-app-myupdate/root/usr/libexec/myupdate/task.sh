@@ -147,6 +147,8 @@ fi
 if [ "$ACTION" = upload ]; then
 	LOCAL_IMAGE="$R/manual-firmware.bin"
 	[ -s "$LOCAL_IMAGE" ] || { write_status error '没有找到手动上传的固件文件，请重新上传' false false false; exit 1; }
+	# Never leave a previously validated image eligible after a new upload fails.
+	rm -f "$R/firmware.bin" "$R/image-name" "$R/image-version" "$R/image-type" "$R/image-tag" "$R/verified-manifest.txt"
 	write_status verifying '正在识别手动固件类型并检查设备兼容性' false false false
 	if [ -n "$OWNER" ] && [ -n "$REPO" ]; then
 		sh "$LIBEXEC_DIR/manual-upload.sh" "$LOCAL_IMAGE" "$OWNER" "$REPO" "$VIS" "$CHANNEL" > "$R/manual-upload-result" 2>&1 || {
@@ -291,6 +293,7 @@ if [ "$ACTION" = upload ]; then
 fi
 if [ "$ACTION" = download ]; then
 	cancel_if_requested
+	rm -f "$R/firmware.bin" "$R/image-name" "$R/image-version" "$R/image-type" "$R/image-tag" "$R/verified-manifest.txt"
 	write_status downloading "正在下载 $ASSET" true false false
 	# Avoid filling tmpfs; sysupgrade needs working space while validating and flashing.
 	FREE_KB="$(df -Pk /tmp | awk 'NR==2 {print $4}')"
