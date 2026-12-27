@@ -215,10 +215,15 @@ function get_releases() {
 	for (let release in releases) {
 		if (release.draft === true || release.prerelease === true || !release.tag_name) continue;
 		let assets = release.assets ?? [];
-		let has_image = false;
-		for (let asset in assets)
-			if (match(asset.name ?? '', /\\.img(?:\\.gz)?$/)) has_image = true;
-		if (!has_image) continue;
+		let has_image = false, has_manifest = false, has_signature = false;
+		for (let asset in assets) {
+			if (match(asset.name ?? '', /\.img(?:\.gz)?$/)) has_image = true;
+			if (asset.name == 'manifest.json') has_manifest = true;
+			if (asset.name == 'manifest.minisig') has_signature = true;
+		}
+		let body = release.body || '';
+		let has_inline_metadata = index(body, '<!-- MYLEDE_OTA_METADATA_V1') >= 0;
+		if (!has_image || (!has_inline_metadata && !(has_manifest && has_signature))) continue;
 		options[length(options)] = {
 			tag: release.tag_name,
 			name: release.name || release.tag_name,
