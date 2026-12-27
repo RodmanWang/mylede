@@ -40,10 +40,14 @@ write_status() {
 }
 
 if [ "$ACTION" = reset ]; then
-	command -v firstboot >/dev/null 2>&1 || { write_status error '系统未提供 firstboot 恢复出厂设置工具' false false false; exit 1; }
+	RESET_CMD=''
+	if command -v firstboot >/dev/null 2>&1; then RESET_CMD=firstboot
+	elif command -v jffs2reset >/dev/null 2>&1; then RESET_CMD=jffs2reset
+	else write_status error '系统未提供 firstboot 或 jffs2reset 恢复出厂设置工具' false false false; exit 1
+	fi
 	write_status resetting '正在恢复出厂设置，配置和 Overlay 中安装的软件将被清除，设备随后重启' false false false
 	sync
-	firstboot -y || { write_status error '恢复出厂设置命令执行失败' false false false; exit 1; }
+	"$RESET_CMD" -y || { write_status error '恢复出厂设置命令执行失败' false false false; exit 1; }
 	sync
 	reboot
 	exit 0
@@ -80,6 +84,7 @@ handle_signal() {
 trap 'handle_signal' HUP INT TERM
 write_status running '任务正在初始化，读取设备版本信息' false false false
 if [ "$ACTION" = upgrade ] && [ "$(cat "$R/image-type" 2>/dev/null || true)" = standard ]; then
+	[ -s "$R/firmware.bin" ] || { write_status error '没有找到已验证的 OpenWrt 固件，请重新上传' false false false; exit 1; }
 	cancel_if_requested
 	command -v sysupgrade >/dev/null 2>&1 || { write_status error '系统没有 sysupgrade 命令' false true false; exit 1; }
 	write_status running '正在执行 OpenWrt 原生镜像预检查' false true false
@@ -181,6 +186,7 @@ printf '%s\n' "$MINISIGN_KEY" | grep -Eq '^RW[A-Za-z0-9+/]{54}$' || {
 cancel_if_requested
 SELECTED_TAG=''
 if [ "$ACTION" = download ]; then SELECTED_TAG="$(cat "$R/selected-tag" 2>/dev/null || true)"; fi
+if [ "$ACTION" = upgrade ] && [ "$(cat "$R/image-type" 2>/dev/null || true)" = private ]; then SELECTED_TAG="$(cat "$R/image-tag" 2>/dev/null || true)"; fi
 write_status running '正在查询 GitHub Release' false false false
 if ! "$LIBEXEC_DIR/github-api.sh" "$OWNER" "$REPO" "$VIS" "$CHANNEL" "$SELECTED_TAG"; then
 	cancel_if_requested
