@@ -19,11 +19,13 @@ if [ "$RELEASES_COMPACT" != '[]' ] && [ -z "$TAGS" ]; then
 	exit 1
 fi
 for TAG in $TAGS; do
+	[ ! -e "$R/cancel" ] || { echo '手动固件识别任务已停止' >&2; exit 143; }
 	case "$TAG" in ''|*[!A-Za-z0-9._+-]*) continue;; esac
 	"$LIBEXEC/github-api.sh" "$OWNER" "$REPO" "$VIS" "$CHANNEL" "$TAG" || {
 		echo "无法读取私库 Release $TAG，已停止固件识别" >&2
 		exit 1
 	}
+	[ ! -e "$R/cancel" ] || { echo '手动固件识别任务已停止' >&2; exit 143; }
 	jsonfilter -i "$R/release.json" -e '@.body' > "$R/release-body" 2>/dev/null || :
 	rm -f "$R/manifest.json" "$R/manifest.minisig"
 	if ! sh "$LIBEXEC/extract-release-metadata.sh" "$R/release-body" "$R/manifest.json" "$R/manifest.minisig"; then
