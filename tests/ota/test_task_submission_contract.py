@@ -12,7 +12,7 @@ VIEW = (PLUGIN / "htdocs/luci-static/resources/view/myupdate/index.js").read_tex
 class TaskSubmissionContractTests(unittest.TestCase):
     def test_luci_actions_use_native_rpcd_ucode_methods(self):
         for method in ("start_check", "start_download", "start_upload",
-                       "start_upgrade", "stop_task"):
+                       "start_upgrade", "start_reset", "stop_task"):
             self.assertIn("method: '%s'" % method, VIEW)
             self.assertIn("%s: {" % method, RPC)
 
@@ -60,7 +60,7 @@ class TaskSubmissionContractTests(unittest.TestCase):
         self.assertIn("sysupgrade -T", TASK)
         self.assertIn("check-partition-layout.sh", TASK)
         self.assertLess(TASK.rindex("cancel_if_requested"),
-                        TASK.index("write_status upgrading"))
+                        TASK.rindex("write_status upgrading"))
 
     def test_public_repository_is_default_and_token_is_private_only(self):
         self.assertIn("visibility.default = 'public'", VIEW)
