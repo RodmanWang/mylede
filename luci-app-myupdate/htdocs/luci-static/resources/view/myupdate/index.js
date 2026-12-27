@@ -609,6 +609,16 @@ return view.extend({
 					_('刷写期间已锁定当前页面，请勿切换菜单、关闭页面或断开设备电源。'))
 			])
 		]);
+		document.addEventListener('keydown', function(event) {
+			var overlay = document.getElementById('myupdate-flash-overlay');
+			if (overlay && overlay.style.display != 'none' &&
+			    [ 'Tab', 'Enter', ' ', 'Escape' ].indexOf(event.key) >= 0) {
+				event.preventDefault();
+				event.stopImmediatePropagation();
+				overlay.focus();
+			}
+		}, true);
+
 		var downgrade = s.option(form.Flag, 'allow_downgrade', _('允许降级'));
 		downgrade.default = '0';
 		downgrade.rmempty = false;
