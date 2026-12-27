@@ -337,7 +337,7 @@ return view.extend({
 		var originalAutoTimeRender = autoTime.renderWidget;
 		autoTime.renderWidget = function() { return E('div', { 'class': 'myupdate-field-time' }, [ originalAutoTimeRender.apply(this, arguments) ]); };
 
-		addSettingsHeading('_heading_verify', _('签名验证'), _('升级前验证 Minisign 签名、设备兼容性和 SHA256；全部通过后才允许升级。'));
+		addSettingsHeading('_heading_verify', _('签名验证'), _('私库固件验证 Minisign 签名、设备兼容性和 SHA256；普通 OpenWrt 固件由设备原生 sysupgrade -T 检查兼容性。'));
 		var pubkey = s.option(form.TextValue, 'minisign_public_key', _('Minisign 公钥'));
 		pubkey.rows = 2;
 		pubkey.monospace = true;
