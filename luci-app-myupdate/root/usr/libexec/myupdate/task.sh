@@ -251,7 +251,7 @@ ASSET="$(sed -n '3p' "$R/verified-manifest.txt")"
 HASH="$(sed -n '4p' "$R/verified-manifest.txt")"
 SIZE="$(sed -n '5p' "$R/verified-manifest.txt")"
 LATEST="$VERSION"
-# Compare numeric dot-separated components, including the run number and attempt.
+# A different signed manifest version is available; version ordering never blocks a valid image.
 if [ "$CURRENT_VERSION" = unknown ] || [ "$LATEST" != "$CURRENT_VERSION" ]; then
 	UPDATE=true
 fi
