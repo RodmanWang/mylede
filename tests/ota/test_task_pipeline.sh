@@ -210,7 +210,11 @@ rm -f "$MYUPDATE_RUNTIME_DIR/task.pid" "$MYUPDATE_RUNTIME_DIR/task-owner" "$MYUP
 # Standard OpenWrt upload bypasses the private repository path but must pass
 # the platform-native sysupgrade test before becoming eligible for flashing.
 rm -f "$MYUPDATE_RUNTIME_DIR/task.lock"
-MYUPDATE_TEST_NO_REPO=1 MYUPDATE_TASK_ID=standard-upload-001 sh "$TASK" upload
+if ! MYUPDATE_TEST_NO_REPO=1 MYUPDATE_TASK_ID=standard-upload-001 sh "$TASK" upload; then
+	cat "$MYUPDATE_RUNTIME_DIR/status.json" >&2 || true
+	cat "$MYUPDATE_RUNTIME_DIR/manual-upload-result" >&2 || true
+	exit 1
+fi
 [ "$(cat "$MYUPDATE_RUNTIME_DIR/image-type")" = standard ]
 [ "$(cat "$MYUPDATE_RUNTIME_DIR/image-version")" = standard ]
 grep -q '^-T ' "$MYUPDATE_TEST_SYSUPGRADE_LOG"
