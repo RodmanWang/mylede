@@ -21,7 +21,7 @@ cat > "$TMP/bin/uci" <<'EOF'
 #!/bin/sh
 case "$*" in
 	*repo_visibility*) printf '%s' public ;;
-	*repo_url*) printf '%s' https://github.com/owner/repo ;;
+	*repo_url*) [ "${MYUPDATE_TEST_NO_REPO:-0}" = 1 ] && exit 1; printf '%s' https://github.com/owner/repo ;;
 	*minisign_public_key*) printf '%s' "$MYUPDATE_TEST_KEY" ;;
 	*allow_downgrade*) printf '%s' 0 ;;
 	*) exit 1 ;;
@@ -40,8 +40,10 @@ while [ "$#" -gt 0 ]; do
 	esac
 done
 case "$EXPR" in
-	*@.tag_name*) printf '%s\n' v2.0.0 ;;
-	*@.body*) cat "$MYUPDATE_RUNTIME_DIR/release-body-fixture" ;;
+	'@[*].tag_name'|*@.tag_name*) printf '%s\n' v2.0.0 ;;
+	*@.image.sha256*) printf '%s\n' "$MYUPDATE_TEST_HASH" ;;
+	*@.image.size*) printf '%s\n' "$MYUPDATE_TEST_SIZE" ;;
+	*@.body*|*@[*].body*) cat "$MYUPDATE_RUNTIME_DIR/release-body-fixture" ;;
 	*@.assets*name*) printf '%s\n' firmware.bin ;;
 	*@.assets*id*) printf '%s\n' 103 ;;
 	*@.state*) sed -n 's/.*"state":"\([^"]*\)".*/\1/p' "$FILE" ;;
@@ -50,7 +52,8 @@ case "$EXPR" in
 esac
 EOF
 
-MANIFEST_B64="$(printf '%s\n' '{"fixture":"manifest"}' | base64 | tr -d '\n')"
+MANIFEST_JSON="$(printf '{"image":{"sha256":"%s","size":%s}}' "$HASH" "$SIZE")"
+MANIFEST_B64="$(printf '%s\n' "$MANIFEST_JSON" | base64 | tr -d '\n')"
 SIGNATURE_B64="$(printf '%s\n' 'fixture-signature' | base64 | tr -d '\n')"
 cat > "$TMP/libexec/github-api.sh" <<EOF
 #!/bin/sh
@@ -74,15 +77,7 @@ EOF
 
 cp "$ROOT/luci-app-myupdate/root/usr/libexec/myupdate/extract-release-metadata.sh" "$TMP/libexec/extract-release-metadata.sh"
 
-cat > "$TMP/libexec/manual-upload.sh" <<'EOF'
-#!/bin/sh
-set -eu
-cp "$1" "$MYUPDATE_RUNTIME_DIR/firmware.bin"
-printf '%s\n' firmware.bin > "$MYUPDATE_RUNTIME_DIR/image-name"
-printf '%s\n' 2.0.0 > "$MYUPDATE_RUNTIME_DIR/image-version"
-printf '%s\n' private > "$MYUPDATE_RUNTIME_DIR/image-type"
-printf '%s\n' v2.0.0 > "$MYUPDATE_RUNTIME_DIR/image-tag"
-EOF
+cp "$ROOT/luci-app-myupdate/root/usr/libexec/myupdate/manual-upload.sh" "$TMP/libexec/manual-upload.sh"
 
 cat > "$TMP/libexec/verify-manifest.sh" <<'EOF'
 #!/bin/sh
@@ -120,6 +115,14 @@ case "$1" in
 	-v) exit 0 ;;
 esac
 EOF
+cat > "$TMP/bin/firstboot" <<'EOF'
+#!/bin/sh
+printf '%s\\n' "$*" >> "$MYUPDATE_TEST_RESET_LOG"
+EOF
+cat > "$TMP/bin/reboot" <<'EOF'
+#!/bin/sh
+printf '%s\\n' reboot >> "$MYUPDATE_TEST_RESET_LOG"
+EOF
 cat > "$TMP/bin/ubus" <<'EOF'
 #!/bin/sh
 case "$2:$3" in
@@ -149,6 +152,7 @@ export MYUPDATE_SYSUPGRADE_IMAGE="$TMP/firmware.bin"
 export MYUPDATE_SYSUPGRADE_BIN="$TMP/bin/sysupgrade"
 export MYUPDATE_TEST_SYSUPGRADE_BIN="$TMP/bin/sysupgrade"
 export MYUPDATE_TEST_SYSUPGRADE_PID="$TMP/sysupgrade.pid"
+export MYUPDATE_TEST_RESET_LOG="$TMP/reset.log"
 
 run_task() {
 	MYUPDATE_TASK_ID="$2" sh "$TASK" "$1" || { cat "$MYUPDATE_RUNTIME_DIR/status.json" 2>/dev/null || true; return 1; }
@@ -183,6 +187,77 @@ grep -q '^-T ' "$MYUPDATE_TEST_SYSUPGRADE_LOG"
 grep -q '^-v ' "$MYUPDATE_TEST_SYSUPGRADE_LOG"
 rm -f "$MYUPDATE_TEST_SYSUPGRADE_PID" "$MYUPDATE_SYSUPGRADE_IMAGE"
 # The fixture sysupgrade returns instead of rebooting, so emulate scheduler cleanup.
+rm -rf "$MYUPDATE_RUNTIME_DIR/task.lock"
+rm -f "$MYUPDATE_RUNTIME_DIR/task.pid" "$MYUPDATE_RUNTIME_DIR/task-owner" "$MYUPDATE_RUNTIME_DIR/task-action" "$MYUPDATE_RUNTIME_DIR/task-id"
+
+# Standard OpenWrt upload bypasses the private repository path but must pass
+# the platform-native sysupgrade test before becoming eligible for flashing.
+rm -f "$MYUPDATE_RUNTIME_DIR/task.lock"
+MYUPDATE_TEST_NO_REPO=1 MYUPDATE_TASK_ID=standard-upload-001 sh "$TASK" upload
+[ "$(cat "$MYUPDATE_RUNTIME_DIR/image-type")" = standard ]
+[ "$(cat "$MYUPDATE_RUNTIME_DIR/image-version")" = standard ]
+grep -q '^-T ' "$MYUPDATE_TEST_SYSUPGRADE_LOG"
+MYUPDATE_TEST_NO_REPO=1 MYUPDATE_TASK_ID=standard-upgrade-001 sh "$TASK" upgrade
+grep -q '"state":"upgrading"' "$MYUPDATE_RUNTIME_DIR/status.json"
+grep -q '^-v ' "$MYUPDATE_TEST_SYSUPGRADE_LOG"
+rm -rf "$MYUPDATE_RUNTIME_DIR/task.lock"
+rm -f "$MYUPDATE_RUNTIME_DIR/task.pid" "$MYUPDATE_RUNTIME_DIR/task-owner" "$MYUPDATE_RUNTIME_DIR/task-action" "$MYUPDATE_RUNTIME_DIR/task-id"
+
+# Factory reset is a separate firstboot/jffs2reset path, never a sysupgrade.
+MYUPDATE_TASK_ID=reset-task-001 sh "$TASK" reset
+grep -q '"state":"resetting"' "$MYUPDATE_RUNTIME_DIR/status.json"
+grep -q '^-y
+# Early source failure must still publish an explicit error for this task.
+MISSING_RELEASE="$TMP/no-openwrt-release"
+if MYUPDATE_TASK_ID=early-failure-001 MYUPDATE_OPENWRT_RELEASE_FILE="$MISSING_RELEASE" sh "$TASK" check; then
+	echo "task unexpectedly succeeded without the OpenWrt release file" >&2
+	exit 1
+fi
+grep -q '"state":"error"' "$MYUPDATE_RUNTIME_DIR/status.json"
+
+# A stop arriving while a helper is running must settle at cancelled, not busy/error.
+rm -f "$MYUPDATE_RUNTIME_DIR/task.lock"
+MYUPDATE_TEST_DELAY=2 MYUPDATE_TASK_ID=cancel-task-001 sh "$TASK" check &
+TASK_PID="$!"
+sleep 1
+touch "$MYUPDATE_RUNTIME_DIR/cancel"
+if wait "$TASK_PID"; then
+	echo "cancelled task unexpectedly returned success" >&2
+	exit 1
+fi
+grep -q '"state":"cancelled"' "$MYUPDATE_RUNTIME_DIR/status.json"
+[ ! -e "$MYUPDATE_RUNTIME_DIR/cancel" ]
+[ ! -e "$MYUPDATE_RUNTIME_DIR/task-child.pid" ]
+[ ! -d "$MYUPDATE_RUNTIME_DIR/task.lock" ]
+
+echo "MyUpdate task pipeline check/download/upload/upgrade-preflight/cancel lifecycle passed."
+ "$MYUPDATE_TEST_RESET_LOG"
+grep -q '^reboot
+# Early source failure must still publish an explicit error for this task.
+MISSING_RELEASE="$TMP/no-openwrt-release"
+if MYUPDATE_TASK_ID=early-failure-001 MYUPDATE_OPENWRT_RELEASE_FILE="$MISSING_RELEASE" sh "$TASK" check; then
+	echo "task unexpectedly succeeded without the OpenWrt release file" >&2
+	exit 1
+fi
+grep -q '"state":"error"' "$MYUPDATE_RUNTIME_DIR/status.json"
+
+# A stop arriving while a helper is running must settle at cancelled, not busy/error.
+rm -f "$MYUPDATE_RUNTIME_DIR/task.lock"
+MYUPDATE_TEST_DELAY=2 MYUPDATE_TASK_ID=cancel-task-001 sh "$TASK" check &
+TASK_PID="$!"
+sleep 1
+touch "$MYUPDATE_RUNTIME_DIR/cancel"
+if wait "$TASK_PID"; then
+	echo "cancelled task unexpectedly returned success" >&2
+	exit 1
+fi
+grep -q '"state":"cancelled"' "$MYUPDATE_RUNTIME_DIR/status.json"
+[ ! -e "$MYUPDATE_RUNTIME_DIR/cancel" ]
+[ ! -e "$MYUPDATE_RUNTIME_DIR/task-child.pid" ]
+[ ! -d "$MYUPDATE_RUNTIME_DIR/task.lock" ]
+
+echo "MyUpdate task pipeline check/download/upload/upgrade-preflight/cancel lifecycle passed."
+ "$MYUPDATE_TEST_RESET_LOG"
 rm -rf "$MYUPDATE_RUNTIME_DIR/task.lock"
 rm -f "$MYUPDATE_RUNTIME_DIR/task.pid" "$MYUPDATE_RUNTIME_DIR/task-owner" "$MYUPDATE_RUNTIME_DIR/task-action" "$MYUPDATE_RUNTIME_DIR/task-id"
 
