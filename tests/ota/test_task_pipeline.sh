@@ -181,7 +181,11 @@ grep -q '"state":"downloaded"' "$MYUPDATE_RUNTIME_DIR/status.json"
 
 # Manual upload: isolated upload ID is consumed and image-version has a real newline.
 cp "$IMAGE" "$MYUPDATE_RUNTIME_DIR/manual-firmware.bin"
-MYUPDATE_TASK_ID=upload-task-001 sh "$TASK" upload
+if ! MYUPDATE_TASK_ID=upload-task-001 sh "$TASK" upload; then
+	cat "$MYUPDATE_RUNTIME_DIR/status.json" >&2 || true
+	cat "$MYUPDATE_RUNTIME_DIR/manual-upload-result" >&2 || true
+	exit 1
+fi
 grep -q '"state":"downloaded"' "$MYUPDATE_RUNTIME_DIR/status.json"
 [ ! -e "$MYUPDATE_RUNTIME_DIR/task-child.pid" ]
 [ ! -e "$MYUPDATE_RUNTIME_DIR/manual-firmware.bin" ]
