@@ -9,20 +9,20 @@ on:
         required: false
         default: ''
       kernel_partsize:
-        description: 内核分区大小（MiB）；留空时沿用上次成功 Manifest 记录；没有历史记录时读取本次 LEDE 源码的真实默认值
+        description: 内核分区大小（MiB）；当前上次成功值：256 MiB；留空时运行时读取上次成功 Manifest 记录；没有历史记录时读取本次 LEDE 源码的真实默认值
         type: string
         required: false
-        default: ''
+        default: '256'
       rootfs_partsize:
-        description: 根文件系统分区大小（MiB）；留空时沿用上次成功 Manifest 记录；没有历史记录时读取本次 LEDE 源码的真实默认值
+        description: 根文件系统分区大小（MiB）；当前上次成功值：4096 MiB；留空时运行时读取上次成功 Manifest 记录；没有历史记录时读取本次 LEDE 源码的真实默认值
         type: string
         required: false
-        default: ''
+        default: '4096'
       lan_ip:
-        description: 自定义 LAN 地址（仅 RFC1918 私有 IPv4 有效）；留空时沿用上次成功 Manifest 记录；没有历史记录时读取本次 LEDE 源码的真实默认值
+        description: 自定义 LAN 地址（仅 RFC1918 私有 IPv4 有效）；当前上次成功值：192.168.23.1；留空时运行时读取上次成功 Manifest 记录；没有历史记录时读取本次 LEDE 源码的真实默认值
         type: string
         required: false
-        default: ''
+        default: '192.168.23.1'
 
   schedule:
     - cron: "35 22 * * *"
