@@ -1,6 +1,5 @@
 #!/bin/sh
 set -eu
-set -x
 
 ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)"
 sh "$ROOT/tests/ota/test_release_metadata.sh"
