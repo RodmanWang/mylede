@@ -180,6 +180,12 @@ function get_releases() {
 	if (c == null || c.load(CONFIG) !== true)
 		return { ok: false, error: '无法读取 MyUpdate 配置' };
 	let url = c.get(CONFIG, 'main', 'repo_url') || '';
+	if (!url) {
+		let legacy_owner = c.get(CONFIG, 'main', 'repo_owner') || '';
+		let legacy_repo = c.get(CONFIG, 'main', 'repo_name') || '';
+		if (legacy_owner && legacy_repo) url = 'https://github.com/' + legacy_owner + '/' + legacy_repo;
+	}
+	let upgrade_mode = c.get(CONFIG, 'main', 'upgrade_mode') || 'manual';
 	let visibility = c.get(CONFIG, 'main', 'repo_visibility') || 'public';
 	if (visibility != 'public' && visibility != 'private') return { ok: false, error: '仓库可见性配置无效' };
 	let prefix = 'https://github.com/';
@@ -229,6 +235,7 @@ function get_releases() {
 			name: release.name || release.tag_name,
 			published_at: release.published_at || ''
 		};
+		if (upgrade_mode == 'auto') break;
 	}
 	return { ok: true, releases: options };
 }
@@ -506,6 +513,16 @@ function stop_task() {
 function start_task(action, tag) {
 	if (tag != null && tag != '' && (action != 'download' || !match(tag, /^[A-Za-z0-9._+-]{1,128}$/)))
 		return { ok: false, error: 'Release Tag 格式无效' };
+	if (action == 'download' && tag != null && tag != '') {
+		let config = committed_cursor();
+		if (config == null || config.load(CONFIG) !== true)
+			return { ok: false, error: '无法读取升级模式配置' };
+		if ((config.get(CONFIG, 'main', 'upgrade_mode') || 'manual') == 'auto') {
+			let latest = get_releases();
+			if (!latest.ok || !latest.releases || !length(latest.releases) || latest.releases[0].tag != tag)
+				return { ok: false, error: '自动升级模式只允许安装配置仓库的最新版本' };
+		}
+	}
 	if (action != 'check' && action != 'download' && action != 'upload' && action != 'upgrade' && action != 'reset')
 		return { ok: false, error: '操作无效' };
 
