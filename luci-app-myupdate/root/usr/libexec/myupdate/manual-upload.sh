@@ -13,11 +13,23 @@ LOCAL_HASH="$(sha256sum "$IMAGE" | awk '{print $1}')"
 	exit 1
 }
 TAGS="$(jsonfilter -i "$R/releases.json" -e '@[*].tag_name' 2>/dev/null || true)"
+RELEASES_COMPACT="$(tr -d '[:space:]' < "$R/releases.json")"
+if [ "$RELEASES_COMPACT" != '[]' ] && [ -z "$TAGS" ]; then
+	echo '无法解析私库 Release 列表，拒绝跳过私库固件识别' >&2
+	exit 1
+fi
 for TAG in $TAGS; do
 	case "$TAG" in ''|*[!A-Za-z0-9._+-]*) continue;; esac
-	"$LIBEXEC/github-api.sh" "$OWNER" "$REPO" "$VIS" "$CHANNEL" "$TAG" || continue
+	"$LIBEXEC/github-api.sh" "$OWNER" "$REPO" "$VIS" "$CHANNEL" "$TAG" || {
+		echo "无法读取私库 Release $TAG，已停止固件识别" >&2
+		exit 1
+	}
 	jsonfilter -i "$R/release.json" -e '@.body' > "$R/release-body" 2>/dev/null || :
 	if ! sh "$LIBEXEC/extract-release-metadata.sh" "$R/release-body" "$R/manifest.json" "$R/manifest.minisig"; then
+		if grep -q 'MYLEDE_OTA_METADATA_V1' "$R/release-body"; then
+			echo "Release $TAG 的内嵌签名元数据格式无效" >&2
+			exit 1
+		fi
 		ASSET_NAMES="$R/asset-names"; ASSET_IDS="$R/asset-ids"
 		jsonfilter -i "$R/release.json" -e '@.assets[*].name' > "$ASSET_NAMES" 2>/dev/null || :
 		jsonfilter -i "$R/release.json" -e '@.assets[*].id' > "$ASSET_IDS" 2>/dev/null || :
@@ -27,9 +39,11 @@ for TAG in $TAGS; do
 			[ "$name" = manifest.json ] && MANIFEST_ID="$id"
 			[ "$name" = manifest.minisig ] && SIGNATURE_ID="$id"
 		done < "$ASSET_NAMES" 3< "$ASSET_IDS"
-		[ -n "$MANIFEST_ID" ] && [ -n "$SIGNATURE_ID" ] || continue
-		"$LIBEXEC/github-download-asset.sh" "$OWNER" "$REPO" "$VIS" "$MANIFEST_ID" "$R/manifest.json" || continue
-		"$LIBEXEC/github-download-asset.sh" "$OWNER" "$REPO" "$VIS" "$SIGNATURE_ID" "$R/manifest.minisig" || continue
+		if [ -n "$MANIFEST_ID" ] || [ -n "$SIGNATURE_ID" ]; then
+			[ -n "$MANIFEST_ID" ] && [ -n "$SIGNATURE_ID" ] || { echo "Release $TAG 的 Manifest 或签名资产不完整" >&2; exit 1; }
+			"$LIBEXEC/github-download-asset.sh" "$OWNER" "$REPO" "$VIS" "$MANIFEST_ID" "$R/manifest.json" || { echo "Release $TAG 的 Manifest 下载失败" >&2; exit 1; }
+			"$LIBEXEC/github-download-asset.sh" "$OWNER" "$REPO" "$VIS" "$SIGNATURE_ID" "$R/manifest.minisig" || { echo "Release $TAG 的签名下载失败" >&2; exit 1; }
+		fi
 	fi
 	HASH="$(jsonfilter -i "$R/manifest.json" -e '@.image.sha256' 2>/dev/null || true)"
 	SIZE="$(jsonfilter -i "$R/manifest.json" -e '@.image.size' 2>/dev/null || true)"
