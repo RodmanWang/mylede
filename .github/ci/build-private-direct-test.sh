@@ -75,6 +75,7 @@ export MYLEDE_SOURCE_LOCK="$RUNNER_TEMP/private-direct-source-lock.tsv"
 export TOOLCHAIN_CACHE_HIT=false
 export TOOLCHAIN_CACHE_TOOLCHAIN=""
 export TOOLCHAIN_CACHE_ASSET=""
+export TOOLCHAIN_CACHE_TAG=""
 export MYLEDE_FORCE_CORE_REBUILD=0
 
 cd "$BASE_DIR"
