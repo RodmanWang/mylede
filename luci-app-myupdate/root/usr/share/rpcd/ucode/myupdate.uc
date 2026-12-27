@@ -185,8 +185,8 @@ function get_releases() {
 	if (substr(url, 0, length(prefix)) != prefix)
 		return { ok: false, error: '请先配置有效的 GitHub 仓库地址' };
 	let repo_path = substr(url, length(prefix));
-	repo_path = replace(repo_path, /\\.git\\/?$/, '');
-	repo_path = replace(repo_path, /\\/$/, '');
+	repo_path = replace(repo_path, /\.git\/?$/, '');
+	repo_path = replace(repo_path, /\/$/, '');
 	let parts = split(repo_path, '/');
 	if (length(parts) != 2 || !match(parts[0], /^[A-Za-z0-9_.-]+$/) || !match(parts[1], /^[A-Za-z0-9_.-]+$/))
 		return { ok: false, error: 'GitHub 仓库地址格式无效' };
@@ -545,7 +545,7 @@ function start_task(action, tag) {
 		if (fs.chmod(temp_dir, 0o700) !== true)
 			error = '无法设置任务请求目录权限：' + (fs.error() || '未知文件系统错误');
 
-		if (tag != null && tag != '' && (fs.writefile(temp_dir + '/tag', tag + '\\n') == null || fs.chmod(temp_dir + '/tag', 0o600) !== true))
+		if (tag != null && tag != '' && (fs.writefile(temp_dir + '/tag', tag + '\n') == null || fs.chmod(temp_dir + '/tag', 0o600) !== true))
 			return { ok: false, error: '无法保存所选 Release Tag' };
 		stage = '写入任务请求';
 		action_file = temp_dir + '/action';
