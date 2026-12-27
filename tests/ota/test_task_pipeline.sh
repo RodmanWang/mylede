@@ -129,11 +129,11 @@ esac
 EOF
 cat > "$TMP/bin/firstboot" <<'EOF'
 #!/bin/sh
-printf '%s\\n' "$*" >> "$MYUPDATE_TEST_RESET_LOG"
+printf '%s\n' "$*" >> "$MYUPDATE_TEST_RESET_LOG"
 EOF
 cat > "$TMP/bin/reboot" <<'EOF'
 #!/bin/sh
-printf '%s\\n' reboot >> "$MYUPDATE_TEST_RESET_LOG"
+printf '%s\n' reboot >> "$MYUPDATE_TEST_RESET_LOG"
 EOF
 cat > "$TMP/bin/ubus" <<'EOF'
 #!/bin/sh
