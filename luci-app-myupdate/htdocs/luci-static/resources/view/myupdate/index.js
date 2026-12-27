@@ -13,9 +13,11 @@ var callStageToken = rpc.declare({ object: 'myupdate', method: 'stage_token', pa
 var callApplyToken = rpc.declare({ object: 'myupdate', method: 'apply_pending_token' });
 var callTestProxy = rpc.declare({ object: 'myupdate', method: 'test_proxy', params: [ 'proxy_url' ] });
 var callCheck = rpc.declare({ object: 'myupdate', method: 'start_check' });
-var callDownload = rpc.declare({ object: 'myupdate', method: 'start_download' });
+var callListReleases = rpc.declare({ object: 'myupdate', method: 'get_releases' });
+var callDownload = rpc.declare({ object: 'myupdate', method: 'start_download', params: [ 'tag' ] });
 var callUpload = rpc.declare({ object: 'myupdate', method: 'start_upload' });
 var callUpgrade = rpc.declare({ object: 'myupdate', method: 'start_upgrade' });
+var callReset = rpc.declare({ object: 'myupdate', method: 'start_reset' });
 var callStop = rpc.declare({ object: 'myupdate', method: 'stop_task' });
 
 function formatBytes(value) {
@@ -34,12 +36,14 @@ function showStatus(node, s, progressFill, progressLabel, progressPanel, actionP
 	node.textContent = (s.message || '尚未检测更新') + (details ? '　｜　' + details : '');
 	node.className = 'myupdate-status-message state-' + state;
 	var busy = pending || s.busy === true || state == 'queued' ||
-		[ 'running', 'downloading', 'verifying', 'upgrading' ].indexOf(state) >= 0;
+		[ 'running', 'downloading', 'verifying', 'upgrading', 'resetting' ].indexOf(state) >= 0;
 	if (actionPanel) {
-		var actionButtons = actionPanel.querySelectorAll('.myupdate-action-check, .myupdate-action-download, .myupdate-action-upload, .myupdate-action-upgrade');
+		var actionButtons = actionPanel.querySelectorAll('.myupdate-action-check, .myupdate-action-upload, .myupdate-action-reset');
 		for (var i = 0; i < actionButtons.length; i++) {
 			actionButtons[i].disabled = !!busy || actionButtons[i].getAttribute('data-proxy-blocked') == '1';
 		}
+		var upgradeButton = actionPanel.querySelector('.myupdate-action-upgrade');
+		if (upgradeButton) { upgradeButton.style.display = s.image_ready === true ? '' : 'none'; upgradeButton.disabled = !!busy || s.image_ready !== true; }
 		var stopButton = actionPanel.querySelector('.myupdate-action-stop');
 		if (stopButton) {
 			var stoppable = s.busy === true || state == 'queued' ||
@@ -230,7 +234,7 @@ return view.extend({
 			// Do not gate the action row on a transient proxy probe state.
 			// The backend reports connection errors when an operation actually runs.
 			if (!proxyActionRoot) return;
-			var buttons = proxyActionRoot.querySelectorAll('.myupdate-action-check, .myupdate-action-download, .myupdate-action-upload');
+			var buttons = proxyActionRoot.querySelectorAll('.myupdate-action-check, .myupdate-action-upload');
 			for (var i = 0; i < buttons.length; i++) {
 				buttons[i].removeAttribute('data-proxy-blocked');
 				buttons[i].title = '';
@@ -619,15 +623,42 @@ return view.extend({
 			}
 		}, true);
 
-		var downgrade = s.option(form.Flag, 'allow_downgrade', _('允许降级'));
-		downgrade.default = '0';
-		downgrade.rmempty = false;
-		downgrade.description = _('默认关闭；开启后允许安装低于当前版本的固件。');
-		var originalDowngradeRender = downgrade.renderWidget;
-		downgrade.renderWidget = function() {
-			return E('div', { 'class': 'myupdate-field-downgrade' }, [ originalDowngradeRender.apply(this, arguments) ]);
-		};
 
+		function waitForCheckResult(attempt) {
+			return callStatus().then(function(st) {
+				status = st || {};
+				showStatus(statusText, status, progressFill, progressLabel, progressPanel, statusPanel, actionPending || uploadInProgress);
+				if (status.busy === true && attempt < 90)
+					return new Promise(function(resolve) { window.setTimeout(resolve, 1000); }).then(function() { return waitForCheckResult(attempt + 1); });
+				if (status.update_available !== true) return status;
+				return callListReleases().then(function(reply) {
+					if (!reply || !reply.ok || !reply.releases || !reply.releases.length)
+						throw new Error(reply && reply.error ? reply.error : _('仓库没有可供选择的有效 Release'));
+					var selector = E('select', { 'class': 'myupdate-release-select' });
+					reply.releases.forEach(function(release, index) {
+						var option = E('option', { value: release.tag }, release.name || release.tag);
+						if (index == 0) option.selected = true;
+						selector.appendChild(option);
+					});
+					var content = E('div', { 'class': 'myupdate-release-dialog' }, [
+						E('p', {}, _('检测到配置仓库存在可用固件版本。请选择要下载并验证的版本。')),
+						E('label', {}, [ _('固件版本'), selector ])
+					]);
+					ui.showModal(_('发现可用更新'), content, [
+						{ text: _('取消'), click: function() { ui.hideModal(); } },
+						{ text: _('确定'), class: 'cbi-button cbi-button-positive', click: function() {
+							var tag = selector.value;
+							ui.hideModal();
+							submitTask(function() { return callDownload(tag); }, _('下载并验证任务启动失败'));
+						} }
+					]);
+					return status;
+				});
+			}).catch(function(error) {
+				notify(error && error.message ? error.message : String(error), 'error');
+				return status;
+			});
+		}
 		function submitTask(request, fallback) {
 			if (actionPending || uploadInProgress || status.busy === true)
 				return Promise.resolve({ ok: false, error: _('已有任务正在执行，请等待完成或先停止任务。') });
@@ -649,18 +680,33 @@ return view.extend({
 		var statusPanel = E('section', { 'class': 'myupdate-status-panel' }, [
 			E('div', { 'class': 'myupdate-status-heading' }, [ statusText ]),
 			E('div', { 'class': 'myupdate-status-overview' }, [
-				E('div', { 'class': 'myupdate-status-note-text' }, _('固件下载后验证 Minisign 签名、设备兼容和 SHA256。验证通过可升级，并按配置恢复，仅接受本项目生成的镜像。')),
-				E('div', { 'class': 'myupdate-upload-progress', role: 'status', 'aria-live': 'polite' }, [ uploadProgressText ])
+				E('div', { 'class': 'myupdate-status-note-text' }, _('标准 OpenWrt 固件按设备原生方式检查兼容性；个人固件可按配置验证 Minisign 签名、设备兼容性和 SHA256。验证通过后可升级，并按配置保留指定文件。')),
+				E('div', { 'class': 'myupdate-upload-progress', role: 'status', 'aria-live': 'polite' }, [ uploadProgressText ]),
+				E('button', { 'class': 'btn cbi-button cbi-button-negative myupdate-upgrade-button myupdate-action-button myupdate-action-upgrade', style: 'display:none', click: function() {
+					if (!confirm(_('确定升级吗？设备将执行保留系统配置和自定义文件的升级并自动重启。'))) return;
+					return submitTask(callUpgrade, _('升级任务启动失败，请先下载并验证固件'));
+				} }, _('执行升级'))
 			]),
 			progressPanel,
 			E('div', { 'class': 'myupdate-actions' }, [
 				E('div', { 'class': 'myupdate-actions-primary' }, [
 					E('button', { 'class': 'btn cbi-button cbi-button-action myupdate-action-button myupdate-action-check', click: function() {
-						return submitTask(callCheck, _('检查任务启动失败'));
+						return submitTask(callCheck, _('检查任务启动失败')).then(function(result) {
+							if (result && result.ok) return waitForCheckResult(0);
+							return result;
+						});
 					} }, _('检查更新')),
-					E('button', { 'class': 'btn cbi-button cbi-button-positive myupdate-action-button myupdate-action-download', click: function() {
-						return submitTask(callDownload, _('下载并验证任务启动失败'));
-					} }, _('下载验证')),
+					E('button', { 'class': 'btn cbi-button myupdate-stop-button myupdate-action-button myupdate-action-stop', click: function() {
+						return callStop().then(function(result) {
+							if (!result || !result.ok)
+								notify(result && result.error ? result.error : _('停止任务失败'), 'error');
+							else
+								notify(result.message || _('已发送停止请求'), 'info');
+							return result;
+						}).catch(function(error) {
+							notify(error && error.message ? error.message : String(error || _('停止任务失败')), 'error');
+						});
+					} }, _('停止任务')),
 					E('button', { 'class': 'btn cbi-button cbi-button-action myupdate-manual-upload-button myupdate-action-button myupdate-action-upload', click: function() {
 						if (actionPending || uploadInProgress || status.busy === true)
 							return;
@@ -673,7 +719,7 @@ return view.extend({
 							if (status.busy === true)
 								throw new Error(_('已有任务正在执行，请等待完成或先停止任务。'));
 							return ui.uploadFile('/tmp/myupdate/manual-firmware.bin', uploadProgressText,
-								_('上传后将从当前 Release 获取签名 Manifest，并校验固件 SHA256；校验通过前不会替换已验证固件。'));
+								_('上传后将识别私库固件或普通 OpenWrt 兼容固件，并执行对应验证。'));
 						}).then(function(reply) {
 							manualUploadPending = true;
 							uploadProgressText.data = _('固件已上传，验证任务正在提交…');
@@ -700,22 +746,11 @@ return view.extend({
 							});
 						});
 					} }, _('手动上传')),
-					E('button', { 'class': 'btn cbi-button cbi-button-negative myupdate-upgrade-button myupdate-action-button myupdate-action-upgrade', click: function() {
-						if (!confirm(_('确定升级吗？设备将执行保留系统配置的升级并自动重启。建议提前备份重要配置，并确保有本地或带外访问方式。'))) return;
-						return submitTask(callUpgrade, _('升级任务启动失败，请先下载并验证固件'));
-					} }, _('执行升级')),
-					E('button', { 'class': 'btn cbi-button myupdate-stop-button myupdate-action-button myupdate-action-stop', click: function() {
-						return callStop().then(function(result) {
-							if (!result || !result.ok)
-								notify(result && result.error ? result.error : _('停止任务失败'), 'error');
-							else
-								notify(result.message || _('已发送停止请求'), 'info');
-							return result;
-						}).catch(function(error) {
-							notify(error && error.message ? error.message : String(error || _('停止任务失败')), 'error');
-						});
-					} }, _('停止任务')),
-					E('div', { 'class': 'myupdate-action-controls' }),
+					E('button', { 'class': 'btn cbi-button cbi-button-negative myupdate-action-button myupdate-action-reset', click: function() {
+						if (!confirm(_('确定恢复出厂设置吗？此操作会清除系统配置和 Overlay 中后来安装的软件包及文件，设备将重启，无法撤销。'))) return;
+						return submitTask(callReset, _('恢复出厂设置任务启动失败'));
+					} }, _('执行重置')),
+					E('div', { 'class': 'myupdate-action-controls' })
 				])
 			])
 		]);
@@ -804,8 +839,6 @@ return view.extend({
 
 			var primaryActions = statusPanel.querySelector('.myupdate-actions-primary');
 			var actionControls = statusPanel.querySelector('.myupdate-action-controls');
-			var downgradeWidget = mapNode.querySelector('.myupdate-field-downgrade');
-			var downgradeRow = downgradeWidget && downgradeWidget.closest('.cbi-value');
 			var modeRow = mapNode.querySelector('.cbi-value:has(.myupdate-field-mode)');
 			var timeRow = mapNode.querySelector('.cbi-value:has(.myupdate-field-time)');
 			if (primaryActions && actionControls) {
@@ -814,10 +847,6 @@ return view.extend({
 					row.classList.add('myupdate-inline-control');
 					actionControls.appendChild(row);
 				});
-			}
-			if (downgradeRow && formContainer.contains(downgradeRow) && primaryActions && actionControls) {
-				downgradeRow.classList.add('myupdate-downgrade-row');
-				primaryActions.insertBefore(downgradeRow, actionControls);
 			}
 
 			restoreAfterSave = function() {
@@ -835,18 +864,11 @@ return view.extend({
 				if (primaryActions && actionControls) {
 					var currentMode = mapNode.querySelector('.cbi-value:has(.myupdate-field-mode)');
 					var currentTime = mapNode.querySelector('.cbi-value:has(.myupdate-field-time)');
-					var currentDowngrade = mapNode.querySelector('.myupdate-field-downgrade');
-					var currentDowngradeRow = currentDowngrade && currentDowngrade.closest('.cbi-value');
 					[ currentMode, currentTime ].forEach(function(row) {
 						if (!row) return;
 						row.classList.add('myupdate-inline-control');
 						if (!actionControls.contains(row)) actionControls.appendChild(row);
 					});
-					if (currentDowngradeRow) {
-						currentDowngradeRow.classList.add('myupdate-downgrade-row');
-						if (!primaryActions.contains(currentDowngradeRow))
-							primaryActions.insertBefore(currentDowngradeRow, actionControls);
-					}
 				}
 				// LuCI may replace CBI rows after saving. Rebuild the custom grid
 				// from the current rows instead of retaining stale DOM references.
