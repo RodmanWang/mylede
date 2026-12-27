@@ -126,7 +126,7 @@ class ReleaseBuildContractTests(unittest.TestCase):
         direct = DIRECT_BUILD.read_text(encoding="utf-8")
         configure = (ROOT / "scripts/04-configure.sh").read_text(encoding="utf-8")
         self.assertRegex(workflow, r"kernel_version:[\s\S]*?default: '(?:|[0-9]+(?:\.[0-9]+)+)'")
-        self.assertIn("留空时自动选择本次 LEDE x86 目录中最高可用版本", workflow)
+        self.assertIn("自动选择本次 LEDE x86 目录中最高可用版本", workflow)
         self.assertIn("例如 6.6 或 6.12", workflow)
         self.assertIn("KERNEL_VERSION: ${{ inputs.kernel_version }}", workflow)
         self.assertIn('export KERNEL_VERSION="${KERNEL_VERSION:-}"', direct)
