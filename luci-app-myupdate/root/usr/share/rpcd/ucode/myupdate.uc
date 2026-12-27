@@ -85,7 +85,7 @@ function read_status() {
 		let owner_alive = process_alive(owner);
 		let task_alive = process_alive(pid);
 		// A live upgrade PID is always protected, including sysupgrade after exec.
-		if (action == 'upgrade' && task_alive)
+		if ((action == 'upgrade' || action == 'reset') && task_alive)
 			return status;
 		// Old package versions did not persist PIDs. Only reclaim their lock
 		// when no busy state remains; never guess that a live task is stale.
@@ -154,9 +154,8 @@ function get_config() {
 			return { config_error: '无法重新加载 MyUpdate 配置：' + (uci.error() || '未知 UCI 错误') };
 	}
 	for (let key in [ 'repo_url', 'repo_owner', 'repo_name', 'repo_visibility', 'release_channel', 'upgrade_mode',
-		'check_interval', 'auto_upgrade_time', 'minisign_public_key', 'allow_downgrade', 'proxy_enabled', 'proxy_url' ])
+		'check_interval', 'auto_upgrade_time', 'minisign_public_key', 'proxy_enabled', 'proxy_url' ])
 		out[key] = c.get(CONFIG, 'main', key) ?? '';
-	out.allow_downgrade = c.get(CONFIG, 'main', 'allow_downgrade') ?? '0';
 	out.proxy_enabled = c.get(CONFIG, 'main', 'proxy_enabled') ?? '0';
 	out.proxy_url = c.get(CONFIG, 'main', 'proxy_url') ?? '';
 
@@ -175,6 +174,53 @@ function get_config() {
 		out.repo_url = 'https://github.com/' + out.repo_owner + '/' + out.repo_name;
 	out.token_configured = !!trim(fs.readfile(TOKEN) || '');
 	return out;
+}
+function get_releases() {
+	let c = committed_cursor();
+	if (c == null || c.load(CONFIG) !== true)
+		return { ok: false, error: '无法读取 MyUpdate 配置' };
+	let url = c.get(CONFIG, 'main', 'repo_url') || '';
+	let visibility = c.get(CONFIG, 'main', 'repo_visibility') || 'public';
+	let prefix = 'https://github.com/';
+	if (substr(url, 0, length(prefix)) != prefix)
+		return { ok: false, error: '请先配置有效的 GitHub 仓库地址' };
+	let repo_path = substr(url, length(prefix));
+	repo_path = replace(repo_path, /\\.git\\/?$/, '');
+	repo_path = replace(repo_path, /\\/$/, '');
+	let parts = split(repo_path, '/');
+	if (length(parts) != 2 || !match(parts[0], /^[A-Za-z0-9_.-]+$/) || !match(parts[1], /^[A-Za-z0-9_.-]+$/))
+		return { ok: false, error: 'GitHub 仓库地址格式无效' };
+	let owner = parts[0], repo = parts[1];
+	if (visibility == 'private' && trim(fs.readfile(TOKEN) || '') == '')
+		return { ok: false, error: '私有仓库尚未配置 GitHub Token' };
+	let script = '/usr/libexec/myupdate/github-api.sh';
+	if (fs.access(script, 'x') !== true)
+		return { ok: false, error: 'GitHub API 查询脚本不可用' };
+	let proc = fs.popen(script + " '" + owner + "' '" + repo + "' '" + visibility + "' stable __list__", 'r');
+	if (proc == null) return { ok: false, error: '无法启动 GitHub Release 查询' };
+	let output = trim(proc.read('all') || '');
+	let code = proc.close();
+	if (code != 0) return { ok: false, error: trim(fs.readfile(RUNTIME + '/api-error') || output || 'GitHub Release 查询失败') };
+	let raw = fs.readfile(RUNTIME + '/releases.json');
+	if (raw == null) return { ok: false, error: 'Release 列表响应为空' };
+	let releases;
+	try { releases = json(raw); } catch (e) { return { ok: false, error: 'Release 列表格式无效' }; }
+	if (type(releases) != 'array') return { ok: false, error: 'GitHub Release 列表格式无效' };
+	let options = [];
+	for (let release in releases) {
+		if (release.draft === true || release.prerelease === true || !release.tag_name) continue;
+		let assets = release.assets ?? [];
+		let has_image = false;
+		for (let asset in assets)
+			if (match(asset.name ?? '', /\\.img(?:\\.gz)?$/)) has_image = true;
+		if (!has_image) continue;
+		options[length(options)] = {
+			tag: release.tag_name,
+			name: release.name || release.tag_name,
+			published_at: release.published_at || ''
+		};
+	}
+	return { ok: true, releases: options };
 }
 function valid_string(v, max) {
 	return type(v) == 'string' && length(v) <= max && index(v, '\n') < 0 && index(v, '\r') < 0;
@@ -275,7 +321,7 @@ function list_keep_paths(path) {
 }
 function save_config(args) {
 	let allowed = { repo_url: 200, repo_owner: 100, repo_name: 100, repo_visibility: 10, release_channel: 10,
-		upgrade_mode: 10, check_interval: 6, auto_upgrade_time: 5, minisign_public_key: 256, allow_downgrade: 1 };
+		upgrade_mode: 10, check_interval: 6, auto_upgrade_time: 5, minisign_public_key: 256 };
 	let c = cursor();
 	for (let key, max in allowed) {
 		if (!(key in args)) continue;
@@ -287,8 +333,6 @@ function save_config(args) {
 		}
 		c.set(CONFIG, 'main', key, value);
 	}
-	if ('allow_downgrade' in args && args.allow_downgrade != '0' && args.allow_downgrade != '1')
-		return { ok: false, error: '允许降级设置无效，只能为 0 或 1' };
 	if ('custom_keep_paths' in args) {
 		let paths = parse_keep_paths(args.custom_keep_paths, current_keep_path_set(c));
 		if (paths == null)
@@ -449,8 +493,10 @@ function stop_task() {
 	fs.rmdir(gate);
 	return { ok: true, stopping: true, message: '已发送停止请求，后台任务正在清理下载进程和临时文件；完成后即可重新操作' };
 }
-function start_task(action) {
-	if (action != 'check' && action != 'download' && action != 'upload' && action != 'upgrade')
+function start_task(action, tag) {
+	if (tag != null && tag != '' && (action != 'download' || !match(tag, /^[A-Za-z0-9._+-]{1,128}$/)))
+		return { ok: false, error: 'Release Tag 格式无效' };
+	if (action != 'check' && action != 'download' && action != 'upload' && action != 'upgrade' && action != 'reset')
 		return { ok: false, error: '操作无效' };
 
 	let temp_dir = null, action_file = null, error = null;
@@ -499,6 +545,8 @@ function start_task(action) {
 		if (fs.chmod(temp_dir, 0o700) !== true)
 			error = '无法设置任务请求目录权限：' + (fs.error() || '未知文件系统错误');
 
+		if (tag != null && tag != '' && (fs.writefile(temp_dir + '/tag', tag + '\\n') == null || fs.chmod(temp_dir + '/tag', 0o600) !== true))
+			return { ok: false, error: '无法保存所选 Release Tag' };
 		stage = '写入任务请求';
 		action_file = temp_dir + '/action';
 		if (error == null && fs.writefile(action_file, action + '\n') == null)
@@ -526,13 +574,15 @@ function start_task(action) {
 return { myupdate: {
 	get_status: { call: function() { return read_status(); } },
 	get_config: { call: function() { return get_config(); } },
+	get_releases: { call: function() { return get_releases(); } },
 	list_keep_paths: { args: { path: 'String' }, call: function(request) { return list_keep_paths(request.args.path); } },
 	stage_token: { args: { token: 'String' }, call: function(request) { return stage_token(request.args); } },
 	apply_pending_token: { call: function() { return apply_pending_token(); } },
 	test_proxy: { args: { proxy_url: 'String' }, call: function(request) { return test_proxy(request.args); } },
 	start_check: { call: function() { return start_task('check'); } },
-	start_download: { call: function() { return start_task('download'); } },
+	start_download: { args: { tag: 'String' }, call: function(request) { return start_task('download', request.args.tag); } },
 	start_upload: { call: function() { return start_task('upload'); } },
 	start_upgrade: { call: function() { return start_task('upgrade'); } },
+	start_reset: { call: function() { return start_task('reset'); } },
 	stop_task: { call: function() { return stop_task(); } }
 } };
