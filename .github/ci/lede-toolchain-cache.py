@@ -318,10 +318,6 @@ def stage_command(toolchain, asset, directory):
             return
         temporary.replace(archive)
         write_outputs({"cache_staged": "true"})
-        summary = os.environ.get("GITHUB_STEP_SUMMARY")
-        if summary:
-            with open(summary, "a", encoding="utf-8") as stream:
-                print(f"Staged host-tools/toolchain cache {asset} ({size} bytes).", file=stream)
         print(f"Staged toolchain cache archive: {archive} ({size} bytes)", flush=True)
     except (OSError, subprocess.SubprocessError) as error:
         temporary.unlink(missing_ok=True)
