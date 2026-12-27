@@ -637,7 +637,9 @@ return view.extend({
 						throw new Error(reply && reply.error ? reply.error : _('仓库没有可供选择的有效 Release'));
 					var selector = E('select', { 'class': 'myupdate-release-select' });
 					reply.releases.forEach(function(release, index) {
-						var option = E('option', { value: release.tag }, release.name || release.tag);
+						var label = release.name && release.name != release.tag ? release.name + ' (' + release.tag + ')' : release.tag;
+						if (index == 0) label += ' (' + _('最新') + ')';
+						var option = E('option', { value: release.tag }, label);
 						if (index == 0) option.selected = true;
 						selector.appendChild(option);
 					});
