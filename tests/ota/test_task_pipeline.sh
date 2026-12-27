@@ -228,58 +228,8 @@ rm -f "$MYUPDATE_RUNTIME_DIR/task.pid" "$MYUPDATE_RUNTIME_DIR/task-owner" "$MYUP
 # Factory reset is a separate firstboot/jffs2reset path, never a sysupgrade.
 MYUPDATE_TASK_ID=reset-task-001 sh "$TASK" reset
 grep -q '"state":"resetting"' "$MYUPDATE_RUNTIME_DIR/status.json"
-grep -q '^-y
-# Early source failure must still publish an explicit error for this task.
-MISSING_RELEASE="$TMP/no-openwrt-release"
-if MYUPDATE_TASK_ID=early-failure-001 MYUPDATE_OPENWRT_RELEASE_FILE="$MISSING_RELEASE" sh "$TASK" check; then
-	echo "task unexpectedly succeeded without the OpenWrt release file" >&2
-	exit 1
-fi
-grep -q '"state":"error"' "$MYUPDATE_RUNTIME_DIR/status.json"
-
-# A stop arriving while a helper is running must settle at cancelled, not busy/error.
-rm -f "$MYUPDATE_RUNTIME_DIR/task.lock"
-MYUPDATE_TEST_DELAY=2 MYUPDATE_TASK_ID=cancel-task-001 sh "$TASK" check &
-TASK_PID="$!"
-sleep 1
-touch "$MYUPDATE_RUNTIME_DIR/cancel"
-if wait "$TASK_PID"; then
-	echo "cancelled task unexpectedly returned success" >&2
-	exit 1
-fi
-grep -q '"state":"cancelled"' "$MYUPDATE_RUNTIME_DIR/status.json"
-[ ! -e "$MYUPDATE_RUNTIME_DIR/cancel" ]
-[ ! -e "$MYUPDATE_RUNTIME_DIR/task-child.pid" ]
-[ ! -d "$MYUPDATE_RUNTIME_DIR/task.lock" ]
-
-echo "MyUpdate task pipeline check/download/upload/upgrade-preflight/cancel lifecycle passed."
- "$MYUPDATE_TEST_RESET_LOG"
-grep -q '^reboot
-# Early source failure must still publish an explicit error for this task.
-MISSING_RELEASE="$TMP/no-openwrt-release"
-if MYUPDATE_TASK_ID=early-failure-001 MYUPDATE_OPENWRT_RELEASE_FILE="$MISSING_RELEASE" sh "$TASK" check; then
-	echo "task unexpectedly succeeded without the OpenWrt release file" >&2
-	exit 1
-fi
-grep -q '"state":"error"' "$MYUPDATE_RUNTIME_DIR/status.json"
-
-# A stop arriving while a helper is running must settle at cancelled, not busy/error.
-rm -f "$MYUPDATE_RUNTIME_DIR/task.lock"
-MYUPDATE_TEST_DELAY=2 MYUPDATE_TASK_ID=cancel-task-001 sh "$TASK" check &
-TASK_PID="$!"
-sleep 1
-touch "$MYUPDATE_RUNTIME_DIR/cancel"
-if wait "$TASK_PID"; then
-	echo "cancelled task unexpectedly returned success" >&2
-	exit 1
-fi
-grep -q '"state":"cancelled"' "$MYUPDATE_RUNTIME_DIR/status.json"
-[ ! -e "$MYUPDATE_RUNTIME_DIR/cancel" ]
-[ ! -e "$MYUPDATE_RUNTIME_DIR/task-child.pid" ]
-[ ! -d "$MYUPDATE_RUNTIME_DIR/task.lock" ]
-
-echo "MyUpdate task pipeline check/download/upload/upgrade-preflight/cancel lifecycle passed."
- "$MYUPDATE_TEST_RESET_LOG"
+grep -q '^-y$' "$MYUPDATE_TEST_RESET_LOG"
+grep -q '^reboot$' "$MYUPDATE_TEST_RESET_LOG"
 rm -rf "$MYUPDATE_RUNTIME_DIR/task.lock"
 rm -f "$MYUPDATE_RUNTIME_DIR/task.pid" "$MYUPDATE_RUNTIME_DIR/task-owner" "$MYUPDATE_RUNTIME_DIR/task-action" "$MYUPDATE_RUNTIME_DIR/task-id"
 
