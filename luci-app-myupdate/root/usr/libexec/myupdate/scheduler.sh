@@ -60,7 +60,7 @@ recover_stale_task() {
 	esac
 	# An upgrade process is never cancelled. Its PID remains the task PID
 	# after task.sh execs sysupgrade.
-	if [ "$ACTION" = upgrade ]; then
+	if [ "$ACTION" = upgrade ] || [ "$ACTION" = reset ]; then
 		case "$PID" in
 			''|*[!0-9]*) return 0;;
 			*) kill -0 "$PID" 2>/dev/null && return 0;;
@@ -121,7 +121,7 @@ process_manual_request() {
 
 	REQUEST_ACTION="$(cat "$CLAIM_DIR/action" 2>/dev/null || true)"
 	case "$REQUEST_ACTION" in
-		check|download|upload|upgrade) ;;
+		check|download|upload|upgrade|reset) ;;
 		*)
 			rm -rf "$CLAIM_DIR"
 			rm -f "$R/task-owner"
@@ -131,6 +131,14 @@ process_manual_request() {
 			;;
 	esac
 
+	# Carry a manually selected Release tag into task.sh. Automatic jobs
+	# have no tag file and therefore always resolve the latest Release.
+	if [ -s "$CLAIM_DIR/tag" ]; then
+		cp "$CLAIM_DIR/tag" "$R/selected-tag"
+		chmod 600 "$R/selected-tag"
+	else
+		rm -f "$R/selected-tag"
+	fi
 	# The request directory is atomically published by rpcd. The scheduler
 	# owns the execution lock and task.sh reuses it for this dispatch.
 	printf '%s\n' "$REQUEST_ACTION" > "$R/task-action"
