@@ -152,6 +152,7 @@ if [ "$ACTION" = upload ]; then
 	write_status verifying '正在识别手动固件类型并检查设备兼容性' false false false
 	if [ -n "$OWNER" ] && [ -n "$REPO" ]; then
 		sh "$LIBEXEC_DIR/manual-upload.sh" "$LOCAL_IMAGE" "$OWNER" "$REPO" "$VIS" "$CHANNEL" > "$R/manual-upload-result" 2>&1 || {
+			cancel_if_requested
 			MSG="$(tail -n 1 "$R/manual-upload-result" 2>/dev/null || true)"
 			[ -n "$MSG" ] || MSG='手动固件验证失败'
 			write_status error "$MSG" false false false
