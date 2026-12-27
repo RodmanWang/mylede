@@ -645,16 +645,17 @@ return view.extend({
 					});
 					var content = E('div', { 'class': 'myupdate-release-dialog' }, [
 						E('p', {}, _('检测到配置仓库存在可用固件版本。请选择要下载并验证的版本。')),
-						E('label', {}, [ _('固件版本'), selector ])
+						E('label', {}, [ _('固件版本'), selector ]),
+						E('div', { 'class': 'right' }, [
+							E('button', { 'class': 'btn', click: function() { ui.hideModal(); } }, _('取消')),
+							E('button', { 'class': 'btn cbi-button-positive', click: function() {
+								var tag = selector.value;
+								ui.hideModal();
+								submitTask(function() { return callDownload(tag); }, _('下载并验证任务启动失败'));
+							} }, _('确定'))
+						])
 					]);
-					ui.showModal(_('发现可用更新'), content, [
-						{ text: _('取消'), click: function() { ui.hideModal(); } },
-						{ text: _('确定'), class: 'cbi-button cbi-button-positive', click: function() {
-							var tag = selector.value;
-							ui.hideModal();
-							submitTask(function() { return callDownload(tag); }, _('下载并验证任务启动失败'));
-						} }
-					]);
+					ui.showModal(_('发现可用更新'), content);
 					return status;
 				});
 			}).catch(function(error) {
@@ -782,14 +783,15 @@ return view.extend({
 					manualFlashPrompted = true;
 					ui.showModal(_('固件验证通过'), E('div', {}, [
 						E('p', {}, _('固件已通过对应验证，是否立即刷入？')),
-						E('p', {}, _('刷入后设备将自动重启，请确保供电稳定。'))
-					]), [
-						{ text: _('取消'), click: function() { ui.hideModal(); } },
-						{ text: _('确定刷入'), class: 'cbi-button cbi-button-negative', click: function() {
-							ui.hideModal();
-							submitTask(callUpgrade, _('升级任务启动失败'));
-						} }
-					]);
+						E('p', {}, _('刷入后设备将自动重启，请确保供电稳定。')),
+						E('div', { 'class': 'right' }, [
+							E('button', { 'class': 'btn', click: function() { ui.hideModal(); } }, _('取消')),
+							E('button', { 'class': 'btn cbi-button-negative', click: function() {
+								ui.hideModal();
+								submitTask(callUpgrade, _('升级任务启动失败'));
+							} }, _('确定刷入'))
+						])
+					]));
 				}
 				if (manualUploadPending && st.action == 'upload' && !st.busy &&
 				    [ 'downloaded', 'error', 'current', 'cancelled' ].indexOf(st.state) >= 0) {
