@@ -17,6 +17,14 @@ class SourceLockContractTests(unittest.TestCase):
         self.assertIn('done < "$SOURCE_LOCK"', script)
         self.assertIn('while IFS=$', script)
 
+    def test_openclash_feed_checkout_is_recreated_and_branch_verified(self):
+        script = (ROOT / "scripts/03-update-feeds.sh").read_text(encoding="utf-8")
+        self.assertIn('rm -rf -- "$TOPDIR/feeds/OpenClash"', script)
+        self.assertIn('OPENCLASH_BRANCH="$(git -C "$OPENCLASH_DIR" symbolic-ref --quiet --short HEAD || true)"', script)
+        self.assertIn('[[ "$OPENCLASH_BRANCH" == "dev" ]]', script)
+        self.assertIn('luci-app-openclash/Makefile', script)
+        self.assertIn('OPENCLASH_VERSION=', script)
+
     def test_local_resolver_uses_package_recipe_urls_and_openclash_ref(self):
         script = (ROOT / "scripts/resolve-local-source-lock.sh").read_text(encoding="utf-8")
         self.assertIn('"PKG_SOURCE_URL"', script)
