@@ -25,6 +25,7 @@ for TAG in $TAGS; do
 		exit 1
 	}
 	jsonfilter -i "$R/release.json" -e '@.body' > "$R/release-body" 2>/dev/null || :
+	rm -f "$R/manifest.json" "$R/manifest.minisig"
 	if ! sh "$LIBEXEC/extract-release-metadata.sh" "$R/release-body" "$R/manifest.json" "$R/manifest.minisig"; then
 		if grep -q 'MYLEDE_OTA_METADATA_V1' "$R/release-body"; then
 			echo "Release $TAG 的内嵌签名元数据格式无效" >&2
