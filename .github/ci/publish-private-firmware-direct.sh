@@ -195,8 +195,8 @@ meta = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
 lines = [
     "# MyLEDE x86-64 个人配置固件", "",
     f"- 固件版本：{meta['version']}",
-    f"- MyLEDE workflow commit：{meta['mylede_commit']}",
-    f"- 私库配置提交：{meta['private_config_commit']}",
+    f"- MyLEDE workflow commit：[{meta['mylede_commit'][:7]}](https://github.com/RodmanWang/mylede/commit/{meta['mylede_commit']})",
+    f"- 私库配置提交：[{meta['private_config_commit'][:7]}](https://github.com/{os.environ['PRIVATE_REPO']}/commit/{meta['private_config_commit']})",
     f"- LEDE：[{meta['lede_commit'][:7]}]({meta['source_repositories']['lede']['url']}/commit/{meta['lede_commit']})",
     f"- LAN 地址：{meta['lan_address']['address']}",
     f"- 分区：Kernel {meta['partition_layout']['kernel_partsize_mib']} MiB / Rootfs {meta['partition_layout']['rootfs_partsize_mib']} MiB",
@@ -204,7 +204,7 @@ lines = [
 ]
 for name, source in meta["source_repositories"].items():
     lines.append(f"- {name}: [{source['commit'][:7]}]({source['url']}/commit/{source['commit']})")
-lines += ["", f"- Minisign：{meta['minisign_release']['version']}（SHA-256 {meta['minisign_release']['sha256']}）", ""]
+lines += ["", f"- Minisign：[{meta['minisign_release']['version']}]({meta['minisign_release']['url']}/releases/tag/{meta['minisign_release']['version']})（SHA-256 {meta['minisign_release']['sha256']}）", ""]
 Path(sys.argv[2]).write_text("\n".join(lines), encoding="utf-8")
 PY
 MANIFEST_B64="$(base64 < "$OUT/manifest.json" | tr -d '\n')"
