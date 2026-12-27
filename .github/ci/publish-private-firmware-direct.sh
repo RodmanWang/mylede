@@ -90,6 +90,10 @@ for key in ("KERNEL", "ROOTFS"):
     if config[key] != requested:
         raise SystemExit(f"Final .config {key} partition {config[key]} != requested {requested}")
 makefile = target_makefile.read_text(encoding="utf-8")
+kernel_versions = re.findall(r"(?m)^KERNEL_PATCHVER\s*:?=\s*([0-9]+(?:\.[0-9]+)+)\s*$", makefile)
+if len(kernel_versions) != 1:
+    raise SystemExit(f"Expected exactly one selected KERNEL_PATCHVER, got {kernel_versions!r}")
+kernel_version = kernel_versions[0]
 features = re.search(r"(?m)^FEATURES\s*[:+?]=\s*(.*)$", makefile)
 if not features or "boot-part" not in features.group(1).split():
     raise SystemExit("x86 target does not enable boot-part")
@@ -119,6 +123,7 @@ tag = "mylede-v" + version
 minisign = rows["MINISIGN_RELEASE"]
 meta = {
     "version": version, "tag": tag,
+    "kernel_version": kernel_version,
     "lede_commit": rows["LEDE"]["commit"], "lede_ref": rows["LEDE"]["ref"],
     "mylede_commit": os.environ["GITHUB_SHA"], "private_config_commit": os.environ["PRIVATE_CONFIG_COMMIT"],
     "sources": {label: rows[key]["commit"] for label, key in required.items() if label != "lede"},
@@ -138,6 +143,7 @@ meta = {
 }
 manifest = {
     "schema_version": 2, "version": version, "tag": tag, "channel": "stable",
+    "kernel_version": kernel_version,
     "sources": sources, "source_repositories": source_repositories,
     "minisign_release": meta["minisign_release"],
     "partition_layout": meta["partition_layout"], "lan_address": meta["lan_address"],
