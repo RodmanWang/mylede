@@ -36,7 +36,7 @@ def main() -> None:
     kernel_version = manifest.get("kernel_version")
     if kernel_version is not None and (
         not isinstance(kernel_version, str)
-        or not re.fullmatch(r"[0-9]+(?:\\.[0-9]+)+", kernel_version)
+        or not re.fullmatch(r"[0-9]+(?:\.[0-9]+)+", kernel_version)
     ):
         raise SystemExit("Manifest kernel_version is invalid; refusing to update defaults")
 
