@@ -539,6 +539,8 @@ function start_task(action, tag) {
 
 		stage = '读取任务状态';
 		let status = read_status();
+		if (action == 'upgrade' && status.image_ready !== true)
+			return { ok: false, error: '没有通过验证并准备刷入的固件，请先检查更新或手动上传' };
 		stage = '检查升级进程';
 		let current_pid = trim(fs.readfile(RUNTIME + '/task.pid') || '');
 		if (status.state == 'upgrading' && process_is_upgrade_process(current_pid))
