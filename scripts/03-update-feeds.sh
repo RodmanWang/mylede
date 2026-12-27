@@ -48,8 +48,32 @@ path.write_bytes(b"\n".join(lines) + b"\n")
 print("feeds.conf.default 已配置 OpenClash dev。")
 PY
 
+echo "========== 清理可能残留的旧 OpenClash feed 工作树 =========="
+# feeds update does not switch an existing Git checkout to a newly configured
+# branch: it runs git pull in the checkout's current branch. Remove the old
+# checkout so the ;dev declaration is honored by a fresh --branch dev clone.
+rm -rf -- "$TOPDIR/feeds/OpenClash"
+
 echo "========== 第二次：同步包含 OpenClash dev 的全部 feeds =========="
 run_feeds_update
+
+echo "========== 校验 OpenClash 确实来自 dev 分支 =========="
+OPENCLASH_DIR="$TOPDIR/feeds/OpenClash"
+[[ -d "$OPENCLASH_DIR/.git" ]] || {
+    echo "错误：OpenClash feed 未成功克隆：$OPENCLASH_DIR" >&2
+    exit 1
+}
+OPENCLASH_BRANCH="$(git -C "$OPENCLASH_DIR" symbolic-ref --quiet --short HEAD || true)"
+[[ "$OPENCLASH_BRANCH" == "dev" ]] || {
+    echo "错误：OpenClash feed 分支错误，预期 dev，实际：${OPENCLASH_BRANCH:-detached HEAD}" >&2
+    exit 1
+}
+OPENCLASH_VERSION="$(sed -n 's/^[[:space:]]*PKG_VERSION:=[[:space:]]*//p' "$OPENCLASH_DIR/luci-app-openclash/Makefile" | head -n 1)"
+[[ -n "$OPENCLASH_VERSION" ]] || {
+    echo "错误：无法从 OpenClash dev Makefile 读取 PKG_VERSION。" >&2
+    exit 1
+}
+echo "OpenClash feed 校验通过：branch=$OPENCLASH_BRANCH version=$OPENCLASH_VERSION commit=$(git -C "$OPENCLASH_DIR" rev-parse HEAD)"
 
 echo "========== 记录当前源码版本 =========="
 SOURCE_LOCK="${MYLEDE_SOURCE_LOCK:-/home/ubuntu/source-revisions.tsv}"
