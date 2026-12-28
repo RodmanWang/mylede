@@ -794,7 +794,7 @@ return view.extend({
 							keepPlugin,
 							E('span', {}, _('保持本插件保留项目'))
 						]),
-						E('p', { 'class': 'myupdate-preserve-description' }, _('仅恢复 MyUpdate“自定义文件保留路径”中指定的文件和目录；不勾选第一项时，其他旧系统配置不会恢复。')),
+						E('p', { 'class': 'myupdate-preserve-description' }, _('仅恢复 MyUpdate 自身配置、仓库 Token、自动升级日期，以及“自定义文件保留路径”指定的文件和目录；其他旧系统配置不会恢复。')),
 						E('p', { 'class': 'myupdate-preserve-warning' }, _('两个选项都不勾选：按固件镜像原始状态启动。刷入后设备将自动重启，请确保供电稳定。')),
 						E('div', { 'class': 'right' }, [
 							E('button', { 'class': 'btn', click: function() { ui.hideModal(); } }, _('取消')),
