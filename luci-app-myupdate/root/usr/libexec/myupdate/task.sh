@@ -105,7 +105,9 @@ if [ "$ACTION" = upgrade ] && [ "$(cat "$R/image-type" 2>/dev/null || true)" = s
 	sysupgrade -T "$R/firmware.bin" || { write_status error 'OpenWrt sysupgrade 镜像预检查失败，已取消刷写' false true false; exit 1; }
 	cancel_if_requested
 	if [ "$KEEP_CONFIG" = 1 ]; then
+		if [ "$KEEP_CONFIG" = 1 ]; then
 		/bin/sh "$LIBEXEC_DIR/prepare-sysupgrade-backup.sh" "$KEEP_CONFIG" "$KEEP_PLUGIN" || { write_status error '升级保留项目准备失败，已取消刷写' false true false; exit 1; }
+	fi
 	fi
 	UPGRADE_ARGS='-n'
 	if [ "$KEEP_CONFIG" = 1 ]; then UPGRADE_ARGS='-c'; fi
@@ -360,12 +362,8 @@ if [ "$USES_BOOT_PART" = true ]; then
 fi
 cancel_if_requested
 cancel_if_requested
-if ! if [ "$KEEP_CONFIG" = 1 ]; then
-	/bin/sh "$LIBEXEC_DIR/prepare-sysupgrade-backup.sh" "$KEEP_CONFIG" "$KEEP_PLUGIN" || { write_status error '升级保留项目准备失败' true true true; exit 1; }
-fi
-if false; then
-	write_status error '升级保留项目准备失败，已取消刷写' true true true
-	exit 1
+if [ "$KEEP_CONFIG" = 1 ]; then
+	/bin/sh "$LIBEXEC_DIR/prepare-sysupgrade-backup.sh" "$KEEP_CONFIG" "$KEEP_PLUGIN" || { write_status error '升级保留项目准备失败，已取消刷写' true true true; exit 1; }
 fi
 cancel_if_requested
 # Atomically arbitrate the final transition with stop_task().
