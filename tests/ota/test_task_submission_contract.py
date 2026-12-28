@@ -121,6 +121,34 @@ class TaskSubmissionContractTests(unittest.TestCase):
         self.assertIn('printf \'%s\\n%s\\n%s\\n%s\\n%s\\n%s\\n%s\\n%s\\n\'', verifier)
         self.assertIn(r'/\.(bin|img(\.gz)?|itb|trx|chk|ubi|sysupgrade)$/', RPC)
 
+    def test_manual_flash_confirmation_exposes_both_preservation_choices(self):
+        self.assertIn("保持设置并保留当前配置", VIEW)
+        self.assertIn("保持本插件保留项目", VIEW)
+        self.assertIn("callUpgrade(keepConfig.checked, keepPlugin.checked)", VIEW)
+        self.assertIn("params: [ 'keep_config', 'keep_plugin' ]", VIEW)
+
+    def test_upgrade_preservation_options_are_persisted_and_forwarded(self):
+        self.assertIn("request.args.keep_config, request.args.keep_plugin", RPC)
+        self.assertIn("temp_dir + '/keep_config'", RPC)
+        self.assertIn("temp_dir + '/keep_plugin'", RPC)
+        self.assertIn('REQUEST_KEEP_CONFIG="$(cat "$CLAIM_DIR/keep_config")"', SCHEDULER)
+        self.assertIn('REQUEST_KEEP_PLUGIN="$(cat "$CLAIM_DIR/keep_plugin")"', SCHEDULER)
+        self.assertIn('"$REQUEST_KEEP_CONFIG" "$REQUEST_KEEP_PLUGIN"', SCHEDULER)
+
+    def test_sysupgrade_modes_match_the_two_independent_checkboxes(self):
+        self.assertIn("UPGRADE_ARGS='-n'", TASK)
+        self.assertIn('if [ "$KEEP_CONFIG" = 1 ]; then UPGRADE_ARGS=\'-c\'; fi', TASK)
+        self.assertIn('UPGRADE_ARGS="-f $R/plugin-keep.tar.gz"', TASK)
+        helper = (PLUGIN / "root/usr/libexec/myupdate/prepare-sysupgrade-backup.sh").read_text()
+        selective = (PLUGIN / "root/usr/libexec/myupdate/create-plugin-backup.sh").read_text()
+        self.assertIn('KEEP_CONFIG="${1:-1}"', helper)
+        self.assertIn('KEEP_PLUGIN="${2:-1}"', helper)
+        self.assertIn('/etc/config/myupdate', helper)
+        self.assertIn('if [ "$KEEP_PLUGIN" = 1 ]; then', helper)
+        self.assertIn('tar -czf "$ARCHIVE" -C / -T "$LIST"', selective)
+        self.assertNotIn('/etc/config/myupdate', selective)
+        self.assertNotIn('/etc/myupdate/token', selective)
+
     def test_shell_backend_does_not_reference_removed_json_prefix(self):
         self.assertFalse((PLUGIN / "root/usr/libexec/myupdate/control.sh").exists())
         self.assertNotIn("JSON_PREFIX", RPC + TASK)
