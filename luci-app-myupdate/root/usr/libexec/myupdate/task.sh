@@ -113,7 +113,7 @@ if [ "$ACTION" = upgrade ] && [ "$(cat "$R/image-type" 2>/dev/null || true)" = s
 	if [ "$KEEP_CONFIG" = 1 ]; then UPGRADE_ARGS='-c'; fi
 	if [ "$KEEP_CONFIG" = 0 ] && [ "$KEEP_PLUGIN" = 1 ]; then
 		/bin/sh "$LIBEXEC_DIR/create-plugin-backup.sh" "$R/plugin-keep.tar.gz" || { write_status error '插件保留项目备份包创建失败，已取消刷写' false true false; exit 1; }
-		UPGRADE_ARGS="-f $R/plugin-keep.tar.gz"
+		if [ -s "$R/plugin-keep-files.list" ]; then UPGRADE_ARGS="-f $R/plugin-keep.tar.gz"; fi
 	fi
 	cancel_if_requested
 	if ! mkdir "$R/upgrade-commit.lock" 2>/dev/null; then write_status error '无法取得升级提交锁；已取消刷写' false true false; exit 1; fi
@@ -379,7 +379,7 @@ UPGRADE_ARGS='-n'
 if [ "$KEEP_CONFIG" = 1 ]; then UPGRADE_ARGS='-c'; fi
 if [ "$KEEP_CONFIG" = 0 ] && [ "$KEEP_PLUGIN" = 1 ]; then
 	/bin/sh "$LIBEXEC_DIR/create-plugin-backup.sh" "$R/plugin-keep.tar.gz" || { write_status error '插件保留项目备份包创建失败，已取消升级' true true true; exit 1; }
-	UPGRADE_ARGS="-f $R/plugin-keep.tar.gz"
+	if [ -s "$R/plugin-keep-files.list" ]; then UPGRADE_ARGS="-f $R/plugin-keep.tar.gz"; fi
 fi
 write_status upgrading '预检查通过，正在按所选配置保留方式执行升级；设备将自动重启' true true true
 rmdir "$R/upgrade-commit.lock" 2>/dev/null || true
