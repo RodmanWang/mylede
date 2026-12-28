@@ -21,7 +21,7 @@ if [ "$KEEP_CONFIG" = 1 ]; then
 	printf '\n%s\n' "$BEGIN" >> "$TMP"
 	# Preserve MyUpdate's own settings only when the user chose to keep system
 	# settings. Custom paths are independently controlled by KEEP_PLUGIN.
-	for path in /etc/config/myupdate /etc/myupdate/token /etc/myupdate/last-auto-upgrade-date; do
+	for path in /etc/config/myupdate /etc/myupdate/last-auto-upgrade-date; do
 		if [ -f "$path" ]; then printf '%s\n' "$path" >> "$TMP"; fi
 	done
 fi
