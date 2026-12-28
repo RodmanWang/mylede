@@ -48,7 +48,11 @@ EOF_PATHS
 sort -u "$TMP" > "$LIST"
 # -f makes sysupgrade restore exactly this archive instead of its normal
 # configuration backup. Only explicitly selected MyUpdate paths are included.
-tar -czf "$ARCHIVE" -C / -T "$LIST"
-[ -s "$ARCHIVE" ] || { echo 'Failed to create plugin preservation archive' >&2; exit 1; }
+if [ -s "$LIST" ]; then
+	tar -czf "$ARCHIVE" -C / -T "$LIST"
+	[ -s "$ARCHIVE" ] || { echo 'Failed to create plugin preservation archive' >&2; exit 1; }
+else
+	: > "$ARCHIVE"
+fi
 chmod 600 "$ARCHIVE" "$LIST" "$TMP"
 rm -f "$TMP"
