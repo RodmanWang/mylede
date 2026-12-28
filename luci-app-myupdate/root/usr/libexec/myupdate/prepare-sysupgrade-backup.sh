@@ -1,9 +1,12 @@
 #!/bin/sh
 set -eu
 
+KEEP_CONFIG="${1:-1}"
+KEEP_PLUGIN="${2:-1}"
+case "$KEEP_CONFIG:$KEEP_PLUGIN" in 0:0|0:1|1:0|1:1) ;; *) echo 'Invalid sysupgrade preservation options' >&2; exit 2;; esac
 CONFIG=/etc/sysupgrade.conf
-BEGIN='# BEGIN MYUPDATE CUSTOM KEEP PATHS'
-END='# END MYUPDATE CUSTOM KEEP PATHS'
+BEGIN='# BEGIN MYUPDATE MANAGED PRESERVATION'
+END='# END MYUPDATE MANAGED PRESERVATION'
 TMP="$(mktemp /tmp/myupdate-sysupgrade-conf.XXXXXX)"
 trap 'rm -f "$TMP"' EXIT HUP INT TERM
 
@@ -14,21 +17,20 @@ else
 	: > "$TMP"
 fi
 
-printf '\n%s\n' "$BEGIN" >> "$TMP"
-# Preserve MyUpdate's own settings, token, and unattended-upgrade guard
-# across sysupgrade. Add only files that currently exist on the device.
-for path in \
-	/etc/config/myupdate \
-	/etc/myupdate/token \
-	/etc/myupdate/last-auto-upgrade-date
-do
-	if [ -f "$path" ]; then
-		printf '%s\n' "$path" >> "$TMP"
-	fi
-done
-# `uci get` joins UCI list values with spaces. Spaces are forbidden by the
-# path validator, so split both that representation and legacy newline text.
-KEEP_PATHS="$(uci -q get myupdate.main.custom_keep_paths 2>/dev/null || true)"
+if [ "$KEEP_CONFIG" = 1 ]; then
+	printf '\n%s\n' "$BEGIN" >> "$TMP"
+	# Preserve MyUpdate's own settings only when the user chose to keep system
+	# settings. Custom paths are independently controlled by KEEP_PLUGIN.
+	for path in /etc/config/myupdate /etc/myupdate/token /etc/myupdate/last-auto-upgrade-date; do
+		if [ -f "$path" ]; then printf '%s\n' "$path" >> "$TMP"; fi
+	done
+fi
+KEEP_PATHS=''
+if [ "$KEEP_PLUGIN" = 1 ]; then
+	# `uci get` joins UCI list values with spaces. Spaces are forbidden by the
+	# path validator, so split both that representation and legacy newline text.
+	KEEP_PATHS="$(uci -q get myupdate.main.custom_keep_paths 2>/dev/null || true)"
+fi
 while IFS= read -r path; do
 	[ -n "$path" ] || continue
 	case "$path" in
@@ -62,7 +64,9 @@ done <<EOF
 $(printf '%s\n' "$KEEP_PATHS" | tr ' ' '\n')
 EOF
 
-printf '%s\n' "$END" >> "$TMP"
+if [ "$KEEP_CONFIG" = 1 ]; then
+	printf '%s\n' "$END" >> "$TMP"
+fi
 chmod 600 "$TMP"
 mv "$TMP" "$CONFIG"
 trap - EXIT HUP INT TERM
