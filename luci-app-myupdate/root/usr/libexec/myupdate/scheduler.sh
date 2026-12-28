@@ -131,13 +131,11 @@ process_manual_request() {
 			;;
 	esac
 
-	# Carry a manually selected Release tag into task.sh. Automatic jobs
-	# have no tag file and therefore always resolve the latest Release.
-	if [ -s "$CLAIM_DIR/tag" ]; then
-		cp "$CLAIM_DIR/tag" "$R/selected-tag"
-		chmod 600 "$R/selected-tag"
-	else
-		rm -f "$R/selected-tag"
+	# Pass a selected tag only with this explicit manual download request.
+	# Scheduled automatic downloads never inherit state from previous requests.
+	REQUEST_TAG=''
+	if [ "$REQUEST_ACTION" = download ] && [ -s "$CLAIM_DIR/tag" ]; then
+		REQUEST_TAG="$(cat "$CLAIM_DIR/tag")"
 	fi
 	# The request directory is atomically published by rpcd. The scheduler
 	# owns the execution lock and task.sh reuses it for this dispatch.
@@ -145,7 +143,7 @@ process_manual_request() {
 	chmod 600 "$R/task-action"
 	rm -rf "$CLAIM_DIR"
 	logger -t myupdate "开始执行 LuCI 请求的任务：$REQUEST_ACTION"
-	MYUPDATE_LOCK_HELD=1 "$TASK_SCRIPT" "$REQUEST_ACTION" || logger -t myupdate "LuCI 请求的任务执行失败：$REQUEST_ACTION"
+	MYUPDATE_LOCK_HELD=1 "$TASK_SCRIPT" "$REQUEST_ACTION" "$REQUEST_TAG" || logger -t myupdate "LuCI 请求的任务执行失败：$REQUEST_ACTION"
 	rm -f "$R/task.pid" "$R/task-owner" "$R/task-action"
 	rmdir "$R/task.lock" 2>/dev/null || true
 }
@@ -185,6 +183,8 @@ run_auto_upgrade() {
 	chmod 600 "$LAST_RUN.tmp"
 	mv "$LAST_RUN.tmp" "$LAST_RUN"
 
+	# Defensive cleanup for runtime state left by older package versions.
+	rm -f "$R/selected-tag"
 	logger -t myupdate "开始每日自动升级流程（计划时间 $AUTO_TIME）"
 	if ! "$TASK_SCRIPT" check; then
 		logger -t myupdate "自动升级：更新检查失败，今日不再重试"
@@ -197,7 +197,7 @@ run_auto_upgrade() {
 		return 0
 	}
 
-	if ! "$TASK_SCRIPT" download; then
+	if ! "$TASK_SCRIPT" download ""; then
 		logger -t myupdate "自动升级：下载或固件验证失败，已取消刷写"
 		return 0
 	fi
