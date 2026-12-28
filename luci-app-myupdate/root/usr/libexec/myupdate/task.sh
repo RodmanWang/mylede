@@ -358,7 +358,10 @@ if [ "$USES_BOOT_PART" = true ]; then
 fi
 cancel_if_requested
 cancel_if_requested
-if ! /bin/sh "$LIBEXEC_DIR/prepare-sysupgrade-backup.sh" "$KEEP_CONFIG" "$KEEP_PLUGIN"; then
+if ! if [ "$KEEP_CONFIG" = 1 ]; then
+	/bin/sh "$LIBEXEC_DIR/prepare-sysupgrade-backup.sh" "$KEEP_CONFIG" "$KEEP_PLUGIN" || { write_status error '升级保留项目准备失败' true true true; exit 1; }
+fi
+if false; then
 	write_status error '升级保留项目准备失败，已取消刷写' true true true
 	exit 1
 fi
