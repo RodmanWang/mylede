@@ -223,7 +223,7 @@ function get_releases() {
 		let assets = release.assets ?? [];
 		let has_image = false, has_manifest = false, has_signature = false;
 		for (let asset in assets) {
-			if (match(asset.name ?? '', /\.img(?:\.gz)?$/)) has_image = true;
+			if (match(asset.name ?? '', /\.(bin|img(\.gz)?|itb|trx|chk|ubi|sysupgrade)$/)) has_image = true;
 			if (asset.name == 'manifest.json') has_manifest = true;
 			if (asset.name == 'manifest.minisig') has_signature = true;
 		}
