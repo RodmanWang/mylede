@@ -512,9 +512,13 @@ function stop_task() {
 	fs.rmdir(gate);
 	return { ok: true, stopping: true, message: '已发送停止请求，后台任务正在清理下载进程和临时文件；完成后即可重新操作' };
 }
-function start_task(action, tag) {
+function start_task(action, tag, keep_config, keep_plugin) {
 	if (tag != null && tag != '' && (action != 'download' || !match(tag, /^[A-Za-z0-9._+-]{1,128}$/)))
 		return { ok: false, error: 'Release Tag 格式无效' };
+	if (keep_config == null) keep_config = true;
+	if (keep_plugin == null) keep_plugin = true;
+	if (type(keep_config) != 'bool' || type(keep_plugin) != 'bool')
+		return { ok: false, error: '固件保留选项格式无效' };
 	if (action == 'download' && tag != null && tag != '') {
 		let config = committed_cursor();
 		if (config == null || config.load(CONFIG) !== true)
@@ -578,6 +582,13 @@ function start_task(action, tag) {
 
 		if (error == null && tag != null && tag != '' && (fs.writefile(temp_dir + '/tag', tag + '\n') == null || fs.chmod(temp_dir + '/tag', 0o600) !== true))
 			error = '无法保存所选 Release Tag：' + (fs.error() || '未知文件系统错误');
+		if (error == null && action == 'upgrade') {
+			if (fs.writefile(temp_dir + '/keep_config', (keep_config ? '1' : '0') + '\n') == null ||
+			    fs.writefile(temp_dir + '/keep_plugin', (keep_plugin ? '1' : '0') + '\n') == null ||
+			    fs.chmod(temp_dir + '/keep_config', 0o600) !== true ||
+			    fs.chmod(temp_dir + '/keep_plugin', 0o600) !== true)
+				error = '无法保存固件保留选项：' + (fs.error() || '未知文件系统错误');
+		}
 		stage = '写入任务请求';
 		action_file = temp_dir + '/action';
 		if (error == null && fs.writefile(action_file, action + '\n') == null)
@@ -613,7 +624,9 @@ return { myupdate: {
 	start_check: { call: function() { return start_task('check'); } },
 	start_download: { args: { tag: 'String' }, call: function(request) { return start_task('download', request.args.tag); } },
 	start_upload: { call: function() { return start_task('upload'); } },
-	start_upgrade: { call: function() { return start_task('upgrade'); } },
+	start_upgrade: { args: { keep_config: 'Boolean', keep_plugin: 'Boolean' }, call: function(request) {
+		return start_task('upgrade', null, request.keep_config, request.keep_plugin);
+	} },
 	start_reset: { call: function() { return start_task('reset'); } },
 	stop_task: { call: function() { return stop_task(); } }
 } };
