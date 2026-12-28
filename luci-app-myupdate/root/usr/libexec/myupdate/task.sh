@@ -104,7 +104,9 @@ if [ "$ACTION" = upgrade ] && [ "$(cat "$R/image-type" 2>/dev/null || true)" = s
 	write_status running '正在执行 OpenWrt 原生镜像预检查' false true false
 	sysupgrade -T "$R/firmware.bin" || { write_status error 'OpenWrt sysupgrade 镜像预检查失败，已取消刷写' false true false; exit 1; }
 	cancel_if_requested
-	/bin/sh "$LIBEXEC_DIR/prepare-sysupgrade-backup.sh" "$KEEP_CONFIG" "$KEEP_PLUGIN" || { write_status error '升级保留项目准备失败，已取消刷写' false true false; exit 1; }
+	if [ "$KEEP_CONFIG" = 1 ]; then
+		/bin/sh "$LIBEXEC_DIR/prepare-sysupgrade-backup.sh" "$KEEP_CONFIG" "$KEEP_PLUGIN" || { write_status error '升级保留项目准备失败，已取消刷写' false true false; exit 1; }
+	fi
 	UPGRADE_ARGS='-n'
 	if [ "$KEEP_CONFIG" = 1 ]; then UPGRADE_ARGS='-c'; fi
 	if [ "$KEEP_CONFIG" = 0 ] && [ "$KEEP_PLUGIN" = 1 ]; then
@@ -114,7 +116,7 @@ if [ "$ACTION" = upgrade ] && [ "$(cat "$R/image-type" 2>/dev/null || true)" = s
 	cancel_if_requested
 	if ! mkdir "$R/upgrade-commit.lock" 2>/dev/null; then write_status error '无法取得升级提交锁；已取消刷写' false true false; exit 1; fi
 	if [ -e "$R/cancel" ]; then rmdir "$R/upgrade-commit.lock" 2>/dev/null || true; cancel_if_requested; fi
-	write_status upgrading 'OpenWrt 原生预检查通过，正在执行保留配置的升级；设备将自动重启' false true false
+	write_status upgrading 'OpenWrt 原生预检查通过，正在按所选配置保留方式升级；设备将自动重启' false true false
 	rmdir "$R/upgrade-commit.lock" 2>/dev/null || true
 	sync
 	exec sysupgrade $UPGRADE_ARGS -v "$R/firmware.bin"
