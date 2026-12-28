@@ -31,6 +31,7 @@ case "$*" in
 	*repo_visibility*) printf '%s' public ;;
 	*repo_url*) [ "${MYUPDATE_TEST_NO_REPO:-0}" = 1 ] && exit 1; printf '%s' https://github.com/owner/repo ;;
 	*minisign_public_key*) printf '%s' "$MYUPDATE_TEST_KEY" ;;
+	*custom_keep_paths*) printf '%s' "${MYUPDATE_TEST_KEEP_PATHS:-}" ;;
 	*allow_downgrade*) printf '%s' 0 ;;
 	*) exit 1 ;;
 esac
@@ -90,6 +91,7 @@ EOF
 cp "$ROOT/luci-app-myupdate/root/usr/libexec/myupdate/extract-release-metadata.sh" "$TMP/libexec/extract-release-metadata.sh"
 
 cp "$ROOT/luci-app-myupdate/root/usr/libexec/myupdate/manual-upload.sh" "$TMP/libexec/manual-upload.sh"
+cp "$ROOT/luci-app-myupdate/root/usr/libexec/myupdate/create-plugin-backup.sh" "$TMP/libexec/create-plugin-backup.sh"
 
 cat > "$TMP/libexec/verify-manifest.sh" <<'EOF'
 #!/bin/sh
@@ -221,6 +223,17 @@ grep -q '^-T ' "$MYUPDATE_TEST_SYSUPGRADE_LOG"
 MYUPDATE_TEST_NO_REPO=1 MYUPDATE_TASK_ID=standard-upgrade-001 sh "$TASK" upgrade
 grep -q '"state":"upgrading"' "$MYUPDATE_RUNTIME_DIR/status.json"
 grep -q '^-c -v ' "$MYUPDATE_TEST_SYSUPGRADE_LOG"
+rm -rf "$MYUPDATE_RUNTIME_DIR/task.lock"
+rm -f "$MYUPDATE_RUNTIME_DIR/task.pid" "$MYUPDATE_RUNTIME_DIR/task-owner" "$MYUPDATE_RUNTIME_DIR/task-action" "$MYUPDATE_RUNTIME_DIR/task-id"
+
+# Independent preservation modes: plugin-only restores the exact selected
+# path archive; neither option uses sysupgrade -n and restores nothing.
+MYUPDATE_TEST_NO_REPO=1 MYUPDATE_TEST_KEEP_PATHS=/etc/hostname MYUPDATE_TASK_ID=plugin-only-upgrade-001 sh "$TASK" upgrade "" 0 1
+grep -q '^-f .*plugin-keep.tar.gz -v ' "$MYUPDATE_TEST_SYSUPGRADE_LOG"
+rm -rf "$MYUPDATE_RUNTIME_DIR/task.lock"
+rm -f "$MYUPDATE_RUNTIME_DIR/task.pid" "$MYUPDATE_RUNTIME_DIR/task-owner" "$MYUPDATE_RUNTIME_DIR/task-action" "$MYUPDATE_RUNTIME_DIR/task-id"
+MYUPDATE_TEST_NO_REPO=1 MYUPDATE_TEST_KEEP_PATHS= MYUPDATE_TASK_ID=no-preserve-upgrade-001 sh "$TASK" upgrade "" 0 0
+grep -q '^-n -v ' "$MYUPDATE_TEST_SYSUPGRADE_LOG"
 rm -rf "$MYUPDATE_RUNTIME_DIR/task.lock"
 rm -f "$MYUPDATE_RUNTIME_DIR/task.pid" "$MYUPDATE_RUNTIME_DIR/task-owner" "$MYUPDATE_RUNTIME_DIR/task-action" "$MYUPDATE_RUNTIME_DIR/task-id"
 
