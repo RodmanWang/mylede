@@ -2,6 +2,9 @@
 set -eu
 umask 077
 ACTION="${1:-}"
+KEEP_CONFIG="${3:-1}"
+KEEP_PLUGIN="${4:-1}"
+case "$KEEP_CONFIG:$KEEP_PLUGIN" in 0:0|0:1|1:0|1:1) ;; *) echo 'Invalid upgrade preservation options' >&2; exit 2;; esac
 case "$ACTION" in check|download|upload|upgrade|reset) ;; *) exit 2;; esac
 R="${MYUPDATE_RUNTIME_DIR:-/tmp/myupdate}"
 ETC_DIR="${MYUPDATE_ETC_DIR:-${MYUPDATE_CONFIG_DIR:-/etc/myupdate}}"
@@ -101,14 +104,20 @@ if [ "$ACTION" = upgrade ] && [ "$(cat "$R/image-type" 2>/dev/null || true)" = s
 	write_status running '正在执行 OpenWrt 原生镜像预检查' false true false
 	sysupgrade -T "$R/firmware.bin" || { write_status error 'OpenWrt sysupgrade 镜像预检查失败，已取消刷写' false true false; exit 1; }
 	cancel_if_requested
-	/bin/sh "$LIBEXEC_DIR/prepare-sysupgrade-backup.sh" || { write_status error '自定义文件保留路径准备失败，已取消刷写' false true false; exit 1; }
+	/bin/sh "$LIBEXEC_DIR/prepare-sysupgrade-backup.sh" "$KEEP_CONFIG" "$KEEP_PLUGIN" || { write_status error '升级保留项目准备失败，已取消刷写' false true false; exit 1; }
+	UPGRADE_ARGS='-n'
+	if [ "$KEEP_CONFIG" = 1 ]; then UPGRADE_ARGS='-c'; fi
+	if [ "$KEEP_CONFIG" = 0 ] && [ "$KEEP_PLUGIN" = 1 ]; then
+		/bin/sh "$LIBEXEC_DIR/create-plugin-backup.sh" "$R/plugin-keep.tar.gz" || { write_status error '插件保留项目备份包创建失败，已取消刷写' false true false; exit 1; }
+		UPGRADE_ARGS="-f $R/plugin-keep.tar.gz"
+	fi
 	cancel_if_requested
 	if ! mkdir "$R/upgrade-commit.lock" 2>/dev/null; then write_status error '无法取得升级提交锁；已取消刷写' false true false; exit 1; fi
 	if [ -e "$R/cancel" ]; then rmdir "$R/upgrade-commit.lock" 2>/dev/null || true; cancel_if_requested; fi
 	write_status upgrading 'OpenWrt 原生预检查通过，正在执行保留配置的升级；设备将自动重启' false true false
 	rmdir "$R/upgrade-commit.lock" 2>/dev/null || true
 	sync
-	exec sysupgrade -v "$R/firmware.bin"
+	exec sysupgrade $UPGRADE_ARGS -v "$R/firmware.bin"
 fi
 VIS="$(CFG repo_visibility public)"; CHANNEL=stable
 REPO_URL="$(CFG repo_url '')"
@@ -349,8 +358,8 @@ if [ "$USES_BOOT_PART" = true ]; then
 fi
 cancel_if_requested
 cancel_if_requested
-if ! /bin/sh "$LIBEXEC_DIR/prepare-sysupgrade-backup.sh"; then
-	write_status error '自定义文件保留路径准备失败，已取消刷写' true true true
+if ! /bin/sh "$LIBEXEC_DIR/prepare-sysupgrade-backup.sh" "$KEEP_CONFIG" "$KEEP_PLUGIN"; then
+	write_status error '升级保留项目准备失败，已取消刷写' true true true
 	exit 1
 fi
 cancel_if_requested
@@ -363,7 +372,13 @@ if [ -e "$R/cancel" ]; then
 	rmdir "$R/upgrade-commit.lock" 2>/dev/null || true
 	cancel_if_requested
 fi
-write_status upgrading '预检查通过，正在执行保留系统配置及自定义文件的升级；设备将自动重启' true true true
+UPGRADE_ARGS='-n'
+if [ "$KEEP_CONFIG" = 1 ]; then UPGRADE_ARGS='-c'; fi
+if [ "$KEEP_CONFIG" = 0 ] && [ "$KEEP_PLUGIN" = 1 ]; then
+	/bin/sh "$LIBEXEC_DIR/create-plugin-backup.sh" "$R/plugin-keep.tar.gz" || { write_status error '插件保留项目备份包创建失败，已取消升级' true true true; exit 1; }
+	UPGRADE_ARGS="-f $R/plugin-keep.tar.gz"
+fi
+write_status upgrading '预检查通过，正在按所选配置保留方式执行升级；设备将自动重启' true true true
 rmdir "$R/upgrade-commit.lock" 2>/dev/null || true
 sync
-exec sysupgrade -v "$R/firmware.bin"
+exec sysupgrade $UPGRADE_ARGS -v "$R/firmware.bin"
