@@ -65,6 +65,12 @@ class TaskSubmissionContractTests(unittest.TestCase):
     def test_public_repository_is_default_and_token_is_private_only(self):
         self.assertIn("visibility.default = 'public'", VIEW)
         self.assertIn("token.depends('repo_visibility', 'private')", VIEW)
+        self.assertIn("s.option(form.Value, 'github_token', _('GitHub Token'))", VIEW)
+        self.assertIn("'github_token'", RPC)
+        self.assertNotIn("stage_token", RPC)
+        self.assertNotIn("apply_pending_token", RPC)
+        self.assertNotIn("callStageToken", VIEW)
+        self.assertNotIn("callApplyToken", VIEW)
         self.assertIn("repo_visibility", RPC)
         self.assertIn('VIS="$(CFG repo_visibility public)"', TASK)
 
@@ -147,7 +153,9 @@ class TaskSubmissionContractTests(unittest.TestCase):
         self.assertIn('if [ "$KEEP_PLUGIN" = 1 ]; then', helper)
         self.assertIn('tar -czf "$ARCHIVE" -C / -T "$LIST"', selective)
         self.assertIn('/etc/config/myupdate', selective)
-        self.assertIn('/etc/myupdate/token', selective)
+        self.assertNotIn('/etc/myupdate/token', selective)
+        self.assertNotIn('/etc/myupdate/token', (PLUGIN / "Makefile").read_text())
+        self.assertIn('uci -q get myupdate.main.github_token', (PLUGIN / "root/usr/libexec/myupdate/github-api.sh").read_text())
         self.assertNotIn('/etc/config/network', selective)
 
     def test_shell_backend_does_not_reference_removed_json_prefix(self):
