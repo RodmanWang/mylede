@@ -30,11 +30,20 @@ case "$SIZE" in ''|*[!0-9]*) fail '固件大小字段非法';; esac
 . "${ROOT}/etc/openwrt_release"
 LOCAL_TARGET="${DISTRIB_TARGET%%/*}"; LOCAL_SUBTARGET="${DISTRIB_TARGET#*/}"
 [ "$TARGET" = "$LOCAL_TARGET" ] && [ "$SUBTARGET" = "$LOCAL_SUBTARGET" ] && [ "$ARCH" = "$DISTRIB_ARCH" ] || fail '当前设备 target/subtarget/架构不匹配'
-case "$KERNEL_PARTSIZE:$ROOTFS_PARTSIZE" in
-	*[!0-9:]*|:*|*:) fail 'Manifest 中的内核或根文件系统分区大小无效';;
-esac
-[ "$KERNEL_PARTSIZE" -gt 0 ] && [ "$ROOTFS_PARTSIZE" -gt 0 ] || fail 'Manifest 中的分区大小必须大于零'
 case "$USES_BOOT_PART" in true|false) ;; *) fail 'Manifest 中的 boot-part 布局标记无效';; esac
+if [ "$USES_BOOT_PART" = true ]; then
+	case "$KERNEL_PARTSIZE:$ROOTFS_PARTSIZE" in
+		*[!0-9:]*|:*|*:) fail 'Manifest 中的内核或根文件系统分区大小无效';;
+	esac
+	[ "$KERNEL_PARTSIZE" -gt 0 ] && [ "$ROOTFS_PARTSIZE" -gt 0 ] || fail 'Manifest 中的分区大小必须大于零'
+else
+	# Non-x86 targets may not expose the x86 kernel/rootfs partition model.
+	# If values are supplied they must still be numeric; the native sysupgrade
+	# preflight remains the final compatibility gate for these layouts.
+	case "$KERNEL_PARTSIZE:$ROOTFS_PARTSIZE" in
+		*[!0-9:]* ) fail 'Manifest 中的可选分区大小字段无效';;
+	esac
+fi
 # The signed target/subtarget/architecture tuple is the generic device gate.
 # x86 boot-part images additionally receive the specialized capacity check
 # immediately before flashing; other layouts rely on the native sysupgrade test.
