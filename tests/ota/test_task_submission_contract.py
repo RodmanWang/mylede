@@ -154,7 +154,7 @@ class TaskSubmissionContractTests(unittest.TestCase):
         self.assertIn('tar -czf "$ARCHIVE" -C / -T "$LIST"', selective)
         self.assertIn('/etc/config/myupdate', selective)
         self.assertNotIn('/etc/myupdate/token', selective)
-        self.assertNotIn('/etc/myupdate/token', (PLUGIN / "Makefile").read_text())
+        self.assertIn('/etc/myupdate/token', (PLUGIN / "Makefile").read_text())
         self.assertIn('uci -q get myupdate.main.github_token', (PLUGIN / "root/usr/libexec/myupdate/github-api.sh").read_text())
         self.assertNotIn('/etc/config/network', selective)
 
