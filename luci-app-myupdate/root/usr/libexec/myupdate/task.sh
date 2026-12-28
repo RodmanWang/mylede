@@ -40,12 +40,23 @@ write_status() {
 }
 
 if [ "$ACTION" = reset ]; then
+	# Serialize the irreversible reset transition with stop_task().
+	if ! mkdir "$R/upgrade-commit.lock" 2>/dev/null; then
+		write_status error '任务正在切换状态，请稍后重试恢复出厂设置' false false false
+		exit 1
+	fi
+	if [ -e "$R/cancel" ]; then
+		rmdir "$R/upgrade-commit.lock" 2>/dev/null || true
+		write_status cancelled '恢复出厂设置已在不可逆阶段前取消' false false false
+		exit 143
+	fi
 	RESET_CMD=''
 	if command -v firstboot >/dev/null 2>&1; then RESET_CMD=firstboot
 	elif command -v jffs2reset >/dev/null 2>&1; then RESET_CMD=jffs2reset
 	else write_status error '系统未提供 firstboot 或 jffs2reset 恢复出厂设置工具' false false false; exit 1
 	fi
 	write_status resetting '正在恢复出厂设置，配置和 Overlay 中安装的软件将被清除，设备随后重启' false false false
+	rmdir "$R/upgrade-commit.lock" 2>/dev/null || true
 	sync
 	"$RESET_CMD" -y || { write_status error '恢复出厂设置命令执行失败' false false false; exit 1; }
 	sync
@@ -170,8 +181,8 @@ if [ "$ACTION" = upload ]; then
 	cancel_if_requested
 	rm -f "$LOCAL_IMAGE"
 	IMAGE_TYPE="$(cat "$R/image-type" 2>/dev/null || true)"
-	if [ "$IMAGE_TYPE" = private ]; then
-		write_status downloaded '私库固件已通过 Minisign、设备兼容性和 SHA256 验证；尚未刷写' true true true
+	if [ "$IMAGE_TYPE" = repository ]; then
+		write_status downloaded '配置仓库固件已通过 Minisign、设备兼容性和 SHA256 验证；尚未刷写' true true true
 	else
 		write_status downloaded 'OpenWrt 固件已通过设备原生 sysupgrade -T 兼容性检查；尚未刷写' true true false
 	fi
@@ -188,8 +199,8 @@ printf '%s\n' "$MINISIGN_KEY" | grep -Eq '^RW[A-Za-z0-9+/]{54}$' || {
 }
 cancel_if_requested
 SELECTED_TAG=''
-if [ "$ACTION" = download ]; then SELECTED_TAG="$(cat "$R/selected-tag" 2>/dev/null || true)"; fi
-if [ "$ACTION" = upgrade ] && [ "$(cat "$R/image-type" 2>/dev/null || true)" = private ]; then SELECTED_TAG="$(cat "$R/image-tag" 2>/dev/null || true)"; fi
+if [ "$ACTION" = download ]; then SELECTED_TAG="${2:-}"; fi
+if [ "$ACTION" = upgrade ] && [ "$(cat "$R/image-type" 2>/dev/null || true)" = repository ]; then SELECTED_TAG="$(cat "$R/image-tag" 2>/dev/null || true)"; fi
 write_status running '正在查询 GitHub Release' false false false
 if ! "$LIBEXEC_DIR/github-api.sh" "$OWNER" "$REPO" "$VIS" "$CHANNEL" "$SELECTED_TAG"; then
 	cancel_if_requested
@@ -266,6 +277,7 @@ fi
 if [ "$ACTION" = check ] && [ "$UPDATE" != true ]; then write_status current "当前已是最新版本 $CURRENT_VERSION" false false false; exit 0; fi
 KERNEL_PARTSIZE="$(sed -n '6p' "$R/verified-manifest.txt")"
 ROOTFS_PARTSIZE="$(sed -n '7p' "$R/verified-manifest.txt")"
+USES_BOOT_PART="$(sed -n '8p' "$R/verified-manifest.txt")"
 # Download stores the image under /tmp/myupdate, so only /tmp capacity
 # matters here. Partition layout is checked immediately before flashing.
 if [ "$ACTION" = upload ]; then
@@ -329,10 +341,12 @@ fi
 cancel_if_requested
 # Partition layout matters for flashing, not for downloading to /tmp.
 # Re-read sysfs immediately before sysupgrade.
-/bin/sh "$LIBEXEC_DIR/check-partition-layout.sh" "$KERNEL_PARTSIZE" "$ROOTFS_PARTSIZE" || {
-	write_status error '刷写前再次检查发现分区容量不足，已取消升级' true true true
-	exit 1
-}
+if [ "$USES_BOOT_PART" = true ]; then
+	/bin/sh "$LIBEXEC_DIR/check-partition-layout.sh" "$KERNEL_PARTSIZE" "$ROOTFS_PARTSIZE" || {
+		write_status error '刷写前再次检查发现分区容量不足，已取消升级' true true true
+		exit 1
+	}
+fi
 cancel_if_requested
 cancel_if_requested
 if ! /bin/sh "$LIBEXEC_DIR/prepare-sysupgrade-backup.sh"; then
