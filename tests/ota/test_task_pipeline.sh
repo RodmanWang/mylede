@@ -220,7 +220,7 @@ fi
 grep -q '^-T ' "$MYUPDATE_TEST_SYSUPGRADE_LOG"
 MYUPDATE_TEST_NO_REPO=1 MYUPDATE_TASK_ID=standard-upgrade-001 sh "$TASK" upgrade
 grep -q '"state":"upgrading"' "$MYUPDATE_RUNTIME_DIR/status.json"
-grep -q '^-v ' "$MYUPDATE_TEST_SYSUPGRADE_LOG"
+grep -q '^-c -v ' "$MYUPDATE_TEST_SYSUPGRADE_LOG"
 rm -rf "$MYUPDATE_RUNTIME_DIR/task.lock"
 rm -f "$MYUPDATE_RUNTIME_DIR/task.pid" "$MYUPDATE_RUNTIME_DIR/task-owner" "$MYUPDATE_RUNTIME_DIR/task-action" "$MYUPDATE_RUNTIME_DIR/task-id"
 
