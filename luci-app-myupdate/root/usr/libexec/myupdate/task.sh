@@ -105,9 +105,7 @@ if [ "$ACTION" = upgrade ] && [ "$(cat "$R/image-type" 2>/dev/null || true)" = s
 	sysupgrade -T "$R/firmware.bin" || { write_status error 'OpenWrt sysupgrade 镜像预检查失败，已取消刷写' false true false; exit 1; }
 	cancel_if_requested
 	if [ "$KEEP_CONFIG" = 1 ]; then
-		if [ "$KEEP_CONFIG" = 1 ]; then
 		/bin/sh "$LIBEXEC_DIR/prepare-sysupgrade-backup.sh" "$KEEP_CONFIG" "$KEEP_PLUGIN" || { write_status error '升级保留项目准备失败，已取消刷写' false true false; exit 1; }
-	fi
 	fi
 	UPGRADE_ARGS='-n'
 	if [ "$KEEP_CONFIG" = 1 ]; then UPGRADE_ARGS='-c'; fi
@@ -366,6 +364,12 @@ if [ "$KEEP_CONFIG" = 1 ]; then
 	/bin/sh "$LIBEXEC_DIR/prepare-sysupgrade-backup.sh" "$KEEP_CONFIG" "$KEEP_PLUGIN" || { write_status error '升级保留项目准备失败，已取消刷写' true true true; exit 1; }
 fi
 cancel_if_requested
+UPGRADE_ARGS='-n'
+if [ "$KEEP_CONFIG" = 1 ]; then UPGRADE_ARGS='-c'; fi
+if [ "$KEEP_CONFIG" = 0 ] && [ "$KEEP_PLUGIN" = 1 ]; then
+	/bin/sh "$LIBEXEC_DIR/create-plugin-backup.sh" "$R/plugin-keep.tar.gz" || { write_status error '插件保留项目备份包创建失败，已取消升级' true true true; exit 1; }
+	if [ -s "$R/plugin-keep-files.list" ]; then UPGRADE_ARGS="-f $R/plugin-keep.tar.gz"; fi
+fi
 # Atomically arbitrate the final transition with stop_task().
 if ! mkdir "$R/upgrade-commit.lock" 2>/dev/null; then
 	write_status error '无法取得升级提交锁；为安全起见已取消刷写' true true true
@@ -374,12 +378,6 @@ fi
 if [ -e "$R/cancel" ]; then
 	rmdir "$R/upgrade-commit.lock" 2>/dev/null || true
 	cancel_if_requested
-fi
-UPGRADE_ARGS='-n'
-if [ "$KEEP_CONFIG" = 1 ]; then UPGRADE_ARGS='-c'; fi
-if [ "$KEEP_CONFIG" = 0 ] && [ "$KEEP_PLUGIN" = 1 ]; then
-	/bin/sh "$LIBEXEC_DIR/create-plugin-backup.sh" "$R/plugin-keep.tar.gz" || { write_status error '插件保留项目备份包创建失败，已取消升级' true true true; exit 1; }
-	if [ -s "$R/plugin-keep-files.list" ]; then UPGRADE_ARGS="-f $R/plugin-keep.tar.gz"; fi
 fi
 write_status upgrading '预检查通过，正在按所选配置保留方式执行升级；设备将自动重启' true true true
 rmdir "$R/upgrade-commit.lock" 2>/dev/null || true
