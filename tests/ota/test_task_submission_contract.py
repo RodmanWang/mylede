@@ -92,6 +92,34 @@ class TaskSubmissionContractTests(unittest.TestCase):
         self.assertIn("cancel_if_requested", TASK)
         self.assertIn("write_status cancelled '任务已停止'", TASK)
 
+    def test_automatic_download_never_inherits_a_manual_release_tag(self):
+        self.assertNotIn('cat "$R/selected-tag"', TASK)
+        self.assertIn('SELECTED_TAG="${2:-}"', TASK)
+        self.assertIn('REQUEST_TAG="$(cat "$CLAIM_DIR/tag")"', SCHEDULER)
+        self.assertIn('"$TASK_SCRIPT" download ""', SCHEDULER)
+        self.assertIn('rm -f "$R/selected-tag"', SCHEDULER)
+
+    def test_factory_reset_and_stop_share_the_irreversible_commit_gate(self):
+        stop = RPC[RPC.index("function stop_task()"):RPC.index("function start_task(")]
+        reset = TASK[TASK.index('if [ "$ACTION" = reset ]'):TASK.index("PROXY_ENABLED=")]
+        self.assertIn('mkdir "$R/upgrade-commit.lock"', reset)
+        self.assertIn('write_status resetting', reset)
+        self.assertIn("status.state == 'resetting'", stop)
+        self.assertIn("upgrade-commit.lock", stop)
+
+    def test_check_wait_has_no_fixed_ninety_second_cutoff(self):
+        self.assertNotIn("attempt < 90", VIEW)
+        self.assertIn("if (status.busy === true)", VIEW)
+
+    def test_repository_manifest_uses_signed_target_and_not_x86_filename_allowlist(self):
+        verifier = (PLUGIN / "root/usr/libexec/myupdate/verify-manifest.sh").read_text()
+        self.assertIn('"$TARGET" = "$LOCAL_TARGET"', verifier)
+        self.assertIn('"$SUBTARGET" = "$LOCAL_SUBTARGET"', verifier)
+        self.assertIn('"$ARCH" = "$DISTRIB_ARCH"', verifier)
+        self.assertNotIn("openwrt-x86-64-generic-squashfs-combined-efi.img.gz", verifier)
+        self.assertIn('USES_BOOT_PART', verifier)
+        self.assertIn('printf \'%s\\n%s\\n%s\\n%s\\n%s\\n%s\\n%s\\n%s\\n\'', verifier)
+
     def test_shell_backend_does_not_reference_removed_json_prefix(self):
         self.assertFalse((PLUGIN / "root/usr/libexec/myupdate/control.sh").exists())
         self.assertNotIn("JSON_PREFIX", RPC + TASK)
