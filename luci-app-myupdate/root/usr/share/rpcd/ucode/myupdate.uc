@@ -497,9 +497,11 @@ function stop_task() {
 	if (fs.mkdir(gate, 0o700) !== true)
 		return { ok: false, error: '任务正在切换升级状态，请稍后重试停止操作' };
 	status = read_status();
-	if (status.state == 'upgrading') {
+	if (status.state == 'upgrading' || status.state == 'resetting') {
 		fs.rmdir(gate);
-		return { ok: false, error: '升级任务已经进入 sysupgrade 阶段，不支持停止；请勿断电或重启设备' };
+		return { ok: false, error: status.state == 'resetting' ?
+			'恢复出厂设置已经进入不可逆阶段，不能停止；请勿断电或重启设备' :
+			'升级任务已经进入 sysupgrade 阶段，不支持停止；请勿断电或重启设备' };
 	}
 	if (fs.writefile(RUNTIME + '/cancel', 'user requested stop\n') == null) {
 		let reason = fs.error() || '未知文件系统错误';
