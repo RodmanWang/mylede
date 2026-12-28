@@ -2,7 +2,6 @@
 set -eu
 umask 077
 R="${MYUPDATE_RUNTIME_DIR:-/tmp/myupdate}"
-CONFIG_DIR="${MYUPDATE_CONFIG_DIR:-${MYUPDATE_ETC_DIR:-/etc/myupdate}}"
 API_ERROR="$R/api-error"
 fail() {
 	logger -t myupdate "$1"
@@ -37,8 +36,8 @@ fi
 CFG="$TMP/curl.conf"
 printf 'header = "Accept: application/vnd.github+json"\nheader = "X-GitHub-Api-Version: 2022-11-28"\n' > "$CFG"
 if [ "$VISIBILITY" = private ]; then
-	[ -s "$CONFIG_DIR/token" ] || { fail '私有仓库未配置 GitHub Token'; exit 1; }
-	TOKEN="$(cat "$CONFIG_DIR/token")"
+	[ -n "$(uci -q get myupdate.main.github_token 2>/dev/null || true)" ] || { fail '私有仓库未配置 GitHub Token'; exit 1; }
+	TOKEN="$(uci -q get myupdate.main.github_token 2>/dev/null || true)"
 	case "$TOKEN" in ''|*[!A-Za-z0-9_]* ) fail 'Token 格式无效'; exit 1;; esac
 	printf 'header = "Authorization: Bearer %s"\n' "$TOKEN" >> "$CFG"
 	unset TOKEN
