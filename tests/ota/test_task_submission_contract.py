@@ -119,6 +119,7 @@ class TaskSubmissionContractTests(unittest.TestCase):
         self.assertNotIn("openwrt-x86-64-generic-squashfs-combined-efi.img.gz", verifier)
         self.assertIn('USES_BOOT_PART', verifier)
         self.assertIn('printf \'%s\\n%s\\n%s\\n%s\\n%s\\n%s\\n%s\\n%s\\n\'', verifier)
+        self.assertIn(r'/\\.(bin|img(\\.gz)?|itb|trx|chk|ubi|sysupgrade)$/', RPC)
 
     def test_shell_backend_does_not_reference_removed_json_prefix(self):
         self.assertFalse((PLUGIN / "root/usr/libexec/myupdate/control.sh").exists())
