@@ -71,7 +71,7 @@ done
 
 # Image construction only needs the file modes normalized. Runtime migration
 # and service management must run only on the live router.
-[ -n "${IPKG_INSTROOT}" ] && exit 0
+[ -n "$${IPKG_INSTROOT}" ] && exit 0
 
 # Migrate the legacy standalone GitHub Token into the protected UCI config.
 if [ -f /etc/myupdate/token ]; then
