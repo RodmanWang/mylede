@@ -9,8 +9,6 @@
 var callStatus = rpc.declare({ object: 'myupdate', method: 'get_status' });
 var callConfig = rpc.declare({ object: 'myupdate', method: 'get_config' });
 var callListKeepPaths = rpc.declare({ object: 'myupdate', method: 'list_keep_paths', params: [ 'path' ] });
-var callStageToken = rpc.declare({ object: 'myupdate', method: 'stage_token', params: [ 'token' ] });
-var callApplyToken = rpc.declare({ object: 'myupdate', method: 'apply_pending_token' });
 var callTestProxy = rpc.declare({ object: 'myupdate', method: 'test_proxy', params: [ 'proxy_url' ] });
 var callCheck = rpc.declare({ object: 'myupdate', method: 'start_check' });
 var callListReleases = rpc.declare({ object: 'myupdate', method: 'get_releases' });
@@ -268,15 +266,14 @@ return view.extend({
 		var originalVisibilityRender = visibility.renderWidget;
 		visibility.renderWidget = function() { return E('div', { 'class': 'myupdate-field-visibility' }, [ originalVisibilityRender.apply(this, arguments) ]); };
 
-		var token = s.option(form.Value, '_github_token', _('GitHub Token'));
+		var token = s.option(form.Value, 'github_token', _('GitHub Token'));
 		token.password = true;
 		token.rmempty = true;
 		token.optional = true;
 		token.depends('repo_visibility', 'private');
 		// Keep the existing field layout; LuCI hides this row for public repositories.
-		token.placeholder = cfg.token_configured ? _('已配置；留空则保持当前 Token') : _('私有仓库必填');
+		token.placeholder = _('私有仓库必填');
 		token.description = _('私有仓库需填写 Token，建议仅授予该 Token 对目标仓库的只读权限。');
-		token.cfgvalue = function() { return ''; };
 		var originalTokenRender = token.renderWidget;
 		token.renderWidget = function() {
 			var inputWidget = originalTokenRender.apply(this, arguments);
@@ -313,13 +310,7 @@ return view.extend({
 			}
 			return E('div', { 'class': 'myupdate-field-token' }, [ tokenShell ]);
 		};
-		token.write = function(section_id, value) {
-			if (!value) return uci.unset('myupdate', section_id, '_token_pending');
-			return callStageToken(value).then(function(result) {
-				if (!result || !result.ok) throw new Error(result && result.error ? result.error : _('GitHub Token 暂存失败'));
-				return uci.set('myupdate', section_id, '_token_pending', '1');
-			});
-		};
+
 
 		var mode = s.option(form.ListValue, 'upgrade_mode', _('升级模式'));
 		mode.value('manual', _('手动'));
@@ -761,17 +752,7 @@ return view.extend({
 		]);
 		showStatus(statusText, status, progressFill, progressLabel, progressPanel, statusPanel, actionPending || uploadInProgress);
 
-		// LuCI emits this only after a successful, confirmed UCI Apply.
-		if (cfg.token_apply_error)
-			notify(cfg.token_apply_error, 'error');
-		document.addEventListener('uci-applied', function() {
-			callApplyToken().then(function(reply) {
-				if (!reply || !reply.ok)
-					notify(reply && reply.error ? reply.error : _('GitHub Token 应用失败'), 'error');
-			}).catch(function(error) {
-				notify(error && error.message ? error.message : String(error), 'error');
-			});
-		}, { once: true });
+
 
 		poll.add(function() {
 			return callStatus().then(function(st) {
