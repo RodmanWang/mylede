@@ -4,10 +4,8 @@ import * as fs from 'fs';
 import * as uci from 'uci';
 
 const CONFIG = 'myupdate';
-const TOKEN = '/etc/myupdate/token';
 const STATUS = '/tmp/myupdate/status.json';
 const RUNTIME = '/tmp/myupdate';
-const TOKEN_PENDING = RUNTIME + '/token.pending';
 const SERVICE_RUNTIME = '/var/run/myupdate';
 const REQUEST = RUNTIME + '/request';
 const LOCK = RUNTIME + '/task.lock';
@@ -143,18 +141,8 @@ function get_config() {
 	// committed UCI file so the LuCI page never renders a stale cached value.
 	if (c.load(CONFIG) !== true)
 		return { config_error: '无法重新加载 MyUpdate 配置：' + (uci.error() || '未知 UCI 错误') };
-	// Recover a volatile token staged by this page if Apply was initiated
-	// elsewhere in LuCI and the original page's uci-applied listener was absent.
-	if (c.get(CONFIG, 'main', '_token_pending') == '1') {
-		let applied = apply_pending_token();
-		if (!applied || !applied.ok)
-			out.token_apply_error = applied && applied.error ? applied.error : 'GitHub Token 应用失败';
-		c = committed_cursor();
-		if (c == null || c.load(CONFIG) !== true)
-			return { config_error: '无法重新加载 MyUpdate 配置：' + (uci.error() || '未知 UCI 错误') };
-	}
 	for (let key in [ 'repo_url', 'repo_owner', 'repo_name', 'repo_visibility', 'release_channel', 'upgrade_mode',
-		'check_interval', 'auto_upgrade_time', 'minisign_public_key', 'proxy_enabled', 'proxy_url' ])
+		'check_interval', 'auto_upgrade_time', 'minisign_public_key', 'github_token', 'proxy_enabled', 'proxy_url' ])
 		out[key] = c.get(CONFIG, 'main', key) ?? '';
 	out.proxy_enabled = c.get(CONFIG, 'main', 'proxy_enabled') ?? '0';
 	out.proxy_url = c.get(CONFIG, 'main', 'proxy_url') ?? '';
@@ -172,8 +160,7 @@ function get_config() {
 
 	if (!out.repo_url && out.repo_owner && out.repo_name)
 		out.repo_url = 'https://github.com/' + out.repo_owner + '/' + out.repo_name;
-	out.token_configured = !!trim(fs.readfile(TOKEN) || '');
-	return out;
+		return out;
 }
 function get_releases() {
 	let c = committed_cursor();
@@ -202,7 +189,7 @@ function get_releases() {
 	if (length(parts) != 2 || !match(parts[0], /^[A-Za-z0-9_.-]+$/) || !match(parts[1], /^[A-Za-z0-9_.-]+$/))
 		return { ok: false, error: 'GitHub 仓库地址格式无效' };
 	let owner = parts[0], repo = parts[1];
-	if (visibility == 'private' && trim(fs.readfile(TOKEN) || '') == '')
+	if (visibility == 'private' && trim(c.get(CONFIG, 'main', 'github_token') || '') == '')
 		return { ok: false, error: '私有仓库尚未配置 GitHub Token' };
 	let script = '/usr/libexec/myupdate/github-api.sh';
 	if (fs.access(script) !== true)
@@ -338,7 +325,7 @@ function list_keep_paths(path) {
 }
 function save_config(args) {
 	let allowed = { repo_url: 200, repo_owner: 100, repo_name: 100, repo_visibility: 10, release_channel: 10,
-		upgrade_mode: 10, check_interval: 6, auto_upgrade_time: 5, minisign_public_key: 256 };
+		upgrade_mode: 10, check_interval: 6, auto_upgrade_time: 5, minisign_public_key: 256, github_token: 512 };
 	let c = cursor();
 	for (let key, max in allowed) {
 		if (!(key in args)) continue;
@@ -375,41 +362,6 @@ function save_config(args) {
 		return { ok: false, error: '暂存配置失败：' + reason };
 	}
 	return { ok: true };
-}
-function stage_token(args) {
-	let token = args.token;
-	if (!valid_string(token, 512) || token == '')
-		return { ok: false, error: 'Token 内容为空或包含不允许的换行字符' };
-	if (fs.access(RUNTIME) !== true && fs.mkdir(RUNTIME) !== true && fs.access(RUNTIME) !== true)
-		return { ok: false, error: '无法创建 Token 暂存目录' };
-	let dir = fs.lstat(RUNTIME);
-	if (dir == null || dir.type != 'directory' || fs.realpath(RUNTIME) != RUNTIME || fs.chmod(RUNTIME, 0o700) !== true)
-		return { ok: false, error: 'Token 暂存目录不安全' };
-	if (fs.writefile(TOKEN_PENDING, token + '\n') == null)
-		return { ok: false, error: '无法暂存 Token' };
-	if (fs.chmod(TOKEN_PENDING, 0o600) !== true) {
-		fs.unlink(TOKEN_PENDING);
-		return { ok: false, error: '无法设置暂存 Token 的安全权限' };
-	}
-	return { ok: true };
-}
-function apply_pending_token() {
-	let c = committed_cursor();
-	if (c == null || c.load(CONFIG) !== true)
-		return { ok: false, error: '无法读取 MyUpdate 配置：' + (uci.error() || '未知 UCI 错误') };
-	if (c.get(CONFIG, 'main', '_token_pending') != '1')
-		return { ok: true, applied: false };
-	let token = fs.readfile(TOKEN_PENDING);
-	if (token == null || trim(token) == '' || !valid_string(trim(token), 512))
-		return { ok: false, error: '找不到已暂存的 Token；请重新输入并再次应用' };
-	fs.mkdir('/etc/myupdate', 0o700);
-	if (fs.writefile(TOKEN, trim(token) + '\n') == null || fs.chmod(TOKEN, 0o600) !== true)
-		return { ok: false, error: '无法应用 GitHub Token：' + (fs.error() || '文件写入失败') };
-	c.delete(CONFIG, 'main', '_token_pending');
-	if (c.commit(CONFIG) !== true)
-		return { ok: false, error: 'Token 已写入，但无法清理暂存标记：' + (uci.error() || '未知 UCI 错误') };
-	fs.unlink(TOKEN_PENDING);
-	return { ok: true, applied: true };
 }
 
 function valid_proxy_url(value) {
@@ -618,8 +570,6 @@ return { myupdate: {
 	get_config: { call: function() { return get_config(); } },
 	get_releases: { call: function() { return get_releases(); } },
 	list_keep_paths: { args: { path: 'String' }, call: function(request) { return list_keep_paths(request.args.path); } },
-	stage_token: { args: { token: 'String' }, call: function(request) { return stage_token(request.args); } },
-	apply_pending_token: { call: function() { return apply_pending_token(); } },
 	test_proxy: { args: { proxy_url: 'String' }, call: function(request) { return test_proxy(request.args); } },
 	start_check: { call: function() { return start_task('check'); } },
 	start_download: { args: { tag: 'String' }, call: function(request) { return start_task('download', request.args.tag); } },
