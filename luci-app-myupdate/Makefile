@@ -69,11 +69,22 @@ for script in "$$ROOT"/usr/libexec/myupdate/*.sh; do
 	chmod 0755 "$$script" || exit 1
 done
 
-[ ! -e "$$ROOT/etc/myupdate/token" ] || chmod 0600 "$$ROOT/etc/myupdate/token" || exit 1
-
 # Image construction only needs the file modes normalized. Runtime migration
 # and service management must run only on the live router.
-[ -n "$${IPKG_INSTROOT}" ] && exit 0
+[ -n "${IPKG_INSTROOT}" ] && exit 0
+
+# Migrate the legacy standalone GitHub Token into the protected UCI config.
+if [ -f /etc/myupdate/token ]; then
+	if [ -z "$(uci -q get myupdate.main.github_token 2>/dev/null)" ]; then
+		LEGACY_TOKEN="$(cat /etc/myupdate/token)" || exit 1
+		case "$LEGACY_TOKEN" in ''|*[!A-Za-z0-9_]*) echo "Invalid legacy GitHub Token; leaving it untouched" >&2; exit 1;; esac
+		printf "set myupdate.main.github_token='%s'\\ncommit myupdate\\n" "$LEGACY_TOKEN" | uci batch || exit 1
+		unset LEGACY_TOKEN
+	fi
+	rm -f /etc/myupdate/token || exit 1
+	rmdir /etc/myupdate 2>/dev/null || true
+	chmod 0600 /etc/config/myupdate || exit 1
+fi
 
 # Migrate the previous package default (6 hours) to the new default (1 day).
 # Preserve any non-default interval explicitly chosen by the administrator.
