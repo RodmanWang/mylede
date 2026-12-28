@@ -146,8 +146,9 @@ class TaskSubmissionContractTests(unittest.TestCase):
         self.assertIn('/etc/config/myupdate', helper)
         self.assertIn('if [ "$KEEP_PLUGIN" = 1 ]; then', helper)
         self.assertIn('tar -czf "$ARCHIVE" -C / -T "$LIST"', selective)
-        self.assertNotIn('/etc/config/myupdate', selective)
-        self.assertNotIn('/etc/myupdate/token', selective)
+        self.assertIn('/etc/config/myupdate', selective)
+        self.assertIn('/etc/myupdate/token', selective)
+        self.assertNotIn('/etc/config/network', selective)
 
     def test_shell_backend_does_not_reference_removed_json_prefix(self):
         self.assertFalse((PLUGIN / "root/usr/libexec/myupdate/control.sh").exists())
