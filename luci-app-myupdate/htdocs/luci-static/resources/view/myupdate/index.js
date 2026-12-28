@@ -16,7 +16,7 @@ var callCheck = rpc.declare({ object: 'myupdate', method: 'start_check' });
 var callListReleases = rpc.declare({ object: 'myupdate', method: 'get_releases' });
 var callDownload = rpc.declare({ object: 'myupdate', method: 'start_download', params: [ 'tag' ] });
 var callUpload = rpc.declare({ object: 'myupdate', method: 'start_upload' });
-var callUpgrade = rpc.declare({ object: 'myupdate', method: 'start_upgrade' });
+var callUpgrade = rpc.declare({ object: 'myupdate', method: 'start_upgrade', params: [ 'keep_config', 'keep_plugin' ] });
 var callReset = rpc.declare({ object: 'myupdate', method: 'start_reset' });
 var callStop = rpc.declare({ object: 'myupdate', method: 'stop_task' });
 
@@ -688,7 +688,7 @@ return view.extend({
 				E('div', { 'class': 'myupdate-upload-progress', role: 'status', 'aria-live': 'polite' }, [ uploadProgressText ]),
 				E('button', { 'class': 'btn cbi-button cbi-button-negative myupdate-upgrade-button myupdate-action-button myupdate-action-upgrade', style: 'display:none', click: function() {
 					if (!confirm(_('确定升级吗？设备将执行保留系统配置和自定义文件的升级并自动重启。'))) return;
-					return submitTask(callUpgrade, _('升级任务启动失败，请先下载并验证固件'));
+					return submitTask(function() { return callUpgrade(true, true); }, _('升级任务启动失败，请先下载并验证固件'));
 				} }, _('执行升级'))
 			]),
 			progressPanel,
@@ -781,14 +781,26 @@ return view.extend({
 				if (manualUploadPending && st.action == 'upload' && !st.busy &&
 				    st.state == 'downloaded' && st.image_ready === true && !manualFlashPrompted) {
 					manualFlashPrompted = true;
-					ui.showModal(_('固件验证通过'), E('div', {}, [
-						E('p', {}, _('固件已通过对应验证，是否立即刷入？')),
-						E('p', {}, _('刷入后设备将自动重启，请确保供电稳定。')),
+					var keepConfig = E('input', { type: 'checkbox', checked: true });
+					var keepPlugin = E('input', { type: 'checkbox', checked: true });
+					ui.showModal(_('固件验证通过'), E('div', { 'class': 'myupdate-flash-confirm' }, [
+						E('p', {}, _('固件已通过对应验证，确认刷入？')),
+						E('label', { 'class': 'myupdate-preserve-option' }, [
+							keepConfig,
+							E('span', {}, _('保持设置并保留当前配置'))
+						]),
+						E('p', { 'class': 'myupdate-preserve-description' }, _('与 OpenWrt 原版升级选项一致，保留当前系统配置及系统升级机制指定的配置文件。')),
+						E('label', { 'class': 'myupdate-preserve-option' }, [
+							keepPlugin,
+							E('span', {}, _('保持本插件保留项目'))
+						]),
+						E('p', { 'class': 'myupdate-preserve-description' }, _('仅恢复 MyUpdate“自定义文件保留路径”中指定的文件和目录；不勾选第一项时，其他旧系统配置不会恢复。')),
+						E('p', { 'class': 'myupdate-preserve-warning' }, _('两个选项都不勾选：按固件镜像原始状态启动。刷入后设备将自动重启，请确保供电稳定。')),
 						E('div', { 'class': 'right' }, [
 							E('button', { 'class': 'btn', click: function() { ui.hideModal(); } }, _('取消')),
 							E('button', { 'class': 'btn cbi-button-negative', click: function() {
 								ui.hideModal();
-								submitTask(callUpgrade, _('升级任务启动失败'));
+								submitTask(function() { return callUpgrade(keepConfig.checked, keepPlugin.checked); }, _('升级任务启动失败'));
 							} }, _('确定刷入'))
 						])
 					]));
@@ -1026,7 +1038,7 @@ return view.extend({
 				.myupdate-status-message.state-downloading,.myupdate-status-message.state-running,.myupdate-status-message.state-verifying{background:rgba(37,99,235,.07);color:var(--info-color,#1d4ed8);border-left-color:#3b82f6}
 				.myupdate-status-message.state-error{background:rgba(220,38,38,.07);color:var(--error-color,#b91c1c);border-left-color:#dc2626}
 				.myupdate-status-message.state-upgrading{background:rgba(234,88,12,.08);color:var(--warning-color,#c2410c);border-left-color:#f97316}
-				.myupdate-status-overview{display:flex;flex-direction:column;align-items:flex-start;gap:6px;margin:0!important;padding:0!important;line-height:1.3}.myupdate-status-note-text{display:block;width:100%;box-sizing:border-box;overflow-wrap:anywhere;margin:0;padding:5px 8px;border:1px solid var(--border-color-low,#e7ebf0);border-radius:7px;background:var(--background-color,#fafbfc);color:var(--gray-color-medium,#687385);font-size:.88em;line-height:1.45}.myupdate-upload-progress{display:block;max-width:100%;overflow-wrap:anywhere;color:var(--text-color-high,#344054);font-size:.88em;line-height:1.4}
+				.myupdate-status-overview{display:flex;flex-direction:column;align-items:flex-start;gap:6px;margin:0!important;padding:0!important;line-height:1.3}.myupdate-status-note-text{display:block;width:100%;box-sizing:border-box;overflow-wrap:anywhere;margin:0;padding:5px 8px;border:1px solid var(--border-color-low,#e7ebf0);border-radius:7px;background:var(--background-color,#fafbfc);color:var(--gray-color-medium,#687385);font-size:.88em;line-height:1.45}.myupdate-flash-confirm .myupdate-preserve-option{display:flex;align-items:center;gap:9px;margin:12px 0 4px;font-weight:600}.myupdate-flash-confirm .myupdate-preserve-option input{width:17px;height:17px;flex:0 0 auto}.myupdate-flash-confirm .myupdate-preserve-description{margin:0 0 10px 26px;color:var(--gray-color-medium,#687385);font-size:.88em;line-height:1.45}.myupdate-flash-confirm .myupdate-preserve-warning{margin:14px 0;padding:9px 11px;border:1px solid var(--border-color-medium,#d0d5dd);border-radius:6px;font-size:.9em}.myupdate-upload-progress{display:block;max-width:100%;overflow-wrap:anywhere;color:var(--text-color-high,#344054);font-size:.88em;line-height:1.4}
 				.myupdate-actions{display:block;margin-top:4px;padding-top:4px;border-top:1px solid var(--border-color-low,#e6eaf0)}
 				.myupdate-actions-primary{display:flex;align-items:center;flex-wrap:nowrap;gap:8px}
 				.myupdate-actions-final{display:flex;justify-content:flex-end}
