@@ -337,7 +337,7 @@ return view.extend({
 		var originalAutoTimeRender = autoTime.renderWidget;
 		autoTime.renderWidget = function() { return E('div', { 'class': 'myupdate-field-time' }, [ originalAutoTimeRender.apply(this, arguments) ]); };
 
-		addSettingsHeading('_heading_verify', _('签名验证'), _('私库固件验证 Minisign 签名、设备兼容性和 SHA256；普通 OpenWrt 固件由设备原生 sysupgrade -T 检查兼容性。'));
+		addSettingsHeading('_heading_verify', _('签名验证'), _('配置仓库固件验证 Minisign 签名、设备兼容性和 SHA256；普通 OpenWrt 固件由设备原生 sysupgrade -T 检查兼容性。'));
 		var pubkey = s.option(form.TextValue, 'minisign_public_key', _('Minisign 公钥'));
 		pubkey.rows = 2;
 		pubkey.monospace = true;
@@ -629,7 +629,7 @@ return view.extend({
 			return callStatus().then(function(st) {
 				status = st || {};
 				showStatus(statusText, status, progressFill, progressLabel, progressPanel, statusPanel, actionPending || uploadInProgress);
-				if (status.busy === true && attempt < 90)
+				if (status.busy === true)
 					return new Promise(function(resolve) { window.setTimeout(resolve, 1000); }).then(function() { return waitForCheckResult(attempt + 1); });
 				if (status.update_available !== true) return status;
 				return callListReleases().then(function(reply) {
@@ -724,7 +724,7 @@ return view.extend({
 							if (status.busy === true)
 								throw new Error(_('已有任务正在执行，请等待完成或先停止任务。'));
 							return ui.uploadFile('/tmp/myupdate/manual-firmware.bin', uploadProgressText,
-								_('上传后将识别私库固件或普通 OpenWrt 兼容固件，并执行对应验证。'));
+								_('上传后将识别配置仓库固件或普通 OpenWrt 兼容固件，并执行对应验证。'));
 						}).then(function(reply) {
 							manualUploadPending = true;
 							uploadProgressText.data = _('固件已上传，验证任务正在提交…');
