@@ -15,7 +15,7 @@ LOCAL_HASH="$(sha256sum "$IMAGE" | awk '{print $1}')"
 TAGS="$(jsonfilter -i "$R/releases.json" -e '@[*].tag_name' 2>/dev/null || true)"
 RELEASES_COMPACT="$(tr -d '[:space:]' < "$R/releases.json")"
 if [ "$RELEASES_COMPACT" != '[]' ] && [ -z "$TAGS" ]; then
-	echo '无法解析私库 Release 列表，拒绝跳过私库固件识别' >&2
+	echo '无法解析配置仓库 Release 列表，拒绝跳过配置仓库固件识别' >&2
 	exit 1
 fi
 INDEX=0
@@ -48,11 +48,11 @@ for TAG in $TAGS; do
 		SIZE="$(jsonfilter -i "$R/manifest.json" -e '@.image.size' 2>/dev/null || true)"
 		if [ "$HASH" = "$LOCAL_HASH" ] && [ "$SIZE" = "$LOCAL_SIZE" ]; then
 			sh "$LIBEXEC/verify-manifest.sh" "$R/manifest.json" "$R/manifest.minisig" "$TAG" "$CHANNEL" || {
-				echo '固件匹配私库发布记录，但 Minisign 签名或设备兼容性验证失败' >&2
+				echo '固件匹配配置仓库发布记录，但 Minisign 签名或设备兼容性验证失败' >&2
 				exit 1
 			}
 			sh "$LIBEXEC/verify-image.sh" "$IMAGE" "$HASH" "$SIZE" >/dev/null || {
-				echo '私库固件 SHA256 或文件大小校验失败' >&2
+				echo '配置仓库固件 SHA256 或文件大小校验失败' >&2
 				exit 1
 			}
 			VERSION="$(sed -n '1p' "$R/verified-manifest.txt")"
@@ -60,10 +60,10 @@ for TAG in $TAGS; do
 			cp "$IMAGE" "$R/firmware.bin"
 			printf '%s\n' "$ASSET" > "$R/image-name"
 			printf '%s\n' "$VERSION" > "$R/image-version"
-			printf '%s\n' private > "$R/image-type"
+			printf '%s\n' repository > "$R/image-type"
 			printf '%s\n' "$TAG" > "$R/image-tag"
 			chmod 600 "$R/firmware.bin" "$R/image-name" "$R/image-version" "$R/image-type" "$R/image-tag"
-			echo "private:$VERSION"
+			echo "repository:$VERSION"
 			exit 0
 		fi
 	fi
