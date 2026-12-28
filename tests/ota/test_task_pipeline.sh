@@ -200,7 +200,7 @@ grep -q '"state":"upgrading"' "$MYUPDATE_RUNTIME_DIR/status.json"
 [ ! -d "$MYUPDATE_RUNTIME_DIR/upgrade-gate" ]
 [ ! -e "$MYUPDATE_RUNTIME_DIR/task-child.pid" ]
 grep -q '^-T ' "$MYUPDATE_TEST_SYSUPGRADE_LOG"
-grep -q '^-v ' "$MYUPDATE_TEST_SYSUPGRADE_LOG"
+grep -q '^-c -v ' "$MYUPDATE_TEST_SYSUPGRADE_LOG"
 rm -f "$MYUPDATE_TEST_SYSUPGRADE_PID" "$MYUPDATE_SYSUPGRADE_IMAGE"
 # The fixture sysupgrade returns instead of rebooting, so emulate scheduler cleanup.
 rm -rf "$MYUPDATE_RUNTIME_DIR/task.lock"
