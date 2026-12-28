@@ -11,6 +11,12 @@ TMP="$R/plugin-keep-files.tmp"
 : > "$LIST"
 : > "$TMP"
 
+# Keep MyUpdate's own repository/token and schedule state so the plugin
+# remains usable, then add only the user-selected paths. No other old
+# system configuration is included in this selective archive.
+for path in /etc/config/myupdate /etc/myupdate/token /etc/myupdate/last-auto-upgrade-date; do
+	if [ -f "$path" ]; then printf '%s\\n' "${path#/}" >> "$TMP"; fi
+done
 KEEP_PATHS="$(uci -q get myupdate.main.custom_keep_paths 2>/dev/null || true)"
 while IFS= read -r path; do
 	[ -n "$path" ] || continue
