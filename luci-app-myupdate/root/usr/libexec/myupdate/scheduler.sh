@@ -134,16 +134,23 @@ process_manual_request() {
 	# Pass a selected tag only with this explicit manual download request.
 	# Scheduled automatic downloads never inherit state from previous requests.
 	REQUEST_TAG=''
+	REQUEST_KEEP_CONFIG=1
+	REQUEST_KEEP_PLUGIN=1
 	if [ "$REQUEST_ACTION" = download ] && [ -s "$CLAIM_DIR/tag" ]; then
 		REQUEST_TAG="$(cat "$CLAIM_DIR/tag")"
 	fi
+	if [ "$REQUEST_ACTION" = upgrade ]; then
+		[ ! -s "$CLAIM_DIR/keep_config" ] || REQUEST_KEEP_CONFIG="$(cat "$CLAIM_DIR/keep_config")"
+		[ ! -s "$CLAIM_DIR/keep_plugin" ] || REQUEST_KEEP_PLUGIN="$(cat "$CLAIM_DIR/keep_plugin")"
+	fi
+	case "$REQUEST_KEEP_CONFIG:$REQUEST_KEEP_PLUGIN" in 0:0|0:1|1:0|1:1) ;; *) REQUEST_KEEP_CONFIG=1; REQUEST_KEEP_PLUGIN=1;; esac
 	# The request directory is atomically published by rpcd. The scheduler
 	# owns the execution lock and task.sh reuses it for this dispatch.
 	printf '%s\n' "$REQUEST_ACTION" > "$R/task-action"
 	chmod 600 "$R/task-action"
 	rm -rf "$CLAIM_DIR"
 	logger -t myupdate "开始执行 LuCI 请求的任务：$REQUEST_ACTION"
-	MYUPDATE_LOCK_HELD=1 "$TASK_SCRIPT" "$REQUEST_ACTION" "$REQUEST_TAG" || logger -t myupdate "LuCI 请求的任务执行失败：$REQUEST_ACTION"
+	MYUPDATE_LOCK_HELD=1 "$TASK_SCRIPT" "$REQUEST_ACTION" "$REQUEST_TAG" "$REQUEST_KEEP_CONFIG" "$REQUEST_KEEP_PLUGIN" || logger -t myupdate "LuCI 请求的任务执行失败：$REQUEST_ACTION"
 	rm -f "$R/task.pid" "$R/task-owner" "$R/task-action"
 	rmdir "$R/task.lock" 2>/dev/null || true
 }
