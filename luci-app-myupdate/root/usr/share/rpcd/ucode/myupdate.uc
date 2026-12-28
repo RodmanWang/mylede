@@ -625,7 +625,7 @@ return { myupdate: {
 	start_download: { args: { tag: 'String' }, call: function(request) { return start_task('download', request.args.tag); } },
 	start_upload: { call: function() { return start_task('upload'); } },
 	start_upgrade: { args: { keep_config: 'Boolean', keep_plugin: 'Boolean' }, call: function(request) {
-		return start_task('upgrade', null, request.keep_config, request.keep_plugin);
+		return start_task('upgrade', null, request.args.keep_config, request.args.keep_plugin);
 	} },
 	start_reset: { call: function() { return start_task('reset'); } },
 	stop_task: { call: function() { return stop_task(); } }
