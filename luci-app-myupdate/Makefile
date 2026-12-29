@@ -57,7 +57,7 @@ chmod 0644 "$$ROOT/usr/share/rpcd/ucode/myupdate.uc" || exit 1
 chmod 0644 "$$ROOT/usr/share/rpcd/acl.d/luci-app-myupdate.json" || exit 1
 
 if [ ! -e "$$ROOT/etc/config/myupdate" ]; then
-	printf "\n    config myupdate 'main'\n    option github_token ''\n    option minisign_public_key ''\n    option repo_owner ''\n    option repo_name ''\n" > "$ROOT/etc/config/myupdate" || exit 1
+	printf "\n    config myupdate 'main'\n    option github_token ''\n    option minisign_public_key ''\n    option repo_owner ''\n    option repo_name ''\n" > "$$ROOT/etc/config/myupdate" || exit 1
 elif [ ! -f "$$ROOT/etc/config/myupdate" ]; then
 	echo "Refusing to replace non-regular /etc/config/myupdate" >&2
 	exit 1
