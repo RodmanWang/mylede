@@ -100,6 +100,12 @@ for path in \
     fi
 done
 
+echo "========== 删除源码后重新生成官方 feeds 索引 =========="
+# Removing a package directory does not invalidate feeds/*.index. Rebuild
+# these indexes before install -a, otherwise stale metadata can recreate
+# links to package directories that have already been removed.
+./scripts/feeds update -i luci packages
+
 for path in \
     "$TOPDIR/package/feeds/luci/luci-app-openclash" \
     "$TOPDIR/package/feeds/luci/luci-app-smartdns" \
@@ -119,9 +125,14 @@ echo "========== 强制将 OpenClash 安装来源指定为 OpenClash dev feed ==
 ./scripts/feeds install -p OpenClash luci-app-openclash
 
 echo "========== 校验最终安装的 OpenClash 包来源 =========="
-OPENCLASH_PACKAGE="$TOPDIR/package/feeds/luci/luci-app-openclash"
+OPENCLASH_PACKAGE="$TOPDIR/package/feeds/OpenClash/luci-app-openclash"
+DUPLICATE_OPENCLASH_PACKAGE="$TOPDIR/package/feeds/luci/luci-app-openclash"
+[[ ! -e "$DUPLICATE_OPENCLASH_PACKAGE" && ! -L "$DUPLICATE_OPENCLASH_PACKAGE" ]] || {
+    echo "错误：LEDE luci feed 中仍存在重复的 OpenClash 安装项：$DUPLICATE_OPENCLASH_PACKAGE" >&2
+    exit 1
+}
 [[ -L "$OPENCLASH_PACKAGE" ]] || {
-    echo "错误：OpenClash 安装结果不是预期的 feed 软链接：$OPENCLASH_PACKAGE" >&2
+    echo "错误：OpenClash dev feed 安装结果不是预期的软链接：$OPENCLASH_PACKAGE" >&2
     exit 1
 }
 EXPECTED_OPENCLASH_PATH="$(readlink -f "$OPENCLASH_DIR/luci-app-openclash")"
@@ -137,6 +148,6 @@ INSTALLED_OPENCLASH_VERSION="$(sed -n 's/^[[:space:]]*PKG_VERSION:=[[:space:]]*/
     echo "错误：最终 OpenClash 版本与 dev feed 不一致，预期：$OPENCLASH_VERSION，实际：${INSTALLED_OPENCLASH_VERSION:-未知}" >&2
     exit 1
 }
-echo "最终 OpenClash 包校验通过：source=$ACTUAL_OPENCLASH_PATH version=$INSTALLED_OPENCLASH_VERSION"
+echo "最终 OpenClash 包校验通过：feed=OpenClash source=$ACTUAL_OPENCLASH_PATH version=$INSTALLED_OPENCLASH_VERSION"
 
 echo "========== feeds 两阶段更新、去重及软件包安装完成 =========="
