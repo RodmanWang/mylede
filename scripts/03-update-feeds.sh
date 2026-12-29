@@ -44,7 +44,7 @@ lines = data.splitlines()
 # Keep exactly one MyLEDE-managed OpenClash declaration.
 lines = [line for line in lines if not line.lstrip().startswith(b"src-git OpenClash ")]
 lines.append(entry)
-path.write_bytes(b"\\n".join(lines) + b"\\n")
+path.write_bytes(b"\n".join(lines) + b"\n")
 print("feeds.conf.default 已配置 OpenClash dev。")
 PY
 
@@ -80,7 +80,7 @@ SOURCE_LOCK="${MYLEDE_SOURCE_LOCK:-/home/ubuntu/source-revisions.tsv}"
 bash "$SCRIPT_DIR/resolve-local-source-lock.sh" "$TOPDIR" "$SOURCE_LOCK"
 
 # Preserve the local-build lock-file contract and validate the generated rows.
-while IFS=$'\\t' read -r source_name source_url source_ref source_commit; do
+while IFS=$'\t' read -r source_name source_url source_ref source_commit; do
     [[ -n "$source_name" && -n "$source_commit" ]] || continue
     echo "源码锁定：$source_name $source_commit ($source_ref)"
 done < "$SOURCE_LOCK"
