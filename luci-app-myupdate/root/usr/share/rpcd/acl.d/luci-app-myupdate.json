@@ -28,8 +28,6 @@
       ],
       "ubus": {
         "myupdate": [
-          "stage_token",
-          "apply_pending_token",
           "test_proxy",
           "start_check",
           "start_download",
