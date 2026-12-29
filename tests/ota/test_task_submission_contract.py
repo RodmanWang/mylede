@@ -73,6 +73,8 @@ class TaskSubmissionContractTests(unittest.TestCase):
         self.assertNotIn("callApplyToken", VIEW)
         self.assertIn("repo_visibility", RPC)
         self.assertIn('VIS="$(CFG repo_visibility public)"', TASK)
+        self.assertIn('uci -q get myupdate.main.github_token', TASK)
+        self.assertNotIn('ETC_DIR/token', TASK)
 
     def test_public_api_requests_do_not_attach_a_token(self):
         api = (PLUGIN / "root/usr/libexec/myupdate/github-api.sh").read_text()
