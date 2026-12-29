@@ -152,14 +152,10 @@ if [ -z "$OWNER" ] || [ -z "$REPO" ]; then
 	OWNER=''; REPO=''
 fi
 if [ "$VIS" = private ] && [ -n "$OWNER" ] && [ -n "$REPO" ]; then
-	[ -s "$ETC_DIR/token" ] || {
-		write_status error '当前选择的是私有仓库，但尚未配置 GitHub Token。请填写 Token 并保存后再检查。' false false false
-		exit 1
-	}
-	TOKEN_VALUE="$(cat "$ETC_DIR/token")"
+	TOKEN_VALUE="$(uci -q get myupdate.main.github_token 2>/dev/null || true)"
 	case "$TOKEN_VALUE" in
 		github_pat_?*|ghp_?*|gho_?*|ghu_?*|ghs_?*|ghr_?*) ;;
-		*) write_status error 'GitHub Token 格式无效。请检查 Token 类型和内容。' false false false; exit 1;;
+		*) write_status error '私有仓库尚未配置有效的 GitHub Token。请在配置页面填写并保存。' false false false; exit 1;;
 	esac
 	case "$TOKEN_VALUE" in
 		*[!A-Za-z0-9_]*) write_status error 'GitHub Token 含有无效字符，请检查是否粘贴了空格或其他多余内容。' false false false; exit 1;;
