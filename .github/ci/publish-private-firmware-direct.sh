@@ -189,7 +189,7 @@ python3 "$GITHUB_WORKSPACE/tests/ota/validate_release.py" "$OUT/manifest.json" "
 VERSION="$PRIVATE_VERSION"
 TAG="mylede-v$VERSION"
 python3 - "$OUT/build-meta.json" "$OUT/release-notes.md" <<'PY'
-import json, sys
+import json, os, sys
 from pathlib import Path
 meta = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
 lines = [
