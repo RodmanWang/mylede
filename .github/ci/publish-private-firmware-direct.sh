@@ -129,7 +129,8 @@ minisign = rows["MINISIGN_RELEASE"]
 meta = {
     "version": version, "tag": tag,
     "lede_commit": rows["LEDE"]["commit"], "lede_ref": rows["LEDE"]["ref"],
-    "mylede_commit": os.environ["GITHUB_SHA"], "private_config_commit": os.environ["PRIVATE_CONFIG_COMMIT"],
+    "mylede_commit": os.environ["GITHUB_SHA"], "mylede_repo": os.environ["GITHUB_REPOSITORY"],
+    "private_config_commit": os.environ["PRIVATE_CONFIG_COMMIT"], "private_config_repo": os.environ["PRIVATE_REPO"],
     "sources": {label: rows[key]["commit"] for label, key in required.items() if label != "lede"},
     "source_repositories": source_repositories,
     "minisign_release": {"url": minisign["url"], "version": minisign["ref"], "sha256": minisign["commit"]},
@@ -202,9 +203,8 @@ meta = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
 lines = [
     "# MyLEDE x86-64 个人配置固件", "",
     f"- 固件版本：{meta['version']}",
-    f"- MyLEDE workflow commit：{meta['mylede_commit']}",
-    f"- 私库配置提交：{meta['private_config_commit']}",
-    f"- LEDE：[{meta['lede_commit'][:7]}]({meta['source_repositories']['lede']['url']}/commit/{meta['lede_commit']})",
+    f"- MyLEDE 配置提交：[{meta['mylede_commit'][:7]}](https://github.com/{meta['mylede_repo']}/commit/{meta['mylede_commit']})",
+    f"- 私库配置提交：[{meta['private_config_commit'][:7]}](https://github.com/{meta['private_config_repo']}/commit/{meta['private_config_commit']})",
     f"- LAN 地址：{meta['lan_address']['address']}",
     f"- 内核版本：{meta['kernel_version']}（LEDE KERNEL_PATCHVER 默认：{meta['upstream_kernel_version']}）",
     f"- 分区：Kernel {meta['partition_layout']['kernel_partsize_mib']} MiB / Rootfs {meta['partition_layout']['rootfs_partsize_mib']} MiB",
@@ -212,7 +212,7 @@ lines = [
 ]
 for name, source in meta["source_repositories"].items():
     lines.append(f"- {name}: [{source['commit'][:7]}]({source['url']}/commit/{source['commit']})")
-lines += ["", f"- Minisign：{meta['minisign_release']['version']}（SHA-256 {meta['minisign_release']['sha256']}）", ""]
+lines += ["", f"- Minisign：[{meta['minisign_release']['version']}](https://github.com/jedisct1/minisign/releases/tag/{meta['minisign_release']['version']})", ""]
 Path(sys.argv[2]).write_text("\n".join(lines), encoding="utf-8")
 PY
 MANIFEST_B64="$(base64 < "$OUT/manifest.json" | tr -d '\n')"
