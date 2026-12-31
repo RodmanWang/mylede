@@ -600,6 +600,63 @@ for package in luci-app-smartdns luci-app-myupdate luci-app-openclash minisign l
 done
 echo "最终配置检查通过：架构、镜像格式、分区大小、libsodium 和关键软件包均符合要求。"
 
+# Re-read source-level values after the second defconfig to catch silent resets.
+python3 - "$TOPDIR" "$KERNEL_VERSION" "$KERNEL_PARTSIZE" "$ROOTFS_PARTSIZE" "$CHANGE_LAN_IP" "$LAN_IP" <<'PY'
+from pathlib import Path
+import re, sys
+root = Path(sys.argv[1])
+kernel, kernel_size, rootfs_size = sys.argv[2:5]
+change_lan, lan_ip = sys.argv[5:7]
+makefile = (root / "target/linux/x86/Makefile").read_text(encoding="utf-8")
+matches = re.findall(r"(?m)^\\s*KERNEL_PATCHVER\\s*:?=\\s*([^\\s#]+)", makefile)
+if matches != [kernel]:
+    raise SystemExit(f"最终 KERNEL_PATCHVER 与本次选择不一致：{matches!r} != {[kernel]!r}")
+images = (root / "config/Config-images.in").read_text(encoding="utf-8")
+for symbol, expected in (("TARGET_KERNEL_PARTSIZE", kernel_size), ("TARGET_ROOTFS_PARTSIZE", rootfs_size)):
+    sections = re.findall(r"(?ms)^config " + symbol + r"\\s*$(.*?)(?=^config |^menuconfig |\\Z)", images)
+    defaults = re.findall(r"(?m)^\\s*default\\s+(\\d+)\\s+if\\s+TARGET_x86\\b", sections[0]) if len(sections) == 1 else []
+    if defaults != [expected]:
+        raise SystemExit(f"最终 {symbol} x86 默认值异常：{defaults!r} != {[expected]!r}")
+if change_lan.lower() == "true":
+    config = (root / "package/base-files/files/bin/config_generate").read_text(encoding="utf-8")
+    pattern = r'(?m)^\\s*lan\\) ipad=\\$\\{ipaddr:-"' + re.escape(lan_ip) + r'"\\} ;;\\s*
+# 6. 可选的工具链缓存恢复及核心组件重建。
+if [[ "${TOOLCHAIN_CACHE_HIT:-false}" != "true" && -n "${TOOLCHAIN_CACHE_TOOLCHAIN:-}" && -n "${TOOLCHAIN_CACHE_ASSET:-}" && -n "${RUNNER_TEMP:-}" && -n "${GITHUB_WORKSPACE:-}" ]]; then
+    python3 "$GITHUB_WORKSPACE/.github/ci/lede-toolchain-cache.py" stage "$TOOLCHAIN_CACHE_TOOLCHAIN" "$TOOLCHAIN_CACHE_ASSET"
+fi
+if [[ "${MYLEDE_FORCE_CORE_REBUILD:-0}" == "1" ]]; then
+    echo "========== 强制重建启动核心组件（libubox / ubus / procd） =========="
+    make V=s package/libs/libubox/clean package/system/ubus/clean package/system/procd/clean
+    make V=s package/libs/libubox/compile package/system/ubus/compile package/system/procd/compile
+fi
+
+# 7. 完整并行编译；失败后单线程重试一次。
+echo "========== 6. 开始完整固件并行编译 =========="
+echo "首次编译参数：make V=s -j$JOBS -l6"
+if make V=s -j"$JOBS" -l6; then
+    echo "并行编译（-j$JOBS -l6）成功。"
+else
+    FIRST_STATUS=$?
+    echo "警告：并行编译失败，退出码：$FIRST_STATUS；保留现有构建目录，自动切换单线程重试。" >&2
+    echo "重试参数：make V=s -j1 -l6"
+    if make V=s -j1 -l6; then
+        echo "单线程编译成功。"
+    else
+        RETRY_STATUS=$?
+        echo "错误：单线程重试仍然失败，退出码：$RETRY_STATUS。" >&2
+        exit "$RETRY_STATUS"
+    fi
+fi
+
+echo "固件输出目录：$TOPDIR/bin/targets/x86/64"
+echo "源码版本锁定文件：$MYLEDE_SOURCE_LOCK"
+echo "========== 配置及完整固件编译全部完成 =========="
+
+    if not re.search(pattern, config):
+        raise SystemExit(f"最终 config_generate 未保留本次 LAN 地址：{lan_ip}")
+print(f"源码回读校验通过：KERNEL_PATCHVER={kernel}，Kernel={kernel_size} MiB，Rootfs={rootfs_size} MiB")
+PY
+
 # 6. 可选的工具链缓存恢复及核心组件重建。
 if [[ "${TOOLCHAIN_CACHE_HIT:-false}" != "true" && -n "${TOOLCHAIN_CACHE_TOOLCHAIN:-}" && -n "${TOOLCHAIN_CACHE_ASSET:-}" && -n "${RUNNER_TEMP:-}" && -n "${GITHUB_WORKSPACE:-}" ]]; then
     python3 "$GITHUB_WORKSPACE/.github/ci/lede-toolchain-cache.py" stage "$TOOLCHAIN_CACHE_TOOLCHAIN" "$TOOLCHAIN_CACHE_ASSET"
