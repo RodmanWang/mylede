@@ -629,7 +629,8 @@ grep -Eq "^[[:space:]]*KERNEL_PATCHVER[[:space:]]*:?=[[:space:]]*${KERNEL_VERSIO
 python3 "$GITHUB_WORKSPACE/.github/ci/verify_x86_partition_defaults.py" \
     "$TOPDIR/config/Config-images.in" "$KERNEL_PARTSIZE" "$ROOTFS_PARTSIZE"
 if [[ "$CHANGE_LAN_IP" == "true" ]]; then
-    grep -Fqx "lan) ipad=\${ipaddr:-\"$LAN_IP\"} ;;" "$TOPDIR/package/base-files/files/bin/config_generate" || {
+    sed -E 's/^[[:space:]]+//' "$TOPDIR/package/base-files/files/bin/config_generate" | \
+        grep -Fqx "lan) ipad=\${ipaddr:-\"$LAN_IP\"} ;;" || {
         echo "错误：config_generate 未保留本次 LAN 地址：$LAN_IP" >&2
         exit 1
     }
