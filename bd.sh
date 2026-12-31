@@ -1,23 +1,23 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
-trap 'status=$?; echo "错误：主控脚本在第 \${LINENO} 行执行失败（退出码：\${status}），已停止后续操作。" >&2; exit "$status"' ERR
+trap 'status=$?; echo "错误：主控脚本在第 ${LINENO} 行执行失败（退出码：${status}），已停止后续操作。" >&2; exit "$status"' ERR
 
-BASE_DIR="\${BASE_DIR:-/home/ubuntu}"
-TOPDIR="\${TOPDIR:-$BASE_DIR/lede}"
-SCRIPT_DIR="\${SCRIPT_DIR:-$BASE_DIR/scripts}"
-SMARTDNS_SRC="\${SMARTDNS_SRC:-$BASE_DIR/smartdns}"
-LUCI_SRC="\${LUCI_SRC:-$BASE_DIR/luci-app-smartdns}"
-MYUPDATE_SRC="\${MYUPDATE_SRC:-$BASE_DIR/luci-app-myupdate}"
-MINISIGN_SRC="\${MINISIGN_SRC:-$BASE_DIR/minisign}"
-DL_SRC="\${DL_SRC:-$BASE_DIR/dl}"
-FILES_SRC="\${FILES_SRC:-$BASE_DIR/files}"
-JOBS="\${JOBS:-$(nproc)}"
-KERNEL_VERSION="\${KERNEL_VERSION:-}"
-CHANGE_LAN_IP="\${CHANGE_LAN_IP:-false}"
-LAN_IP="\${LAN_IP:-192.168.1.1}"
-KERNEL_PARTSIZE="\${KERNEL_PARTSIZE:-256}"
-ROOTFS_PARTSIZE="\${ROOTFS_PARTSIZE:-4096}"
-MYLEDE_SOURCE_LOCK="\${MYLEDE_SOURCE_LOCK:-$BASE_DIR/source-revisions.tsv}"
+BASE_DIR="${BASE_DIR:-/home/ubuntu}"
+TOPDIR="${TOPDIR:-$BASE_DIR/lede}"
+SCRIPT_DIR="${SCRIPT_DIR:-$BASE_DIR/scripts}"
+SMARTDNS_SRC="${SMARTDNS_SRC:-$BASE_DIR/smartdns}"
+LUCI_SRC="${LUCI_SRC:-$BASE_DIR/luci-app-smartdns}"
+MYUPDATE_SRC="${MYUPDATE_SRC:-$BASE_DIR/luci-app-myupdate}"
+MINISIGN_SRC="${MINISIGN_SRC:-$BASE_DIR/minisign}"
+DL_SRC="${DL_SRC:-$BASE_DIR/dl}"
+FILES_SRC="${FILES_SRC:-$BASE_DIR/files}"
+JOBS="${JOBS:-$(nproc)}"
+KERNEL_VERSION="${KERNEL_VERSION:-}"
+CHANGE_LAN_IP="${CHANGE_LAN_IP:-false}"
+LAN_IP="${LAN_IP:-192.168.1.1}"
+KERNEL_PARTSIZE="${KERNEL_PARTSIZE:-256}"
+ROOTFS_PARTSIZE="${ROOTFS_PARTSIZE:-4096}"
+MYLEDE_SOURCE_LOCK="${MYLEDE_SOURCE_LOCK:-$BASE_DIR/source-revisions.tsv}"
 
 export BASE_DIR TOPDIR SCRIPT_DIR
 export SMARTDNS_SRC LUCI_SRC MYUPDATE_SRC MINISIGN_SRC DL_SRC FILES_SRC
