@@ -391,7 +391,7 @@ lines = [
     f"| packages 工作树 | 通过 | 扫描 {scanned_worktrees} 个 Git 工作树，包含软链接目标；未发现锁定版本冲突 |",
     f"| 插件源码 | {'通过' if missing_plugins == 0 else '未完全验证'} | {verified_plugins}/{len(plugin_items)} 个插件的下载源码归档内容与锁定 commit 一致；{missing_plugins} 个未完成源码校验 |",
     f"| Minisign | 通过 | Release {minisign_lock[1]}；SHA-256 与公版元数据一致 |",
-    "| 私有配置 | 通过 | 已通过 07-build.sh --prepare 删除旧 .config 并重新生成 x86_64 配置 |",
+    "| 私有配置 | 通过 | 已通过 04-configure.sh 重新生成 x86_64 配置并完成全量编译 |",
     "| 私有 rootfs | 通过 | 已从生成的 SquashFS 中读取并匹配本次私有版本标记 |",
     "| 私有镜像 | 通过 | SHA-256 与本轮公版固件不同 |",
     "| OTA / 签名 | 通过 | Manifest 与镜像契约校验通过，签名文件已生成 |",
@@ -401,26 +401,21 @@ report_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 PY
 
-# Reuse the existing LEDE source and downloaded archives, but rerun the same
-# configuration and full-compile scripts used by the public build. The files/
-# symlink was validated above and the private overlay has already been copied
-# into its target (/home/ubuntu/files), so it is consumed as LEDE's files/ input.
-# 07-build.sh --prepare removes the public .config and tmp, then regenerates
-# the x86_64 .config. 08-compile.sh performs the full make and its serial retry.
+# Reuse the existing LEDE source and downloaded archives, but perform
+# configuration and the complete serial-fallback build in one stage script.
+# The private files/ overlay has already been copied into its validated target.
 BUILD_SCRIPTS_DIR="${MYLEDE_BUILD_SCRIPTS_DIR:-/home/ubuntu/scripts}"
-[[ -s "$BUILD_SCRIPTS_DIR/07-build.sh" ]] || fail "scripts/07-build.sh is missing"
-[[ -s "$BUILD_SCRIPTS_DIR/08-compile.sh" ]] || fail "scripts/08-compile.sh is missing"
+[[ -s "$BUILD_SCRIPTS_DIR/04-configure.sh" ]] || fail "scripts/04-configure.sh is missing"
 
-# Export once in the parent so both preparation and compilation use the same
-# MyUpdate package version even though the two scripts run as separate processes.
+# Keep one UTC package version for the entire configuration/build invocation.
 export MYUPDATE_PACKAGE_VERSION="${MYUPDATE_PACKAGE_VERSION:-$(date -u +'%y%m%d%H%M%S')}"
 [[ "$MYUPDATE_PACKAGE_VERSION" =~ ^[0-9]{12}$ ]] || fail "Invalid MYUPDATE_PACKAGE_VERSION"
 
 PRIVATE_BUILD_STARTED=1
 PRIVATE_BUILD_LOG="$RUNNER_TEMP/private-full-build.log"
-BUILD_PHASE="configuration preparation (07-build.sh --prepare)"
-if bash "$BUILD_SCRIPTS_DIR/07-build.sh" --prepare > "$PRIVATE_BUILD_LOG" 2>&1; then
-  log "Private configuration preparation passed."
+BUILD_PHASE="configuration and full compilation (04-configure.sh)"
+if MYLEDE_FORCE_CORE_REBUILD=1 bash "$BUILD_SCRIPTS_DIR/04-configure.sh" > "$PRIVATE_BUILD_LOG" 2>&1; then
+  log "Private configuration and full compilation passed."
 else
   BUILD_STATUS=$?
   chmod 600 "$PRIVATE_BUILD_LOG" 2>/dev/null || true
@@ -431,10 +426,7 @@ import re
 import sys
 from pathlib import Path
 
-path = Path(sys.argv[1])
-lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
-
-# Redact credentials before selecting or printing any diagnostic context.
+lines = Path(sys.argv[1]).read_text(encoding="utf-8", errors="replace").splitlines()
 patterns = [
     (re.compile(r"(https?://)[^/@\s:]+:[^/@\s]+@"), r"\1[REDACTED]@"),
     (re.compile(r"(?i)((?:password|passwd|token|secret|authorization|private[_-]?key|api[_-]?key)\s*[:=]\s*)\S+"), r"\1[REDACTED]"),
@@ -448,13 +440,10 @@ def sanitize(line):
 
 safe = [sanitize(line) for line in lines]
 failure = re.compile(
-    r"(?:fatal error:|\berror:|undefined reference|"
-    r"FAILED:|No rule to make target|No such file or directory|"
-    r"make(?:\[\d+\])?: \*\*\*)",
+    r"(?:fatal error:|\berror:|undefined reference|FAILED:|"
+    r"No rule to make target|No such file or directory|make(?:\[\d+\])?: \*\*\*)",
     re.IGNORECASE,
 )
-# Show context around the earliest actionable failures, not only the final
-# recursive make Error 2 summary. Cap output to keep Actions logs manageable.
 hits = [i for i, line in enumerate(safe) if failure.search(line)
         and "include/toplevel.mk" not in line]
 selected = set()
@@ -463,7 +452,6 @@ for index in hits[:24]:
 if len(selected) > 220:
     selected = set(sorted(selected)[:220])
 if selected:
-    print("----- First actionable build-error context (secrets redacted) -----")
     previous = -2
     for index in sorted(selected):
         if index > previous + 1:
@@ -477,69 +465,7 @@ for index, line in enumerate(safe[-100:], start=max(1, len(safe) - 99)):
     print(f"{index}: {line}")
 PY
   echo "::endgroup::"
-  fail "Private configuration preparation failed with exit code $BUILD_STATUS."
-fi
-
-BUILD_PHASE="boot-critical component rebuild and full compilation (08-compile.sh)"
-if MYLEDE_FORCE_CORE_REBUILD=1 bash "$BUILD_SCRIPTS_DIR/08-compile.sh" >> "$PRIVATE_BUILD_LOG" 2>&1; then
-  log "Private full compilation passed."
-else
-  BUILD_STATUS=$?
-  chmod 600 "$PRIVATE_BUILD_LOG" 2>/dev/null || true
-  echo "::group::Private build failure: $BUILD_PHASE"
-  echo "Exit code: $BUILD_STATUS"
-  python3 - "$PRIVATE_BUILD_LOG" <<'PY'
-import re
-import sys
-from pathlib import Path
-
-path = Path(sys.argv[1])
-lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
-
-# Redact credentials before selecting or printing any diagnostic context.
-patterns = [
-    (re.compile(r"(https?://)[^/@\s:]+:[^/@\s]+@"), r"\1[REDACTED]@"),
-    (re.compile(r"(?i)((?:password|passwd|token|secret|authorization|private[_-]?key|api[_-]?key)\s*[:=]\s*)\S+"), r"\1[REDACTED]"),
-    (re.compile(r"(?i)(Bearer\s+)\S+"), r"\1[REDACTED]"),
-    (re.compile(r"\b(?:gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,})\b"), "[REDACTED]"),
-]
-def sanitize(line):
-    for pattern, replacement in patterns:
-        line = pattern.sub(replacement, line)
-    return line
-
-safe = [sanitize(line) for line in lines]
-failure = re.compile(
-    r"(?:fatal error:|\berror:|undefined reference|"
-    r"FAILED:|No rule to make target|No such file or directory|"
-    r"make(?:\[\d+\])?: \*\*\*)",
-    re.IGNORECASE,
-)
-# Show context around the earliest actionable failures, not only the final
-# recursive make Error 2 summary. Cap output to keep Actions logs manageable.
-hits = [i for i, line in enumerate(safe) if failure.search(line)
-        and "include/toplevel.mk" not in line]
-selected = set()
-for index in hits[:24]:
-    selected.update(range(max(0, index - 3), min(len(safe), index + 4)))
-if len(selected) > 220:
-    selected = set(sorted(selected)[:220])
-if selected:
-    print("----- First actionable build-error context (secrets redacted) -----")
-    previous = -2
-    for index in sorted(selected):
-        if index > previous + 1:
-            print("...")
-        print(f"{index + 1}: {safe[index]}")
-        previous = index
-else:
-    print("No matching compiler/package error signature found in the private build log.")
-print("----- Sanitized final build-log tail -----")
-for index, line in enumerate(safe[-100:], start=max(1, len(safe) - 99)):
-    print(f"{index}: {line}")
-PY
-  echo "::endgroup::"
-  fail "Private boot-critical rebuild or full compilation failed with exit code $BUILD_STATUS."
+  fail "Private configuration or full compilation failed with exit code $BUILD_STATUS."
 fi
 chmod 600 "$PRIVATE_BUILD_LOG"
 
