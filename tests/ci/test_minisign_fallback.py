@@ -129,7 +129,7 @@ class MinisignFallbackTests(unittest.TestCase):
         commit = workflow.index('git commit -m "ci(build): remember last successful private firmware layout"')
         self.assertIn('gh release create "$TAG"', publisher)
         self.assertLess(update, commit)
-        self.assertIn("if: success() && github.ref == 'refs/heads/main'", workflow)
+        self.assertIn("if: success() && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/test')", workflow)
         self.assertIn('"$RUNNER_TEMP/private-release/manifest.json" minisign/Makefile minisign/versions.mk', workflow)
         self.assertIn("git add build-config/last-successful-partition-layout.json .github/workflows/build.yml minisign/Makefile minisign/versions.mk", workflow)
 
