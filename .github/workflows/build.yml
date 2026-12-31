@@ -57,6 +57,7 @@ jobs:
         run: |
           set -Eeuo pipefail
           python3 -m unittest discover -s tests/ota -p 'test_*.py' -v
+          python3 tests/ci/test_minisign_fallback.py -v
           python3 tests/ci/test_plugin_source_verification.py -v
           python3 tests/ci/test_source_lock_contract.py -v
           python3 tests/ci/test_toolchain_cache.py -v
@@ -171,7 +172,7 @@ jobs:
         shell: bash
         run: bash .github/ci/publish-private-firmware-direct.sh
 
-      - name: 保存成功发布的分区默认值与 LAN 地址
+      - name: 保存成功发布的分区默认值、LAN 地址与 Minisign 上游托底版本
         if: success() && github.ref == 'refs/heads/main'
         shell: bash
         run: |
@@ -182,7 +183,9 @@ jobs:
             .github/workflows/build.yml
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add build-config/last-successful-partition-layout.json .github/workflows/build.yml
+          python3 scripts/update-minisign-fallback.py \
+            "$RUNNER_TEMP/private-release/manifest.json" minisign/Makefile minisign/versions.mk
+          git add build-config/last-successful-partition-layout.json .github/workflows/build.yml minisign/Makefile minisign/versions.mk
           git add build-config/last-successful-lan-address.json
           if ! git diff --cached --quiet; then
             git commit -m "ci(build): remember last successful private firmware layout"
