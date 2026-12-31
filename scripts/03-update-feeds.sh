@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
-TOPDIR="\${TOPDIR:-/home/ubuntu/lede}"
-SCRIPT_DIR="\${SCRIPT_DIR:-/home/ubuntu/scripts}"
-DL_SRC="\${DL_SRC:-$TOPDIR/dl}"
-MYLEDE_SOURCE_LOCK="\${MYLEDE_SOURCE_LOCK:-/home/ubuntu/source-revisions.tsv}"
+TOPDIR="${TOPDIR:-/home/ubuntu/lede}"
+SCRIPT_DIR="${SCRIPT_DIR:-/home/ubuntu/scripts}"
+DL_SRC="${DL_SRC:-$TOPDIR/dl}"
+MYLEDE_SOURCE_LOCK="${MYLEDE_SOURCE_LOCK:-/home/ubuntu/source-revisions.tsv}"
 
 OPENCLASH_FEED='src-git OpenClash https://github.com/vernesong/OpenClash.git;dev'
 OPENCLASH_REPO='https://github.com/vernesong/OpenClash.git'
@@ -14,7 +14,7 @@ FEEDS_CONF="$TOPDIR/feeds.conf.default"
 MAX_RETRIES=3
 RETRY_DELAY=3
 
-trap 'status=$?; echo "错误：feeds 更新阶段在第 \${LINENO} 行执行失败（退出码：\${status}）。" >&2; exit "$status"' ERR
+trap 'status=$?; echo "错误：feeds 更新阶段在第 ${LINENO} 行执行失败（退出码：${status}）。" >&2; exit "$status"' ERR
 
 cd "$TOPDIR"
 [[ -f "$FEEDS_CONF" ]] || { echo "错误：找不到 feeds 配置文件：$FEEDS_CONF" >&2; exit 1; }
@@ -78,13 +78,13 @@ cleanup_duplicate_packages() {
         "$TOPDIR/package/feeds/luci/luci-app-smartdns"
         "$TOPDIR/package/feeds/packages/smartdns"
     )
-    for path in "\${source_paths[@]}"; do
+    for path in "${source_paths[@]}"; do
         if [[ -L "$path" ]]; then rm -- "$path"
         elif [[ -d "$path" ]]; then rm -rf -- "$path"
         elif [[ -e "$path" ]]; then echo "错误：官方重复软件包路径不是目录：$path" >&2; return 1
         fi
     done
-    for path in "\${link_paths[@]}"; do
+    for path in "${link_paths[@]}"; do
         if [[ -L "$path" ]]; then rm -- "$path"
         elif [[ -e "$path" ]]; then echo "错误：重复软件包安装路径不是软链接，拒绝删除：$path" >&2; return 1
         fi
@@ -114,7 +114,7 @@ clean_old_build_artifacts() {
                    -o -name 'minisign' -o -name 'minisign-*' \) \
                 -prune -print0
         )
-        for path in "\${paths[@]}"; do
+        for path in "${paths[@]}"; do
             echo "删除构建残留：$path"
             rm -rf -- "$path"
         done
@@ -139,12 +139,12 @@ clean_old_build_artifacts() {
 run_feeds_update() {
     local attempt=1 status=1
     while (( attempt <= MAX_RETRIES )); do
-        echo "========== ./scripts/feeds update -a：第 \${attempt}/\${MAX_RETRIES} 次 =========="
+        echo "========== ./scripts/feeds update -a：第 ${attempt}/${MAX_RETRIES} 次 =========="
         if ./scripts/feeds update -a; then return 0
         else status=$?; echo "警告：feeds update -a 失败，退出码：$status" >&2
         fi
         if (( attempt < MAX_RETRIES )); then
-            echo "\${RETRY_DELAY} 秒后重试..." >&2
+            echo "${RETRY_DELAY} 秒后重试..." >&2
             sleep "$RETRY_DELAY"
         fi
         ((attempt += 1))
@@ -158,11 +158,11 @@ verify_openclash_feed() {
     [[ -d "$OPENCLASH_DIR/.git" ]] || { echo "错误：OpenClash Feed 未成功克隆：$OPENCLASH_DIR" >&2; return 1; }
     actual_url="$(git -C "$OPENCLASH_DIR" remote get-url origin 2>/dev/null || true)"
     [[ "$actual_url" == "$OPENCLASH_REPO" || "$actual_url" == "git@github.com:vernesong/OpenClash.git" ]] || {
-        echo "错误：OpenClash origin 地址不正确：\${actual_url:-<empty>}" >&2; return 1;
+        echo "错误：OpenClash origin 地址不正确：${actual_url:-<empty>}" >&2; return 1;
     }
     actual_branch="$(git -C "$OPENCLASH_DIR" symbolic-ref --quiet --short HEAD || true)"
     [[ "$actual_branch" == "$OPENCLASH_BRANCH" ]] || {
-        echo "错误：OpenClash 分支不是 dev，实际：\${actual_branch:-detached HEAD}" >&2; return 1;
+        echo "错误：OpenClash 分支不是 dev，实际：${actual_branch:-detached HEAD}" >&2; return 1;
     }
     version_file="$OPENCLASH_DIR/luci-app-openclash/Makefile"
     [[ -f "$version_file" ]] || { echo "错误：找不到 OpenClash Makefile：$version_file" >&2; return 1; }
