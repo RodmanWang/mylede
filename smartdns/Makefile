@@ -18,7 +18,7 @@ PKG_SOURCE_URL:=https://github.com/pymumu/smartdns.git
 # Consume the immutable commit resolved by resolve-local-source-lock.sh.
 # The same lock file is used by Minisign and the release provenance metadata.
 MYLEDE_SOURCE_LOCK ?= /home/ubuntu/source-revisions.tsv
-PKG_SOURCE_VERSION:=$(shell awk -F '\\t' '$1 == "plugin:smartdns" {print $4; exit}' "$(MYLEDE_SOURCE_LOCK)" 2>/dev/null)
+PKG_SOURCE_VERSION:=$(shell awk -F '\t' '$$1 == "plugin:smartdns" {print $$4; exit}' "$(MYLEDE_SOURCE_LOCK)" 2>/dev/null)
 ifeq ($(strip $(PKG_SOURCE_VERSION)),)
 $(error Missing plugin:smartdns commit in $(MYLEDE_SOURCE_LOCK); run 03-update-feeds.sh first)
 endif
@@ -33,7 +33,7 @@ SMARTDNS_WEBUI_VERSION:=$(shell TZ=Asia/Shanghai date +%y.%m.%d)
 SMARTDNS_WEBUI_SOURCE_PROTO:=git
 SMARTDNS_WEBUI_SOURCE_URL:=https://github.com/pymumu/smartdns-webui.git
 # Lock the WebUI source commit as well; it is downloaded as part of SmartDNS.
-SMARTDNS_WEBUI_SOURCE_VERSION:=$(shell awk -F '\\t' '$1 == "plugin:smartdns_webui" {print $4; exit}' "$(MYLEDE_SOURCE_LOCK)" 2>/dev/null)
+SMARTDNS_WEBUI_SOURCE_VERSION:=$(shell awk -F '\t' '$$1 == "plugin:smartdns_webui" {print $$4; exit}' "$(MYLEDE_SOURCE_LOCK)" 2>/dev/null)
 ifeq ($(strip $(SMARTDNS_WEBUI_SOURCE_VERSION)),)
 $(error Missing plugin:smartdns_webui commit in $(MYLEDE_SOURCE_LOCK); run 03-update-feeds.sh first)
 endif
