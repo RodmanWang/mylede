@@ -32,7 +32,7 @@ if image_path.stat().st_size != image.get("size"):
     raise SystemExit("manifest size does not match the release image")
 kernel_version = manifest.get("kernel_version")
 upstream_kernel_version = manifest.get("upstream_kernel_version")
-version_pattern = re.compile(r"[0-9]+(?:\\.[0-9]+)+")
+version_pattern = re.compile(r"[0-9]+(?:\.[0-9]+)+")
 # Older schema-v2 releases predate explicit kernel metadata; accept them for
 # OTA compatibility, but validate the pair strictly whenever either is present.
 if kernel_version is not None or upstream_kernel_version is not None:
