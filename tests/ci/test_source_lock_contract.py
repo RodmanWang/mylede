@@ -127,6 +127,12 @@ out.write_bytes(b'fixture minisign archive')
         self.assertIn('make V=s -j"$JOBS" -l6', configure)
         self.assertIn("make V=s -j1 -l6", configure)
 
+    def test_build_and_publisher_share_the_package_source_lock_path(self):
+        build = (ROOT / ".github/ci/build-private-direct-test.sh").read_text(encoding="utf-8")
+        publisher = (ROOT / ".github/ci/publish-private-firmware-direct.sh").read_text(encoding="utf-8")
+        self.assertIn('export MYLEDE_SOURCE_LOCK="$BASE_DIR/source-revisions.tsv"', build)
+        self.assertIn('LOCK_FILE="/home/ubuntu/source-revisions.tsv"', publisher)
+
     def test_protected_package_directories_are_not_mutated_by_ci(self):
         workflow = (ROOT / ".github/workflows/build.yml").read_text(encoding="utf-8")
         publisher = (ROOT / ".github/ci/publish-private-firmware-direct.sh").read_text(encoding="utf-8")
