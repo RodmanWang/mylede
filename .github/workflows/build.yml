@@ -63,6 +63,7 @@ jobs:
           python3 tests/ci/test_update_build_partition_defaults.py -v
           python3 tests/ci/test_resolve_kernel_version.py -v
           python3 tests/ci/test_openclash_package_selection.py -v
+          python3 tests/ci/test_x86_partition_default_validation.py -v
           sh -n luci-app-myupdate/root/usr/libexec/myupdate/task.sh
           sh -n luci-app-myupdate/root/usr/libexec/myupdate/verify-manifest.sh
           sh -n luci-app-myupdate/root/usr/libexec/myupdate/check-partition-layout.sh
