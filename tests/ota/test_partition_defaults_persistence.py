@@ -94,7 +94,7 @@ class PartitionDefaultsPersistenceTests(unittest.TestCase):
         workflow = self.workflow.read_text(encoding="utf-8")
         self.assertIn("        default: '7.3'\n", workflow)
         self.assertIn("当前上次成功构建值：7.3", workflow)
-        self.assertIn("当前默认值：6.18", workflow)
+        self.assertIn("当前 x86 默认值：6.18", workflow)
         self.assertIn("        default: '384'\n", workflow)
         self.assertIn("        default: '6144'\n", workflow)
         self.assertIn("        default: '192.168.23.1'\n", workflow)
