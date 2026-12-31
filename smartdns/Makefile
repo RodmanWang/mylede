@@ -22,7 +22,7 @@ PKG_SOURCE_VERSION:=$(shell awk -F '\t' '$$1 == "plugin:smartdns" {print $$4; ex
 ifeq ($(strip $(PKG_SOURCE_VERSION)),)
 $(error Missing plugin:smartdns commit in $(MYLEDE_SOURCE_LOCK); run 03-update-feeds.sh first)
 endif
-ifeq ($(shell printf '%s' "$(PKG_SOURCE_VERSION)" | grep -Eq '^[0-9a-f]{40}$' && echo valid),)
+ifeq ($(shell printf '%s' "$(PKG_SOURCE_VERSION)" | grep -Eq '^[0-9a-f]{40}$$' && echo valid),)
 $(error Invalid plugin:smartdns commit in $(MYLEDE_SOURCE_LOCK))
 endif
 PKG_VERSION:=$(shell TZ=Asia/Shanghai date +%y.%m.%d)-$(shell echo $(PKG_SOURCE_VERSION) | cut -c1-8)
@@ -37,7 +37,7 @@ SMARTDNS_WEBUI_SOURCE_VERSION:=$(shell awk -F '\t' '$$1 == "plugin:smartdns_webu
 ifeq ($(strip $(SMARTDNS_WEBUI_SOURCE_VERSION)),)
 $(error Missing plugin:smartdns_webui commit in $(MYLEDE_SOURCE_LOCK); run 03-update-feeds.sh first)
 endif
-ifeq ($(shell printf '%s' "$(SMARTDNS_WEBUI_SOURCE_VERSION)" | grep -Eq '^[0-9a-f]{40}$' && echo valid),)
+ifeq ($(shell printf '%s' "$(SMARTDNS_WEBUI_SOURCE_VERSION)" | grep -Eq '^[0-9a-f]{40}$$' && echo valid),)
 $(error Invalid plugin:smartdns_webui commit in $(MYLEDE_SOURCE_LOCK))
 endif
 SMARTDNS_WEBUI_FILE:=smartdns-webui-$(SMARTDNS_WEBUI_VERSION)-$(shell echo $(SMARTDNS_WEBUI_SOURCE_VERSION) | cut -c1-8).tar.gz
