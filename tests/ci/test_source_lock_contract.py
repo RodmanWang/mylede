@@ -146,6 +146,22 @@ out.write_bytes(b'fixture minisign archive')
         self.assertIn("secrets.PERSON_TOKEN", workflow)
         self.assertIn('gh release create "$TAG" "$OUT/$IMAGE_NAME" --repo "$PRIVATE_REPO"', publisher)
 
+    def test_kernel_version_uses_latest_manifest_then_kernel_patchver(self):
+        resolver = (ROOT / "scripts/resolve-kernel-version.py").read_text(encoding="utf-8")
+        capture = (ROOT / ".github/ci/capture-private-build-defaults.py").read_text(encoding="utf-8")
+        publisher = (ROOT / ".github/ci/publish-private-firmware-direct.sh").read_text(encoding="utf-8")
+        updater = (ROOT / "scripts/update-build-partition-defaults.py").read_text(encoding="utf-8")
+        workflow = (ROOT / ".github/workflows/build.yml").read_text(encoding="utf-8")
+        self.assertIn('manifest.get("kernel_version"', resolver)
+        self.assertIn("KERNEL_PATCHVER", resolver)
+        self.assertIn('"kernel_version": kernel_matches[0]', capture)
+        self.assertIn('"kernel_version": kernel_version', publisher)
+        self.assertIn('"upstream_kernel_version": upstream_kernel_version', publisher)
+        self.assertIn('kernel_version = manifest.get("kernel_version")', updater)
+        self.assertIn("steps.kernel_params.outputs.kernel_version", workflow)
+        self.assertIn('releases/latest', workflow)
+        self.assertNotIn("最高可用版本", workflow)
+
     def test_lede_sync_fallback_prefers_configured_upstream(self):
         script = (ROOT / "scripts/02-update-source.sh").read_text(encoding="utf-8")
         self.assertIn("'@{upstream}'", script)
