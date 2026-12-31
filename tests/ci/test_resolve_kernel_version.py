@@ -31,6 +31,23 @@ class ResolveKernelVersionTests(unittest.TestCase):
         self.assertIn("kernel_version=7.3", result.stdout)
         self.assertIn("kernel_version_source=last successful Manifest", result.stdout)
 
+    def test_latest_manifest_overrides_stale_state_when_input_blank(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            x86 = root / "x86"
+            x86.mkdir()
+            (x86 / "Makefile").write_text("KERNEL_PATCHVER:=6.18\\n", encoding="utf-8")
+            (x86 / "config-7.3").write_text("# fixture\\n", encoding="utf-8")
+            (x86 / "config-6.18").write_text("# fixture\\n", encoding="utf-8")
+            state = root / "state.json"
+            state.write_text(json.dumps({"kernel_version": "6.18"}), encoding="utf-8")
+            manifest = root / "manifest.json"
+            manifest.write_text(json.dumps({"kernel_version": "7.3"}), encoding="utf-8")
+            result = subprocess.run([sys.executable, str(SCRIPT), str(state), str(x86), "", str(manifest)],
+                                    capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertIn("kernel_version=7.3", result.stdout)
+
     def test_no_history_uses_lede_kernel_patchver(self):
         result = self.run_resolver(history="")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
