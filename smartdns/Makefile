@@ -32,10 +32,13 @@ PKG_MIRROR_HASH:=skip
 SMARTDNS_WEBUI_VERSION:=$(shell TZ=Asia/Shanghai date +%y.%m.%d)
 SMARTDNS_WEBUI_SOURCE_PROTO:=git
 SMARTDNS_WEBUI_SOURCE_URL:=https://github.com/pymumu/smartdns-webui.git
-# Resolve and pin the exact upstream commit used by the web UI download rule.
-SMARTDNS_WEBUI_SOURCE_VERSION:=$(shell git ls-remote "$(SMARTDNS_WEBUI_SOURCE_URL)" HEAD 2>/dev/null | awk 'NR == 1 {print $$1}')
+# Lock the WebUI source commit as well; it is downloaded as part of SmartDNS.
+SMARTDNS_WEBUI_SOURCE_VERSION:=$(shell awk -F '\\t' '$1 == "plugin:smartdns_webui" {print $4; exit}' "$(MYLEDE_SOURCE_LOCK)" 2>/dev/null)
 ifeq ($(strip $(SMARTDNS_WEBUI_SOURCE_VERSION)),)
-$(error Unable to resolve upstream commit for $(SMARTDNS_WEBUI_SOURCE_URL); check Git/network access)
+$(error Missing plugin:smartdns_webui commit in $(MYLEDE_SOURCE_LOCK); run 03-update-feeds.sh first)
+endif
+ifeq ($(shell printf '%s' "$(SMARTDNS_WEBUI_SOURCE_VERSION)" | grep -Eq '^[0-9a-f]{40}$' && echo valid),)
+$(error Invalid plugin:smartdns_webui commit in $(MYLEDE_SOURCE_LOCK))
 endif
 SMARTDNS_WEBUI_FILE:=smartdns-webui-$(SMARTDNS_WEBUI_VERSION)-$(shell echo $(SMARTDNS_WEBUI_SOURCE_VERSION) | cut -c1-8).tar.gz
 
