@@ -174,7 +174,7 @@ def main() -> None:
     dispatch_defaults = {
         "kernel_version": (
             kernel_version,
-            f"固件 Linux 内核版本；当前上次成功构建值：{kernel_version}；留空时沿用上次成功 Manifest 记录；无历史记录时采用 LEDE x86 KERNEL_PATCHVER 默认值（当前默认值：{upstream_kernel_version}）",
+            f"固件 Linux 内核版本；当前上次成功构建值：{kernel_version}；留空时沿用上次成功 Manifest 记录；无历史记录时采用 LEDE 源码默认值（当前 x86 默认值：{upstream_kernel_version}）",
         ),
         "kernel_partsize": (
             str(fields["kernel_partsize_mib"]),
