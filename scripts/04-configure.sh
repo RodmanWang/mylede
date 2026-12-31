@@ -1,25 +1,51 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
-trap 'status=$?; echo "错误：源码配置在第 ${LINENO} 行执行失败（退出码：${status}）。" >&2; exit "$status"' ERR
+trap 'status=$?; echo "错误：配置及编译阶段在第 ${LINENO} 行执行失败（退出码：${status}）。" >&2; exit "$status"' ERR
 
 TOPDIR="${TOPDIR:-/home/ubuntu/lede}"
+SCRIPT_DIR="${SCRIPT_DIR:-/home/ubuntu/scripts}"
+JOBS="${JOBS:-$(nproc)}"
 KERNEL_VERSION="${KERNEL_VERSION:-}"
 CHANGE_LAN_IP="${CHANGE_LAN_IP:-false}"
 LAN_IP="${LAN_IP:-192.168.1.1}"
 KERNEL_PARTSIZE="${KERNEL_PARTSIZE:-256}"
 ROOTFS_PARTSIZE="${ROOTFS_PARTSIZE:-4096}"
-export TOPDIR KERNEL_VERSION CHANGE_LAN_IP LAN_IP KERNEL_PARTSIZE ROOTFS_PARTSIZE
-for entry in "KERNEL_PARTSIZE=$KERNEL_PARTSIZE" "ROOTFS_PARTSIZE=$ROOTFS_PARTSIZE"; do
+MYLEDE_SOURCE_LOCK="${MYLEDE_SOURCE_LOCK:-/home/ubuntu/source-revisions.tsv}"
+MYUPDATE_PACKAGE_VERSION="${MYUPDATE_PACKAGE_VERSION:-$(date -u +'%y%m%d%H%M%S')}"
+
+[[ "$MYUPDATE_PACKAGE_VERSION" =~ ^[0-9]{12}$ ]] || { echo "错误：MYUPDATE_PACKAGE_VERSION 必须是 12 位 UTC 时间戳。" >&2; exit 1; }
+for entry in "KERNEL_PARTSIZE=$KERNEL_PARTSIZE" "ROOTFS_PARTSIZE=$ROOTFS_PARTSIZE" "JOBS=$JOBS"; do
     key="${entry%%=*}"
     value="${entry#*=}"
-    [[ "$value" =~ ^[1-9][0-9]*$ ]] || {
-        echo "错误：$key 必须是大于 0 的整数 MiB，当前值：$value" >&2
-        exit 1
-    }
+    [[ "$value" =~ ^[1-9][0-9]*$ ]] || { echo "错误：$key 必须是正整数，当前值：$value" >&2; exit 1; }
 done
-cd "$TOPDIR"
 
-echo "========== 4/6 应用保留的上游设置和 x86 软件包选择 =========="
+export TOPDIR SCRIPT_DIR JOBS KERNEL_VERSION CHANGE_LAN_IP LAN_IP
+export KERNEL_PARTSIZE ROOTFS_PARTSIZE MYUPDATE_PACKAGE_VERSION MYLEDE_SOURCE_LOCK
+
+cd "$TOPDIR"
+[[ -x "$TOPDIR/scripts/feeds" ]] || { echo "错误：找不到可执行的 scripts/feeds。" >&2; exit 1; }
+[[ -s "$MYLEDE_SOURCE_LOCK" ]] || { echo "错误：缺少第三阶段生成的源码锁定文件：$MYLEDE_SOURCE_LOCK" >&2; exit 1; }
+
+echo "========== 4. 初始化配置及固件编译 =========="
+echo "MyUpdate UTC 版本：$MYUPDATE_PACKAGE_VERSION"
+
+rm -rf -- "$TOPDIR/tmp"
+rm -f -- "$TOPDIR/.config"
+
+cat > "$TOPDIR/.config" <<EOF
+CONFIG_TARGET_x86=y
+CONFIG_TARGET_x86_64=y
+CONFIG_TARGET_x86_64_DEVICE_generic=y
+CONFIG_GRUB_IMAGES=y
+CONFIG_GRUB_EFI_IMAGES=y
+CONFIG_TARGET_IMAGES_GZIP=y
+CONFIG_TARGET_ROOTFS_SQUASHFS=y
+CONFIG_TARGET_KERNEL_PARTSIZE=$KERNEL_PARTSIZE
+CONFIG_TARGET_ROOTFS_PARTSIZE=$ROOTFS_PARTSIZE
+EOF
+
+echo "已写入 x86_64 generic 初始配置：Kernel=$KERNEL_PARTSIZE MiB，Rootfs=$ROOTFS_PARTSIZE MiB。"
 
 python3 - <<'PYCODE'
 from pathlib import Path
@@ -485,4 +511,117 @@ for path, (old, new) in staged.items():
         print(f"无需修改：{path.relative_to(root)}")
 PYCODE
 
-echo "========== 4/6 配置完成 =========="
+
+echo "========== 04 源码配置修改完成 =========="
+
+# 1. 安装全部 feeds；失败时回到主源码更新阶段重试一次。
+FEEDS_INSTALL_LOG="$TOPDIR/tmp/feeds-install.log"
+mkdir -p "$TOPDIR/tmp"
+run_feeds_install() {
+    local status
+    if ./scripts/feeds install -a > "$FEEDS_INSTALL_LOG" 2>&1; then
+        cat "$FEEDS_INSTALL_LOG"
+        return 0
+    else
+        status=$?
+        cat "$FEEDS_INSTALL_LOG" >&2
+        return "$status"
+    fi
+}
+
+echo "========== 1. 安装全部 feeds 软件包 =========="
+if ! run_feeds_install; then
+    echo "警告：feeds install -a 首次失败，重新执行第二阶段主源码更新后再试一次。" >&2
+    bash "$SCRIPT_DIR/02-update-source.sh"
+    if ! run_feeds_install; then
+        echo "错误：feeds install -a 重试后仍然失败。可能失败的软件包/错误信息：" >&2
+        grep -Ein 'error|failed|not found|cannot|unable|conflict|package' "$FEEDS_INSTALL_LOG" | tail -n 80 >&2 || tail -n 80 "$FEEDS_INSTALL_LOG" >&2
+        exit 1
+    fi
+fi
+
+# 2. 第一次 make defconfig。
+echo "========== 2. 第一次 make defconfig =========="
+make defconfig
+[[ -s "$TOPDIR/.config" ]] || { echo "错误：第一次 make defconfig 未生成有效 .config。" >&2; exit 1; }
+
+# 3. 修改 libsodium 配置，关闭 minimal 模式。
+echo "========== 3. 修改 libsodium 配置 =========="
+python3 - "$TOPDIR/.config" <<'PY'
+from pathlib import Path
+import sys
+path = Path(sys.argv[1])
+lines = path.read_text(encoding="utf-8").splitlines()
+symbol = "CONFIG_LIBSODIUM_MINIMAL"
+matches = [i for i, line in enumerate(lines)
+           if line.startswith(symbol + "=") or line == "# " + symbol + " is not set"]
+if not matches:
+    print("警告：第一次 defconfig 未输出 libsodium minimal 符号，写入关闭状态并交由第二次 defconfig 校验。")
+lines = [line for line in lines if not (
+    line.startswith(symbol + "=") or line == "# " + symbol + " is not set")]
+lines.append("# CONFIG_LIBSODIUM_MINIMAL is not set")
+path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+print("已设置 CONFIG_LIBSODIUM_MINIMAL=n")
+PY
+
+# 4. 第二次 make defconfig。
+echo "========== 4. 第二次 make defconfig =========="
+make defconfig
+
+# 5. 最终配置检查。
+echo "========== 5. 检查最终 x86_64 配置 =========="
+required_config=(
+    "CONFIG_TARGET_x86=y"
+    "CONFIG_TARGET_x86_64=y"
+    "CONFIG_TARGET_x86_64_DEVICE_generic=y"
+    "CONFIG_GRUB_IMAGES=y"
+    "CONFIG_GRUB_EFI_IMAGES=y"
+    "CONFIG_TARGET_IMAGES_GZIP=y"
+    "CONFIG_TARGET_ROOTFS_SQUASHFS=y"
+    "CONFIG_TARGET_KERNEL_PARTSIZE=$KERNEL_PARTSIZE"
+    "CONFIG_TARGET_ROOTFS_PARTSIZE=$ROOTFS_PARTSIZE"
+    "# CONFIG_LIBSODIUM_MINIMAL is not set"
+)
+for entry in "${required_config[@]}"; do
+    grep -Fxq "$entry" "$TOPDIR/.config" || { echo "错误：最终 .config 未保留预期配置：$entry" >&2; exit 1; }
+done
+
+for package in luci-app-smartdns luci-app-myupdate luci-app-openclash minisign libsodium; do
+    grep -Eq "^CONFIG_PACKAGE_${package}=y$" "$TOPDIR/.config" || {
+        echo "错误：关键软件包未启用：CONFIG_PACKAGE_${package}=y" >&2
+        exit 1
+    }
+done
+echo "最终配置检查通过：架构、镜像格式、分区大小、libsodium 和关键软件包均符合要求。"
+
+# 6. 可选的工具链缓存恢复及核心组件重建。
+if [[ "${TOOLCHAIN_CACHE_HIT:-false}" != "true" && -n "${TOOLCHAIN_CACHE_TOOLCHAIN:-}" && -n "${TOOLCHAIN_CACHE_ASSET:-}" && -n "${RUNNER_TEMP:-}" && -n "${GITHUB_WORKSPACE:-}" ]]; then
+    python3 "$GITHUB_WORKSPACE/.github/ci/lede-toolchain-cache.py" stage "$TOOLCHAIN_CACHE_TOOLCHAIN" "$TOOLCHAIN_CACHE_ASSET"
+fi
+if [[ "${MYLEDE_FORCE_CORE_REBUILD:-0}" == "1" ]]; then
+    echo "========== 强制重建启动核心组件（libubox / ubus / procd） =========="
+    make V=s package/libs/libubox/clean package/system/ubus/clean package/system/procd/clean
+    make V=s package/libs/libubox/compile package/system/ubus/compile package/system/procd/compile
+fi
+
+# 7. 完整并行编译；失败后单线程重试一次。
+echo "========== 6. 开始完整固件并行编译 =========="
+echo "首次编译参数：make V=s -j$JOBS -l6"
+if make V=s -j"$JOBS" -l6; then
+    echo "并行编译（-j$JOBS -l6）成功。"
+else
+    FIRST_STATUS=$?
+    echo "警告：并行编译失败，退出码：$FIRST_STATUS；保留现有构建目录，自动切换单线程重试。" >&2
+    echo "重试参数：make V=s -j1 -l6"
+    if make V=s -j1 -l6; then
+        echo "单线程编译成功。"
+    else
+        RETRY_STATUS=$?
+        echo "错误：单线程重试仍然失败，退出码：$RETRY_STATUS。" >&2
+        exit "$RETRY_STATUS"
+    fi
+fi
+
+echo "固件输出目录：$TOPDIR/bin/targets/x86/64"
+echo "源码版本锁定文件：$MYLEDE_SOURCE_LOCK"
+echo "========== 配置及完整固件编译全部完成 =========="
