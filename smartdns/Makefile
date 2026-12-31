@@ -15,10 +15,15 @@ export TZ:=Asia/Shanghai
 PKG_NAME:=smartdns
 PKG_SOURCE_PROTO:=git
 PKG_SOURCE_URL:=https://github.com/pymumu/smartdns.git
-# Resolve and pin the exact upstream commit used by the Git download rule.
-PKG_SOURCE_VERSION:=$(shell git ls-remote "$(PKG_SOURCE_URL)" HEAD 2>/dev/null | awk 'NR == 1 {print $$1}')
+# Consume the immutable commit resolved by resolve-local-source-lock.sh.
+# The same lock file is used by Minisign and the release provenance metadata.
+MYLEDE_SOURCE_LOCK ?= /home/ubuntu/source-revisions.tsv
+PKG_SOURCE_VERSION:=$(shell awk -F '\\t' '$1 == "plugin:smartdns" {print $4; exit}' "$(MYLEDE_SOURCE_LOCK)" 2>/dev/null)
 ifeq ($(strip $(PKG_SOURCE_VERSION)),)
-$(error Unable to resolve upstream commit for $(PKG_SOURCE_URL); check Git/network access)
+$(error Missing plugin:smartdns commit in $(MYLEDE_SOURCE_LOCK); run 03-update-feeds.sh first)
+endif
+ifeq ($(shell printf '%s' "$(PKG_SOURCE_VERSION)" | grep -Eq '^[0-9a-f]{40}$' && echo valid),)
+$(error Invalid plugin:smartdns commit in $(MYLEDE_SOURCE_LOCK))
 endif
 PKG_VERSION:=$(shell TZ=Asia/Shanghai date +%y.%m.%d)-$(shell echo $(PKG_SOURCE_VERSION) | cut -c1-8)
 PKG_RELEASE:=3
