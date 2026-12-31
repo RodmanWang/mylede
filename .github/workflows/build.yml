@@ -161,7 +161,7 @@ jobs:
           set -Eeuo pipefail
           RELEASE_JSON="$RUNNER_TEMP/last-successful-release.json"
           LAST_MANIFEST="$RUNNER_TEMP/last-successful-manifest.json"
-          if gh api "repos/$PRIVATE_REPO/releases/latest" > "$RELEASE_JSON"; then
+          if gh api "repos/$PRIVATE_REPO/releases/latest" > "$RELEASE_JSON" 2> "$RUNNER_TEMP/latest-release-error.log"; then
             python3 - "$RELEASE_JSON" "$LAST_MANIFEST" <<'PY'
           import base64, json, sys
           from pathlib import Path
@@ -173,6 +173,12 @@ jobs:
               raise SystemExit("Latest private Release does not contain exactly one embedded OTA Manifest.")
           Path(sys.argv[2]).write_bytes(base64.b64decode(values[0], validate=True))
           PY
+          else
+            if ! grep -q 'HTTP 404' "$RUNNER_TEMP/latest-release-error.log"; then
+              cat "$RUNNER_TEMP/latest-release-error.log" >&2
+              exit 1
+            fi
+            echo "私有仓库尚无已发布 Release，使用持久化状态或 LEDE KERNEL_PATCHVER。"
           fi
           python3 scripts/resolve-kernel-version.py \
             "${GITHUB_WORKSPACE}/build-config/last-successful-partition-layout.json" \
