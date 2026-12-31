@@ -134,7 +134,7 @@ if missing:
         lines.insert(end, b"\t" + b" ".join(missing) + ending)
 staged[path][1] = b"".join(lines)
 
-# 2. 保留 x86 Makefile 的内核版本选择逻辑；默认选当前源码最高可用版本。
+# 2. 按 Actions 已解析的优先级选择内核版本，并验证上游配置文件存在。
 x86_dir = root / "target/linux/x86"
 if not (x86_dir / "Makefile").is_file():
     raise RuntimeError("缺少 target/linux/x86/Makefile；当前工作流只接通 x86_64")
@@ -145,7 +145,9 @@ for item in x86_dir.glob("config-*"):
         versions.append((tuple(int(x) for x in match.group(1).split(".")), match.group(1)))
 if not versions:
     raise RuntimeError("target/linux/x86 下找不到 config-内核版本文件")
-selected = kernel_version or max(versions)[1]
+selected = kernel_version
+if not selected:
+    raise RuntimeError("未解析出内核版本；必须由 Actions 按 Manifest/KERNEL_PATCHVER 优先级提供")
 if not re.fullmatch(r"\d+(?:\.\d+)+", selected):
     raise RuntimeError(f"内核版本格式错误：{selected}")
 if not (x86_dir / f"config-{selected}").is_file():
@@ -162,7 +164,7 @@ for variable in (b"KERNEL_PATCHVER", b"KERNEL_TESTING_PATCHVER"):
     match = pattern.match(lines[i])
     lines[i] = match.group(1) + selected.encode() + match.group(2) + (match.group(3) or b"")
 staged[path][1] = b"".join(lines)
-print(f"x86 内核版本：{selected}（{'Actions 指定' if kernel_version else '源码最高可用版本'}）")
+print(f"x86 内核版本：{selected}（由 Actions 按手动输入/历史 Manifest/KERNEL_PATCHVER 解析）")
 
 # 3. 只有显式开启时才修改基础系统实际使用的 config_generate。
 if change_lan_ip:
@@ -597,6 +599,30 @@ for package in luci-app-smartdns luci-app-myupdate luci-app-openclash minisign l
     }
 done
 echo "最终配置检查通过：架构、镜像格式、分区大小、libsodium 和关键软件包均符合要求。"
+
+# Re-read source-level values after the second defconfig to catch silent resets.
+grep -Eq "^[[:space:]]*KERNEL_PATCHVER[[:space:]]*:?=[[:space:]]*${KERNEL_VERSION}([[:space:]]|$)" "$TOPDIR/target/linux/x86/Makefile" || {
+    echo "错误：最终 KERNEL_PATCHVER 与本次选择不一致。" >&2
+    exit 1
+}
+python3 - "$TOPDIR/config/Config-images.in" "$KERNEL_PARTSIZE" "$ROOTFS_PARTSIZE" <<'PY'
+from pathlib import Path
+import re, sys
+path = Path(sys.argv[1])
+text = path.read_text(encoding="utf-8")
+for symbol, expected in (("TARGET_KERNEL_PARTSIZE", sys.argv[2]), ("TARGET_ROOTFS_PARTSIZE", sys.argv[3])):
+    sections = re.findall(r"(?ms)^config " + re.escape(symbol) + r"\s*$(.*?)(?=^config |^menuconfig |\Z)", text)
+    defaults = re.findall(r"(?m)^\s*default\s+(\d+)\s+if\s+TARGET_x86\b", sections[0]) if len(sections) == 1 else []
+    if defaults != [expected]:
+        raise SystemExit(f"{symbol} x86 source default mismatch: {defaults!r} != {[expected]!r}")
+PY
+if [[ "$CHANGE_LAN_IP" == "true" ]]; then
+    grep -Fqx "lan) ipad=\${ipaddr:-\"$LAN_IP\"} ;;" "$TOPDIR/package/base-files/files/bin/config_generate" || {
+        echo "错误：config_generate 未保留本次 LAN 地址：$LAN_IP" >&2
+        exit 1
+    }
+fi
+echo "源码回读校验通过：KERNEL_PATCHVER=$KERNEL_VERSION，Kernel=$KERNEL_PARTSIZE MiB，Rootfs=$ROOTFS_PARTSIZE MiB。"
 
 # 6. 可选的工具链缓存恢复及核心组件重建。
 if [[ "${TOOLCHAIN_CACHE_HIT:-false}" != "true" && -n "${TOOLCHAIN_CACHE_TOOLCHAIN:-}" && -n "${TOOLCHAIN_CACHE_ASSET:-}" && -n "${RUNNER_TEMP:-}" && -n "${GITHUB_WORKSPACE:-}" ]]; then

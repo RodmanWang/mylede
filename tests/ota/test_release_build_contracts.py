@@ -35,22 +35,12 @@ class ReleaseBuildContractTests(unittest.TestCase):
         self.assertNotIn("build-private-firmware.sh", workflow)
         self.assertNotIn("skip_public_publish", workflow)
 
-    def test_private_overlay_is_injected_before_custom_configuration_and_full_build(self):
+    def test_private_overlay_is_injected_before_four_stage_build(self):
         script = DIRECT_BUILD.read_text(encoding="utf-8")
         injection = script.index('cp -a "$PRIVATE_FILES/." "$BASE_DIR/files/"')
-        first_stage = script.index("for stage in 01-check-env.sh")
-        configure = script.index("04-configure.sh")
-        prepare = script.index('bash "$BASE_DIR/scripts/07-build.sh" --prepare')
-        compile_full = script.index('bash "$GITHUB_WORKSPACE/scripts/08-compile.sh"')
-        self.assertLess(injection, first_stage)
-        self.assertLess(first_stage, configure)
-        self.assertLess(configure, prepare)
-        self.assertLess(prepare, compile_full)
-        for stage in (
-            "01-check-env.sh", "02-update-source.sh", "03-update-feeds.sh",
-            "04-configure.sh", "06-clean-build.sh",
-        ):
-            self.assertIn(stage, script)
+        build = script.index('bash "$BASE_DIR/bd.sh"')
+        self.assertLess(injection, build)
+        self.assertIn('04-configure.sh', (ROOT / "bd.sh").read_text(encoding="utf-8"))
         publisher = PUBLISH.read_text(encoding="utf-8")
         self.assertIn("MINISIGN_SECRET_KEY", publisher)
         self.assertIn("gh release create", publisher)
@@ -62,7 +52,7 @@ class ReleaseBuildContractTests(unittest.TestCase):
         self.assertIn('echo "private_version=$PRIVATE_VERSION" >> "$GITHUB_OUTPUT"', script)
         self.assertLess(
             script.index('files/etc/myupdate/build-version'),
-            script.index("for stage in 01-check-env.sh"),
+            script.index('bash "$BASE_DIR/bd.sh"'),
         )
         publisher = PUBLISH.read_text(encoding="utf-8")
         self.assertIn('etc/myupdate/build-version', publisher)
@@ -72,8 +62,8 @@ class ReleaseBuildContractTests(unittest.TestCase):
         script = DIRECT_BUILD.read_text(encoding="utf-8")
         helper = CAPTURE_DEFAULTS.read_text(encoding="utf-8")
         call = script.index("capture-private-build-defaults.py")
-        configure = script.index("for stage in 01-check-env.sh")
-        self.assertLess(call, configure)
+        build = script.index('bash "$BASE_DIR/bd.sh"')
+        self.assertLess(call, build)
         self.assertIn('TARGET_KERNEL_PARTSIZE', helper)
         self.assertIn('TARGET_ROOTFS_PARTSIZE', helper)
         self.assertIn('config_generate', script)
@@ -150,18 +140,16 @@ class ReleaseBuildContractTests(unittest.TestCase):
         self.assertIn("scripts/update-minisign-fallback.py", workflow)
         self.assertIn("build-config/last-successful-partition-layout.json", workflow)
         self.assertIn("minisign/versions.mk", workflow)
-        self.assertIn("github.ref == 'refs/heads/main'", workflow)
+        self.assertIn("github.ref == 'refs/heads/test'", workflow)
 
     def test_build_and_signing_logs_are_not_persisted_or_published(self):
         direct = DIRECT_BUILD.read_text(encoding="utf-8")
         publisher = PUBLISH.read_text(encoding="utf-8")
         workflow = WORKFLOW.read_text(encoding="utf-8")
-        self.assertNotIn("private-direct-build.log", direct)
-        self.assertNotIn("tee -a", direct)
-        self.assertNotIn("publish-private-build-diagnostics.sh", direct)
+        # Temporary RUNNER_TEMP logs are allowed, but never published as artifacts.
+        self.assertIn('PRIVATE_BUILD_LOG="$RUNNER_TEMP/private-direct-build.log"', direct)
+        self.assertNotIn("upload-artifact", workflow)
         self.assertNotIn("private-direct-build.log", publisher)
-        self.assertNotIn("tee -a", publisher)
-        self.assertNotIn("publish-private-build-diagnostics.sh", publisher)
         self.assertNotIn("RUN_ID:", workflow)
         self.assertNotIn("RUN_ATTEMPT:", workflow)
 

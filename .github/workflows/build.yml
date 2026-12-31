@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       kernel_version:
-        description: 固件 Linux 内核版本（留空自动选择 LEDE x86 目录中最高可用版本）
+        description: 固件 Linux 内核版本；当前上次成功构建值由 Manifest 记录；留空时沿用该记录；无历史记录时采用 LEDE x86 Makefile 的 KERNEL_PATCHVER 默认值
         type: string
         required: false
         default: ''
@@ -40,7 +40,6 @@ jobs:
     env:
       PRIVATE_REPO: RodmanWang/mylede-c
       GH_TOKEN: ${{ secrets.PERSON_TOKEN }}
-      KERNEL_VERSION: ${{ inputs.kernel_version }}
       NPM_CONFIG_FUND: 'false'
       NPM_CONFIG_AUDIT: 'false'
 
@@ -62,6 +61,7 @@ jobs:
           python3 tests/ci/test_source_lock_contract.py -v
           python3 tests/ci/test_toolchain_cache.py -v
           python3 tests/ci/test_update_build_partition_defaults.py -v
+          python3 tests/ci/test_resolve_kernel_version.py -v
           sh -n luci-app-myupdate/root/usr/libexec/myupdate/task.sh
           sh -n luci-app-myupdate/root/usr/libexec/myupdate/verify-manifest.sh
           sh -n luci-app-myupdate/root/usr/libexec/myupdate/check-partition-layout.sh
@@ -152,9 +152,51 @@ jobs:
           echo "使用 LEDE 上游分支：${LEDE_REF#refs/heads/}"
           LEDE_REF="$LEDE_REF" bash .github/ci/clone-pinned-lede.sh
 
+      - name: 解析固件内核版本（手动输入 > 上次成功 Manifest > LEDE KERNEL_PATCHVER）
+        id: kernel_params
+        env:
+          REQUESTED_KERNEL_VERSION: ${{ inputs.kernel_version }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          RELEASE_JSON="$RUNNER_TEMP/last-successful-release.json"
+          LAST_MANIFEST="$RUNNER_TEMP/last-successful-manifest.json"
+          if gh api "repos/$PRIVATE_REPO/releases/latest" > "$RELEASE_JSON" 2> "$RUNNER_TEMP/latest-release-error.log"; then
+            python3 - "$RELEASE_JSON" "$LAST_MANIFEST" <<'PY'
+          import base64, json, sys
+          from pathlib import Path
+          release = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+          body = release.get("body") or ""
+          marker = "manifest.json.base64:"
+          values = [line[len(marker):].strip() for line in body.splitlines() if line.startswith(marker)]
+          if len(values) != 1:
+              raise SystemExit("Latest private Release does not contain exactly one embedded OTA Manifest.")
+          Path(sys.argv[2]).write_bytes(base64.b64decode(values[0], validate=True))
+          PY
+          else
+            if ! grep -q 'HTTP 404' "$RUNNER_TEMP/latest-release-error.log"; then
+              cat "$RUNNER_TEMP/latest-release-error.log" >&2
+              exit 1
+            fi
+            echo "私有仓库尚无已发布 Release，使用持久化状态或 LEDE KERNEL_PATCHVER。"
+          fi
+          python3 scripts/resolve-kernel-version.py \
+            "${GITHUB_WORKSPACE}/build-config/last-successful-partition-layout.json" \
+            /home/ubuntu/lede/target/linux/x86 \
+            "$REQUESTED_KERNEL_VERSION" \
+            "$LAST_MANIFEST" >> "$GITHUB_OUTPUT"
+          {
+            echo "### 内核版本解析"
+            echo "- 本次采用：$(sed -n 's/^kernel_version=//p' "$GITHUB_OUTPUT" | tail -n 1)"
+            echo "- 采用来源：$(sed -n 's/^kernel_version_source=//p' "$GITHUB_OUTPUT" | tail -n 1)"
+            echo "- 当前 LEDE KERNEL_PATCHVER 默认值：$(sed -n 's/^upstream_kernel_version=//p' "$GITHUB_OUTPUT" | tail -n 1)"
+            echo "- 来源优先级：手动输入 > 上次成功 Manifest > LEDE KERNEL_PATCHVER。"
+          } >> "$GITHUB_STEP_SUMMARY"
+
       - name: 私库配置提前注入并独立完整编译
         id: private_build
         env:
+          KERNEL_VERSION: ${{ steps.kernel_params.outputs.kernel_version }}
           KERNEL_PARTSIZE: ${{ steps.build_params.outputs.kernel_partsize }}
           ROOTFS_PARTSIZE: ${{ steps.build_params.outputs.rootfs_partsize }}
           LAN_IP: ${{ steps.build_params.outputs.lan_ip }}
@@ -169,11 +211,13 @@ jobs:
           KERNEL_PARTSIZE: ${{ steps.build_params.outputs.kernel_partsize }}
           ROOTFS_PARTSIZE: ${{ steps.build_params.outputs.rootfs_partsize }}
           LAN_IP: ${{ steps.build_params.outputs.lan_ip }}
+          KERNEL_VERSION: ${{ steps.private_build.outputs.kernel_version }}
+          UPSTREAM_KERNEL_VERSION: ${{ steps.private_build.outputs.upstream_kernel_version }}
         shell: bash
         run: bash .github/ci/publish-private-firmware-direct.sh
 
       - name: 保存成功发布的分区默认值、LAN 地址与 Minisign 上游托底版本
-        if: success() && github.ref == 'refs/heads/main'
+        if: success() && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/test')
         shell: bash
         run: |
           set -Eeuo pipefail
@@ -189,9 +233,10 @@ jobs:
           git add build-config/last-successful-lan-address.json
           if ! git diff --cached --quiet; then
             git commit -m "ci(build): remember last successful private firmware layout"
-            git fetch origin main
-            git rebase origin/main
-            git push origin HEAD:main
+            TARGET_BRANCH="$GITHUB_REF_NAME"
+            git fetch origin "$TARGET_BRANCH"
+            git rebase "origin/$TARGET_BRANCH"
+            git push origin "HEAD:$TARGET_BRANCH"
           else
             echo "成功发布的分区参数与持久化默认值相同，无需更新。"
           fi

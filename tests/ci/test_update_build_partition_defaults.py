@@ -23,6 +23,8 @@ class UpdateBuildPartitionDefaultsTests(unittest.TestCase):
                 "schema_version": 2,
                 "tag": "mylede-v-test",
                 "version": "test",
+                "kernel_version": "7.3",
+                "upstream_kernel_version": "6.18",
                 "partition_layout": {
                     "kernel_partsize_mib": 256,
                     "rootfs_partsize_mib": 4096,
@@ -42,6 +44,7 @@ class UpdateBuildPartitionDefaultsTests(unittest.TestCase):
                 "  workflow_dispatch:\n"
                 "    inputs:\n"
                 "      kernel_version:\n"
+                "        description: old kernel hint\n"
                 "        type: string\n"
                 "        default: ''\n"
                 "      kernel_partsize:\n"
@@ -70,7 +73,11 @@ class UpdateBuildPartitionDefaultsTests(unittest.TestCase):
             )
 
             result = workflow.read_text(encoding="utf-8")
-            self.assertIn("      kernel_version:\n        type: string\n        default: ''", result)
+            self.assertIn("      kernel_version:", result)
+            self.assertIn("        default: '7.3'", result)
+            self.assertIn("固件 Linux 内核版本", result)
+            self.assertIn("当前上次成功构建值：7.3", result)
+            self.assertIn("当前默认值：6.18", result)
             self.assertIn("        default: '256'", result)
             self.assertIn("        default: '4096'", result)
             self.assertIn("        default: '192.168.23.1'", result)
@@ -82,10 +89,10 @@ class UpdateBuildPartitionDefaultsTests(unittest.TestCase):
             self.assertIn("当前上次成功构建值：192.168.23.1", result)
             self.assertIn("当前默认值：192.168.1.1", result)
 
-            self.assertEqual(
-                json.loads(state.read_text(encoding="utf-8"))["kernel_partsize_mib"],
-                256,
-            )
+            saved_state = json.loads(state.read_text(encoding="utf-8"))
+            self.assertEqual(saved_state["kernel_partsize_mib"], 256)
+            self.assertEqual(saved_state["kernel_version"], "7.3")
+            self.assertEqual(saved_state["upstream_kernel_version"], "6.18")
             self.assertEqual(
                 json.loads(state.with_name("last-successful-lan-address.json").read_text(
                     encoding="utf-8"
