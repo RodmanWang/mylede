@@ -209,7 +209,7 @@ jobs:
         run: bash .github/ci/publish-private-firmware-direct.sh
 
       - name: 保存成功发布的分区默认值、LAN 地址与 Minisign 上游托底版本
-        if: success() && github.ref == 'refs/heads/main'
+        if: success() && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/test')
         shell: bash
         run: |
           set -Eeuo pipefail
@@ -225,9 +225,10 @@ jobs:
           git add build-config/last-successful-lan-address.json
           if ! git diff --cached --quiet; then
             git commit -m "ci(build): remember last successful private firmware layout"
-            git fetch origin main
-            git rebase origin/main
-            git push origin HEAD:main
+            TARGET_BRANCH="$GITHUB_REF_NAME"
+            git fetch origin "$TARGET_BRANCH"
+            git rebase "origin/$TARGET_BRANCH"
+            git push origin "HEAD:$TARGET_BRANCH"
           else
             echo "成功发布的分区参数与持久化默认值相同，无需更新。"
           fi
