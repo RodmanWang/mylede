@@ -18,7 +18,7 @@ def main() -> None:
     upstream = layout.get("upstream_defaults_mib") or {}
     kernel_version = manifest.get("kernel_version")
     upstream_kernel_version = manifest.get("upstream_kernel_version")
-    version_pattern = re.compile(r"[0-9]+(?:\\.[0-9]+)+")
+    version_pattern = re.compile(r"[0-9]+(?:\.[0-9]+)+")
     if not isinstance(kernel_version, str) or not version_pattern.fullmatch(kernel_version):
         raise SystemExit("Manifest kernel_version is missing or invalid; refusing to update defaults")
     if not isinstance(upstream_kernel_version, str) or not version_pattern.fullmatch(upstream_kernel_version):
