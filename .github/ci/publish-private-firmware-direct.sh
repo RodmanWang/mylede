@@ -96,7 +96,7 @@ if not features or "boot-part" not in features.group(1).split():
 defaults = json.loads(defaults_path.read_text(encoding="utf-8"))
 kernel_version = os.environ["KERNEL_VERSION"].strip()
 upstream_kernel_version = os.environ["UPSTREAM_KERNEL_VERSION"].strip()
-version_pattern = r"[0-9]+(?:\\.[0-9]+)+"
+version_pattern = r"[0-9]+(?:\.[0-9]+)+"
 if not re.fullmatch(version_pattern, kernel_version):
     raise SystemExit(f"Invalid selected kernel version: {kernel_version!r}")
 if not re.fullmatch(version_pattern, upstream_kernel_version):
