@@ -52,7 +52,7 @@ class ReleaseBuildContractTests(unittest.TestCase):
         self.assertIn('echo "private_version=$PRIVATE_VERSION" >> "$GITHUB_OUTPUT"', script)
         self.assertLess(
             script.index('files/etc/myupdate/build-version'),
-            script.index("for stage in 01-check-env.sh"),
+            script.index('bash "$BASE_DIR/bd.sh"'),
         )
         publisher = PUBLISH.read_text(encoding="utf-8")
         self.assertIn('etc/myupdate/build-version', publisher)
@@ -62,8 +62,8 @@ class ReleaseBuildContractTests(unittest.TestCase):
         script = DIRECT_BUILD.read_text(encoding="utf-8")
         helper = CAPTURE_DEFAULTS.read_text(encoding="utf-8")
         call = script.index("capture-private-build-defaults.py")
-        configure = script.index("for stage in 01-check-env.sh")
-        self.assertLess(call, configure)
+        build = script.index('bash "$BASE_DIR/bd.sh"')
+        self.assertLess(call, build)
         self.assertIn('TARGET_KERNEL_PARTSIZE', helper)
         self.assertIn('TARGET_ROOTFS_PARTSIZE', helper)
         self.assertIn('config_generate', script)
