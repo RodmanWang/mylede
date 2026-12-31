@@ -13,6 +13,8 @@ unset GIT_TRACE GIT_TRACE_SETUP GIT_TRACE_PACKET GIT_TRACE_PERFORMANCE GIT_CURL_
 
 BASE_DIR=/home/ubuntu
 TOPDIR="$BASE_DIR/lede"
+TARGET_DIR="$TOPDIR/bin/targets/x86/64"
+IMAGE="$TARGET_DIR/openwrt-x86-64-generic-squashfs-combined-efi.img.gz"
 PRIVATE_CHECKOUT="$RUNNER_TEMP/private-direct-config"
 GH_CONFIG_DIR="$RUNNER_TEMP/gh-private-config"
 PRIVATE_REPO_URL="https://github.com/$PRIVATE_REPO"
