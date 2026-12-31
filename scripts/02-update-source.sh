@@ -13,6 +13,34 @@ FILES_SRC="${FILES_SRC:-/home/ubuntu/files}"
 
 cd "$TOPDIR"
 
+# 04-configure.sh deliberately edits these upstream files and they are reset
+# by the next source sync. Refuse to overwrite any other tracked local changes.
+check_tracked_modifications() {
+    local path
+    local -a changed=()
+    local allowed=(
+        "include/target.mk"
+        "target/linux/x86/Makefile"
+        "config/Config-images.in"
+        "package/base-files/files/bin/config_generate"
+    )
+
+    mapfile -t changed < <({ git diff --name-only; git diff --cached --name-only; } | sort -u)
+    for path in "${changed[@]}"; do
+        case "$path" in
+            "include/target.mk"|"target/linux/x86/Makefile"|"config/Config-images.in"|"package/base-files/files/bin/config_generate")
+                ;;
+            *)
+                echo "错误：LEDE 主仓库存在非构建脚本生成的本地修改，拒绝自动覆盖：$path" >&2
+                git status --short >&2
+                return 1
+                ;;
+        esac
+    done
+}
+
+check_tracked_modifications
+
 retry_git() {
     local max_retries=2
     local max_attempts=$((max_retries + 1))
