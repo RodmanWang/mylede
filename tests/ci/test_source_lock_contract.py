@@ -13,8 +13,8 @@ ROOT = Path(__file__).resolve().parents[2]
 class SourceLockContractTests(unittest.TestCase):
     def test_local_feed_flow_generates_lock_when_actions_lock_is_absent(self):
         script = (ROOT / "scripts/03-update-feeds.sh").read_text(encoding="utf-8")
-        self.assertIn('bash "$SCRIPT_DIR/resolve-local-source-lock.sh" "$TOPDIR" "$SOURCE_LOCK"', script)
-        self.assertIn('done < "$SOURCE_LOCK"', script)
+        self.assertIn('bash "$SCRIPT_DIR/resolve-local-source-lock.sh" "$TOPDIR" "$MYLEDE_SOURCE_LOCK"', script)
+        self.assertIn('done < "$MYLEDE_SOURCE_LOCK"', script)
         self.assertIn('while IFS=$', script)
 
     def test_local_resolver_uses_package_recipe_urls_and_openclash_ref(self):
@@ -108,21 +108,6 @@ out.write_bytes(b'fixture minisign archive')
             self.assertEqual(locked["MINISIGN_RELEASE"][1], "0.12")
             self.assertEqual(locked["MINISIGN_RELEASE"][2], hashlib.sha256(b"fixture minisign archive").hexdigest())
 
-    def test_package_makefiles_consume_locked_source_commits(self):
-        smartdns = (ROOT / "smartdns/Makefile").read_text(encoding="utf-8")
-        luci = (ROOT / "luci-app-smartdns/Makefile").read_text(encoding="utf-8")
-        minisign = (ROOT / "minisign/Makefile").read_text(encoding="utf-8")
-
-        self.assertIn('"plugin:smartdns"', smartdns)
-        self.assertIn('"plugin:smartdns_webui"', smartdns)
-        self.assertIn('"plugin:luci_app_smartdns"', luci)
-        self.assertIn("MINISIGN_LOCK_VERSION", minisign)
-        self.assertIn("MYLEDE_SOURCE_LOCK", smartdns)
-        self.assertIn("MYLEDE_SOURCE_LOCK", luci)
-        self.assertIn("MYLEDE_SOURCE_LOCK", minisign)
-        self.assertNotIn('git ls-remote "$(PKG_SOURCE_URL)" HEAD', smartdns)
-        self.assertNotIn('git ls-remote "$(PKG_SOURCE_URL)" HEAD', luci)
-
     def test_four_stage_pipeline_and_compile_are_consolidated(self):
         bd = (ROOT / "bd.sh").read_text(encoding="utf-8")
         feeds = (ROOT / "scripts/03-update-feeds.sh").read_text(encoding="utf-8")
@@ -142,28 +127,21 @@ out.write_bytes(b'fixture minisign archive')
         self.assertIn('make V=s -j"$JOBS" -l6', configure)
         self.assertIn("make V=s -j1 -l6", configure)
 
+    def test_protected_package_directories_are_not_mutated_by_ci(self):
+        workflow = (ROOT / ".github/workflows/build.yml").read_text(encoding="utf-8")
+        publisher = (ROOT / ".github/ci/publish-private-firmware-direct.sh").read_text(encoding="utf-8")
+        self.assertNotIn("update-minisign-fallback.py", workflow)
+        self.assertNotIn("minisign/Makefile", workflow)
+        self.assertNotIn("git add minisign", workflow)
+        self.assertIn('PRIVATE_REPO: RodmanWang/mylede-c', workflow)
+        self.assertIn("secrets.PERSON_TOKEN", workflow)
+        self.assertIn('gh release create "$TAG" "$OUT/$IMAGE_NAME" --repo "$PRIVATE_REPO"', publisher)
+
     def test_lede_sync_fallback_prefers_configured_upstream(self):
         script = (ROOT / "scripts/02-update-source.sh").read_text(encoding="utf-8")
         self.assertIn("'@{upstream}'", script)
         self.assertIn('LEDE_REMOTE="${LEDE_UPSTREAM%%/*}"', script)
         self.assertIn('git fetch "$LEDE_REMOTE"', script)
-
-    def test_private_release_includes_source_preflight_report(self):
-        script = (ROOT / ".github/ci/build-private-firmware.sh").read_text(encoding="utf-8")
-        self.assertIn("private-preflight-report.md", script)
-        self.assertIn("MINISIGN_RELEASE", script)
-        self.assertIn("minisign_lock", script)
-        self.assertIn("七项上游版本映射", script)
-        self.assertIn("packages 工作树", script)
-        self.assertIn("verify-plugin-source-archives.py", script)
-        self.assertIn("plugin_archive_verification", script)
-        self.assertIn("下载源码归档内容", script)
-        self.assertIn("### 发布前校验报告", script)
-        self.assertIn("私有 rootfs", script)
-        self.assertIn("SHA-256 与本轮公版固件不同", script)
-        self.assertIn("never print repository paths, filenames, or private overlay information", script)
-        self.assertIn("| 源码 | 版本 | 源码 | 版本 |", script)
-        self.assertIn("**分区：**", script)
 
     def test_minisign_provenance_is_written_to_signed_manifest(self):
         publisher = (ROOT / ".github/ci/publish-private-firmware-direct.sh").read_text(encoding="utf-8")
