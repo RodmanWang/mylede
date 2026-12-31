@@ -36,9 +36,9 @@ class ResolveKernelVersionTests(unittest.TestCase):
             root = Path(directory)
             x86 = root / "x86"
             x86.mkdir()
-            (x86 / "Makefile").write_text("KERNEL_PATCHVER:=6.18\\n", encoding="utf-8")
-            (x86 / "config-7.3").write_text("# fixture\\n", encoding="utf-8")
-            (x86 / "config-6.18").write_text("# fixture\\n", encoding="utf-8")
+            (x86 / "Makefile").write_text("KERNEL_PATCHVER:=6.18\n", encoding="utf-8")
+            (x86 / "config-7.3").write_text("# fixture\n", encoding="utf-8")
+            (x86 / "config-6.18").write_text("# fixture\n", encoding="utf-8")
             state = root / "state.json"
             state.write_text(json.dumps({"kernel_version": "6.18"}), encoding="utf-8")
             manifest = root / "manifest.json"
