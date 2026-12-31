@@ -626,17 +626,8 @@ grep -Eq "^[[:space:]]*KERNEL_PATCHVER[[:space:]]*:?=[[:space:]]*${KERNEL_VERSIO
     echo "错误：最终 KERNEL_PATCHVER 与本次选择不一致。" >&2
     exit 1
 }
-python3 - "$TOPDIR/config/Config-images.in" "$KERNEL_PARTSIZE" "$ROOTFS_PARTSIZE" <<'PY'
-from pathlib import Path
-import re, sys
-path = Path(sys.argv[1])
-text = path.read_text(encoding="utf-8")
-for symbol, expected in (("TARGET_KERNEL_PARTSIZE", sys.argv[2]), ("TARGET_ROOTFS_PARTSIZE", sys.argv[3])):
-    sections = re.findall(r"(?ms)^config " + re.escape(symbol) + r"\s*$(.*?)(?=^config |^menuconfig |\Z)", text)
-    defaults = re.findall(r"(?m)^\s*default\s+(\d+)\s+if\s+TARGET_x86\b", sections[0]) if len(sections) == 1 else []
-    if defaults != [expected]:
-        raise SystemExit(f"{symbol} x86 source default mismatch: {defaults!r} != {[expected]!r}")
-PY
+python3 "$GITHUB_WORKSPACE/.github/ci/verify_x86_partition_defaults.py" \
+    "$TOPDIR/config/Config-images.in" "$KERNEL_PARTSIZE" "$ROOTFS_PARTSIZE"
 if [[ "$CHANGE_LAN_IP" == "true" ]]; then
     grep -Fqx "lan) ipad=\${ipaddr:-\"$LAN_IP\"} ;;" "$TOPDIR/package/base-files/files/bin/config_generate" || {
         echo "错误：config_generate 未保留本次 LAN 地址：$LAN_IP" >&2
