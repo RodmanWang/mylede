@@ -63,6 +63,11 @@ if matches != [entry]:
     raise SystemExit(f"OpenClash Feed 配置不唯一或不正确：{matches!r}")
 print(f"已设置：{entry}")
 PY
+    # 强制从唯一的 dev 声明重新克隆，避免 feeds update 沿用旧 checkout 分支。
+    if [[ -e "$OPENCLASH_DIR" || -L "$OPENCLASH_DIR" ]]; then
+        echo "删除旧 OpenClash feed checkout，确保按 dev 分支重新克隆。"
+        rm -rf -- "$OPENCLASH_DIR"
+    fi
 }
 
 cleanup_duplicate_packages() {
