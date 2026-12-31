@@ -8,7 +8,7 @@ done
 TOPDIR=/home/ubuntu/lede
 TARGET_DIR="$TOPDIR/bin/targets/x86/64"
 IMAGE="$TARGET_DIR/openwrt-x86-64-generic-squashfs-combined-efi.img.gz"
-LOCK_FILE="$RUNNER_TEMP/private-direct-source-lock.tsv"
+LOCK_FILE="/home/ubuntu/source-revisions.tsv"
 DEFAULTS_FILE="$RUNNER_TEMP/private-direct-upstream-defaults.json"
 OUT="$RUNNER_TEMP/private-release"
 KEY_FILE="$RUNNER_TEMP/private-minisign.key"
