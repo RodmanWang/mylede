@@ -53,7 +53,7 @@ if not match:
     raise SystemExit(f"Cannot parse upstream LAN default: {lan_lines[0]!r}")
 
 x86_text = x86_makefile.read_text(encoding="utf-8")
-kernel_matches = re.findall(r"(?m)^\\s*KERNEL_PATCHVER\\s*:?=\\s*([0-9]+(?:\\.[0-9]+)+)\\s*(?:#.*)?$", x86_text)
+kernel_matches = re.findall(r"(?m)^\s*KERNEL_PATCHVER\s*:?=\s*([0-9]+(?:\.[0-9]+)+)\s*(?:#.*)?$", x86_text)
 if len(kernel_matches) != 1:
     raise SystemExit(f"Expected exactly one KERNEL_PATCHVER in {x86_makefile}, found {len(kernel_matches)}")
 
