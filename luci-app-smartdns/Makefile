@@ -12,12 +12,16 @@ PKG_NAME:=luci-app-smartdns
 # 2026-10-16 -> 26.10.16
 PKG_VERSION:=$(shell TZ=Asia/Shanghai date +%y.%m.%d)
 
-# Resolve and pin the exact upstream commit used by the Git download rule.
+# Consume the immutable source commit recorded by the feeds/source preflight.
+MYLEDE_SOURCE_LOCK ?= /home/ubuntu/source-revisions.tsv
 PKG_SOURCE_PROTO:=git
 PKG_SOURCE_URL:=https://github.com/pymumu/luci-app-smartdns.git
-PKG_SOURCE_VERSION:=$(shell git ls-remote "$(PKG_SOURCE_URL)" HEAD 2>/dev/null | awk 'NR == 1 {print $$1}')
+PKG_SOURCE_VERSION:=$(shell awk -F '\\t' '$1 == "plugin:luci_app_smartdns" {print $4; exit}' "$(MYLEDE_SOURCE_LOCK)" 2>/dev/null)
 ifeq ($(strip $(PKG_SOURCE_VERSION)),)
-$(error Unable to resolve upstream commit for $(PKG_SOURCE_URL); check Git/network access)
+$(error Missing plugin:luci_app_smartdns commit in $(MYLEDE_SOURCE_LOCK); run 03-update-feeds.sh first)
+endif
+ifeq ($(shell printf '%s' "$(PKG_SOURCE_VERSION)" | grep -Eq '^[0-9a-f]{40}$' && echo valid),)
+$(error Invalid plugin:luci_app_smartdns commit in $(MYLEDE_SOURCE_LOCK))
 endif
 
 # Commit 前 7 位
