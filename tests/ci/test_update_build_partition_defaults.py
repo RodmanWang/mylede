@@ -73,7 +73,9 @@ class UpdateBuildPartitionDefaultsTests(unittest.TestCase):
             )
 
             result = workflow.read_text(encoding="utf-8")
-            self.assertIn("      kernel_version:\n        type: string\n        default: '7.3'", result)
+            self.assertIn("      kernel_version:", result)
+            self.assertIn("        default: '7.3'", result)
+            self.assertIn("固件 Linux 内核版本", result)
             self.assertIn("当前上次成功构建值：7.3", result)
             self.assertIn("当前默认值：6.18", result)
             self.assertIn("        default: '256'", result)
