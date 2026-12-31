@@ -7,7 +7,7 @@ import sys
 
 def find_x86_default(text: str, symbol: str) -> int:
     lines = text.splitlines()
-    header = re.compile(r"[ \\t]*config[ \\t]+" + re.escape(symbol) + r"[ \\t]*")
+    header = re.compile(r"[ \t]*config[ \t]+" + re.escape(symbol) + r"[ \t]*")
     starts = [i for i, line in enumerate(lines) if header.fullmatch(line)]
     if len(starts) != 1:
         raise ValueError(f"{symbol}: expected exactly one Kconfig definition, found {len(starts)}")
@@ -15,13 +15,13 @@ def find_x86_default(text: str, symbol: str) -> int:
     start = starts[0] + 1
     end = next(
         (i for i in range(start, len(lines))
-         if re.match(r"[ \\t]*(?:config|menuconfig)[ \\t]+", lines[i])),
+         if re.match(r"[ \t]*(?:config|menuconfig)[ \t]+", lines[i])),
         len(lines),
     )
     defaults = []
     for line in lines[start:end]:
         active = line.split("#", 1)[0].strip()
-        match = re.fullmatch(r"default[ \\t]+([0-9]+)(?:[ \\t]+if[ \\t]+(.*))?", active)
+        match = re.fullmatch(r"default[ \t]+([0-9]+)(?:[ \t]+if[ \t]+(.*))?", active)
         if match:
             defaults.append((int(match.group(1)), match.group(2)))
 
