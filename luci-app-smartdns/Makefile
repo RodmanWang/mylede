@@ -16,7 +16,7 @@ PKG_VERSION:=$(shell TZ=Asia/Shanghai date +%y.%m.%d)
 MYLEDE_SOURCE_LOCK ?= /home/ubuntu/source-revisions.tsv
 PKG_SOURCE_PROTO:=git
 PKG_SOURCE_URL:=https://github.com/pymumu/luci-app-smartdns.git
-PKG_SOURCE_VERSION:=$(shell awk -F '\\t' '$1 == "plugin:luci_app_smartdns" {print $4; exit}' "$(MYLEDE_SOURCE_LOCK)" 2>/dev/null)
+PKG_SOURCE_VERSION:=$(shell awk -F '\t' '$$1 == "plugin:luci_app_smartdns" {print $$4; exit}' "$(MYLEDE_SOURCE_LOCK)" 2>/dev/null)
 ifeq ($(strip $(PKG_SOURCE_VERSION)),)
 $(error Missing plugin:luci_app_smartdns commit in $(MYLEDE_SOURCE_LOCK); run 03-update-feeds.sh first)
 endif
