@@ -63,6 +63,7 @@ if [[ -n "$GITHUB_OUTPUT" ]]; then echo "private_version=$PRIVATE_VERSION" >> "$
 python3 "$GITHUB_WORKSPACE/.github/ci/capture-private-build-defaults.py" \
   "$TOPDIR/config/Config-images.in" \
   "$TOPDIR/package/base-files/files/bin/config_generate" \
+  "$TOPDIR/target/linux/x86/Makefile" \
   "$RUNNER_TEMP/private-direct-upstream-defaults.json"
 log "私人固件版本：$PRIVATE_VERSION；私人 files/ 已在 feeds、配置生成和编译之前注入。"
 
@@ -135,3 +136,8 @@ fi
 [[ -s "$IMAGE" ]] || fail "编译命令返回成功，但没有生成预期的 EFI 固件镜像。"
 gzip -t "$IMAGE" || fail "生成的 EFI 固件镜像未通过 gzip 完整性检查。"
 log "独立私人固件完整编译成功；固件交由后续签名步骤发布。"
+UPSTREAM_KERNEL_VERSION="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1], encoding="utf-8"))["kernel_version"])' "$RUNNER_TEMP/private-direct-upstream-defaults.json")"
+if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
+  printf "kernel_version=%s\\n" "$KERNEL_VERSION" >> "$GITHUB_OUTPUT"
+  printf "upstream_kernel_version=%s\\n" "$UPSTREAM_KERNEL_VERSION" >> "$GITHUB_OUTPUT"
+fi
