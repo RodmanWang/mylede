@@ -42,7 +42,7 @@ def main():
     print(f"kernel_version={selected}")
     print(f"kernel_version_source={origin}")
     print(f"upstream_kernel_version={upstream}")
-    print(f"Resolved firmware Linux kernel: {selected} (source: {origin}; upstream default: {upstream})")
+    print(f"Resolved firmware Linux kernel: {selected} (source: {origin}; upstream default: {upstream})", file=sys.stderr)
 
 if __name__ == "__main__":
     main()
