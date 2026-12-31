@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       kernel_version:
-        description: 固件 Linux 内核版本；当前上次成功构建值由 Manifest 记录；留空时沿用该记录；无历史记录时采用 LEDE x86 Makefile 的 KERNEL_PATCHVER 默认值
+        description: 固件 Linux 内核版本；当前上次成功构建值由 Manifest 记录；留空时沿用该记录；无历史记录时采用 LEDE 源码默认值（当前 x86 默认值由本次检出的源码动态读取）
         type: string
         required: false
         default: ''
