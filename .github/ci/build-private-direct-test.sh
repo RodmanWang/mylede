@@ -138,6 +138,6 @@ gzip -t "$IMAGE" || fail "生成的 EFI 固件镜像未通过 gzip 完整性检�
 log "独立私人固件完整编译成功；固件交由后续签名步骤发布。"
 UPSTREAM_KERNEL_VERSION="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1], encoding="utf-8"))["kernel_version"])' "$RUNNER_TEMP/private-direct-upstream-defaults.json")"
 if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
-  printf "kernel_version=%s\\n" "$KERNEL_VERSION" >> "$GITHUB_OUTPUT"
-  printf "upstream_kernel_version=%s\\n" "$UPSTREAM_KERNEL_VERSION" >> "$GITHUB_OUTPUT"
+  printf "kernel_version=%s\n" "$KERNEL_VERSION" >> "$GITHUB_OUTPUT"
+  printf "upstream_kernel_version=%s\n" "$UPSTREAM_KERNEL_VERSION" >> "$GITHUB_OUTPUT"
 fi
