@@ -564,7 +564,7 @@ echo "========== 显式安装 OpenClash 软件包 =========="
 if grep -Fxq "CONFIG_PACKAGE_luci-app-openclash=y" "$TOPDIR/.config"; then
     :
 else
-    printf '\\nCONFIG_PACKAGE_luci-app-openclash=y\\n' >> "$TOPDIR/.config"
+    printf '\nCONFIG_PACKAGE_luci-app-openclash=y\n' >> "$TOPDIR/.config"
 fi
 
 # 2. 第一次 make defconfig。
