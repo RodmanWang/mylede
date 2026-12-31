@@ -18,12 +18,6 @@ cd "$TOPDIR"
 check_tracked_modifications() {
     local path
     local -a changed=()
-    local allowed=(
-        "include/target.mk"
-        "target/linux/x86/Makefile"
-        "config/Config-images.in"
-        "package/base-files/files/bin/config_generate"
-    )
 
     mapfile -t changed < <({ git diff --name-only; git diff --cached --name-only; } | sort -u)
     for path in "${changed[@]}"; do
