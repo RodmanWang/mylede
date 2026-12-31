@@ -33,10 +33,13 @@ if image_path.stat().st_size != image.get("size"):
 kernel_version = manifest.get("kernel_version")
 upstream_kernel_version = manifest.get("upstream_kernel_version")
 version_pattern = re.compile(r"[0-9]+(?:\\.[0-9]+)+")
-if not isinstance(kernel_version, str) or not version_pattern.fullmatch(kernel_version):
-    raise SystemExit("invalid manifest kernel_version")
-if not isinstance(upstream_kernel_version, str) or not version_pattern.fullmatch(upstream_kernel_version):
-    raise SystemExit("invalid manifest upstream_kernel_version")
+# Older schema-v2 releases predate explicit kernel metadata; accept them for
+# OTA compatibility, but validate the pair strictly whenever either is present.
+if kernel_version is not None or upstream_kernel_version is not None:
+    if not isinstance(kernel_version, str) or not version_pattern.fullmatch(kernel_version):
+        raise SystemExit("invalid manifest kernel_version")
+    if not isinstance(upstream_kernel_version, str) or not version_pattern.fullmatch(upstream_kernel_version):
+        raise SystemExit("invalid manifest upstream_kernel_version")
 layout = manifest.get("partition_layout") or {}
 for field in ("kernel_partsize_mib", "rootfs_partsize_mib"):
     value = layout.get(field)
