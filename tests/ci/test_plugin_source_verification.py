@@ -69,12 +69,12 @@ class PluginSourceArchiveTests(unittest.TestCase):
             lock.write_text("\n".join(rows) + "\n", encoding="utf-8")
             self.assertEqual(set(verifier.parse_lock(lock)), set(verifier.PLUGIN_SPECS))
 
-    def test_private_preflight_uses_archive_verification_results(self):
-        script = (ROOT / ".github/ci/build-private-firmware.sh").read_text(encoding="utf-8")
+    def test_private_publisher_uses_archive_verification_results(self):
+        script = (ROOT / ".github/ci/publish-private-firmware-direct.sh").read_text(encoding="utf-8")
         self.assertIn("verify-plugin-source-archives.py", script)
-        self.assertIn("plugin_archive_verification", script)
-        self.assertIn("下载源码归档内容", script)
-        self.assertNotIn("HEAD 未验证", script)
+        self.assertIn("plugin-source-verification.json", script)
+        self.assertIn("Private plugin source archives verified:", script)
+
 
 
 if __name__ == "__main__":
