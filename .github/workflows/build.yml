@@ -159,10 +159,26 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
+          RELEASE_JSON="$RUNNER_TEMP/last-successful-release.json"
+          LAST_MANIFEST="$RUNNER_TEMP/last-successful-manifest.json"
+          if gh api "repos/$PRIVATE_REPO/releases/latest" > "$RELEASE_JSON"; then
+            python3 - "$RELEASE_JSON" "$LAST_MANIFEST" <<'PY'
+          import base64, json, sys
+          from pathlib import Path
+          release = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+          body = release.get("body") or ""
+          marker = "manifest.json.base64:"
+          values = [line[len(marker):].strip() for line in body.splitlines() if line.startswith(marker)]
+          if len(values) != 1:
+              raise SystemExit("Latest private Release does not contain exactly one embedded OTA Manifest.")
+          Path(sys.argv[2]).write_bytes(base64.b64decode(values[0], validate=True))
+          PY
+          fi
           python3 scripts/resolve-kernel-version.py \
             "${GITHUB_WORKSPACE}/build-config/last-successful-partition-layout.json" \
             /home/ubuntu/lede/target/linux/x86 \
-            "$REQUESTED_KERNEL_VERSION" >> "$GITHUB_OUTPUT"
+            "$REQUESTED_KERNEL_VERSION" \
+            "$LAST_MANIFEST" >> "$GITHUB_OUTPUT"
           {
             echo "### 内核版本解析"
             echo "- 本次采用：$(sed -n 's/^kernel_version=//p' "$GITHUB_OUTPUT" | tail -n 1)"
