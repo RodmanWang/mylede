@@ -546,6 +546,27 @@ if ! run_feeds_install; then
     fi
 fi
 
+# OpenClash is provided by its dedicated feed. Install it explicitly rather than
+# relying on "feeds install -a" to select it, then seed its Kconfig symbol before
+# defconfig so it becomes part of the firmware package selection.
+OPENCLASH_SOURCE="$TOPDIR/feeds/OpenClash/luci-app-openclash/Makefile"
+OPENCLASH_LINK="$TOPDIR/package/feeds/OpenClash/luci-app-openclash"
+[[ -s "$OPENCLASH_SOURCE" ]] || {
+    echo "错误：OpenClash feed 中缺少 luci-app-openclash/Makefile。" >&2
+    exit 1
+}
+echo "========== 显式安装 OpenClash 软件包 =========="
+./scripts/feeds install -p OpenClash luci-app-openclash
+[[ -f "$OPENCLASH_LINK/Makefile" ]] || {
+    echo "错误：OpenClash 软件包未安装到 package/feeds/OpenClash。" >&2
+    exit 1
+}
+if grep -Fxq "CONFIG_PACKAGE_luci-app-openclash=y" "$TOPDIR/.config"; then
+    :
+else
+    printf '\nCONFIG_PACKAGE_luci-app-openclash=y\n' >> "$TOPDIR/.config"
+fi
+
 # 2. 第一次 make defconfig。
 echo "========== 2. 第一次 make defconfig =========="
 make defconfig
