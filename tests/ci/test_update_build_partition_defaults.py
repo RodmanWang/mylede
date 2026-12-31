@@ -44,6 +44,7 @@ class UpdateBuildPartitionDefaultsTests(unittest.TestCase):
                 "  workflow_dispatch:\n"
                 "    inputs:\n"
                 "      kernel_version:\n"
+                "        description: old kernel hint\n"
                 "        type: string\n"
                 "        default: ''\n"
                 "      kernel_partsize:\n"
