@@ -188,6 +188,8 @@ jobs:
           {
             echo "### 内核版本解析"
             echo "- 本次采用：$(sed -n 's/^kernel_version=//p' "$GITHUB_OUTPUT" | tail -n 1)"
+            echo "- 采用来源：$(sed -n 's/^kernel_version_source=//p' "$GITHUB_OUTPUT" | tail -n 1)"
+            echo "- 当前 LEDE KERNEL_PATCHVER 默认值：$(sed -n 's/^upstream_kernel_version=//p' "$GITHUB_OUTPUT" | tail -n 1)"
             echo "- 来源优先级：手动输入 > 上次成功 Manifest > LEDE KERNEL_PATCHVER。"
           } >> "$GITHUB_STEP_SUMMARY"
 
