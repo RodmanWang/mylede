@@ -108,6 +108,40 @@ out.write_bytes(b'fixture minisign archive')
             self.assertEqual(locked["MINISIGN_RELEASE"][1], "0.12")
             self.assertEqual(locked["MINISIGN_RELEASE"][2], hashlib.sha256(b"fixture minisign archive").hexdigest())
 
+    def test_package_makefiles_consume_locked_source_commits(self):
+        smartdns = (ROOT / "smartdns/Makefile").read_text(encoding="utf-8")
+        luci = (ROOT / "luci-app-smartdns/Makefile").read_text(encoding="utf-8")
+        minisign = (ROOT / "minisign/Makefile").read_text(encoding="utf-8")
+
+        self.assertIn('"plugin:smartdns"', smartdns)
+        self.assertIn('"plugin:smartdns_webui"', smartdns)
+        self.assertIn('"plugin:luci_app_smartdns"', luci)
+        self.assertIn("MINISIGN_LOCK_VERSION", minisign)
+        self.assertIn("MYLEDE_SOURCE_LOCK", smartdns)
+        self.assertIn("MYLEDE_SOURCE_LOCK", luci)
+        self.assertIn("MYLEDE_SOURCE_LOCK", minisign)
+        self.assertNotIn('git ls-remote "$(PKG_SOURCE_URL)" HEAD', smartdns)
+        self.assertNotIn('git ls-remote "$(PKG_SOURCE_URL)" HEAD', luci)
+
+    def test_four_stage_pipeline_and_compile_are_consolidated(self):
+        bd = (ROOT / "bd.sh").read_text(encoding="utf-8")
+        feeds = (ROOT / "scripts/03-update-feeds.sh").read_text(encoding="utf-8")
+        configure = (ROOT / "scripts/04-configure.sh").read_text(encoding="utf-8")
+
+        for stage in ("01-check-env.sh", "02-update-source.sh",
+                      "03-update-feeds.sh", "04-configure.sh"):
+            self.assertIn(stage, bd)
+        self.assertNotIn("06-clean-build.sh", bd)
+        self.assertNotIn("07-build.sh", bd)
+        self.assertIn("git reset --hard HEAD", feeds)
+        self.assertIn("git clean -fdx", feeds)
+        self.assertIn("./scripts/feeds update -a", feeds)
+        self.assertIn("resolve-local-source-lock.sh", feeds)
+        self.assertIn("./scripts/feeds install -a", configure)
+        self.assertGreaterEqual(configure.count("make defconfig"), 2)
+        self.assertIn('make V=s -j"$JOBS" -l6', configure)
+        self.assertIn("make V=s -j1 -l6", configure)
+
     def test_lede_sync_fallback_prefers_configured_upstream(self):
         script = (ROOT / "scripts/02-update-source.sh").read_text(encoding="utf-8")
         self.assertIn("'@{upstream}'", script)
