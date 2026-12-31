@@ -14,7 +14,7 @@ class OpenClashPackageSelectionTests(unittest.TestCase):
 
         self.assertIn("sed -E 's/^[[:space:]]+//'", script)
         self.assertIn("grep -Fqx", script)
-        self.assertIn('config_generate" || {', script)
+        self.assertIn('package/base-files/files/bin/config_generate" |', script)
 
     def test_openclash_is_explicitly_installed_and_selected_before_defconfig(self):
         script = (ROOT / "scripts/04-configure.sh").read_text(encoding="utf-8")
