@@ -79,7 +79,7 @@ export ROOTFS_PARTSIZE="${ROOTFS_PARTSIZE:-4096}"
 export CHANGE_LAN_IP=true
 export LAN_IP="${LAN_IP:-192.168.23.1}"
 export JOBS="$(nproc)"
-export MYLEDE_SOURCE_LOCK="$RUNNER_TEMP/private-direct-source-lock.tsv"
+export MYLEDE_SOURCE_LOCK="$BASE_DIR/source-revisions.tsv"
 export TOOLCHAIN_CACHE_HIT=false
 unset TOOLCHAIN_CACHE_TOOLCHAIN TOOLCHAIN_CACHE_ASSET
 export MYLEDE_FORCE_CORE_REBUILD=0
