@@ -77,7 +77,7 @@ class UpdateBuildPartitionDefaultsTests(unittest.TestCase):
             self.assertIn("        default: '7.3'", result)
             self.assertIn("固件 Linux 内核版本", result)
             self.assertIn("当前上次成功构建值：7.3", result)
-            self.assertIn("当前默认值：6.18", result)
+            self.assertIn("当前 x86 默认值：6.18", result)
             self.assertIn("        default: '256'", result)
             self.assertIn("        default: '4096'", result)
             self.assertIn("        default: '192.168.23.1'", result)
