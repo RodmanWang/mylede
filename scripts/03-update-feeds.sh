@@ -210,7 +210,6 @@ run_feeds_update
 
 # Feed 更新可能重新检出官方重复软件包，因此更新完成后再清理一次。
 cleanup_duplicate_packages
-./scripts/feeds update -i luci packages
 verify_openclash_feed
 write_source_lock
 
