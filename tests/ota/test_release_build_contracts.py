@@ -84,6 +84,18 @@ class ReleaseBuildContractTests(unittest.TestCase):
         self.assertIn('Private Release contract verified', publisher)
         self.assertIn('private_config_commit', publisher)
 
+    def test_private_release_notes_link_short_commit_ids_and_minisign_release(self):
+        publisher = PUBLISH.read_text(encoding="utf-8")
+        self.assertIn('"mylede_repo": os.environ["GITHUB_REPOSITORY"]', publisher)
+        self.assertIn('"private_config_repo": os.environ["PRIVATE_REPO"]', publisher)
+        self.assertIn("MyLEDE 配置提交：[{meta['mylede_commit'][:7]}]", publisher)
+        self.assertIn("私库配置提交：[{meta['private_config_commit'][:7]}]", publisher)
+        self.assertIn("https://github.com/{meta['mylede_repo']}/commit/{meta['mylede_commit']}", publisher)
+        self.assertIn("https://github.com/{meta['private_config_repo']}/commit/{meta['private_config_commit']}", publisher)
+        self.assertIn("https://github.com/jedisct1/minisign/releases/tag/{meta['minisign_release']['version']}", publisher)
+        self.assertNotIn("MyLEDE workflow commit", publisher)
+        self.assertNotIn("LEDE：[{meta['lede_commit'][:7]}]", publisher)
+        self.assertNotIn("SHA-256 {meta['minisign_release']['sha256']}", publisher)
     def test_manifest_keeps_partition_lan_source_and_compatibility_metadata(self):
         publisher = PUBLISH.read_text(encoding="utf-8")
         validator = (ROOT / "tests/ota/validate_release.py").read_text(encoding="utf-8")
