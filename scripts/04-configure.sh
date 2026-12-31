@@ -533,9 +533,13 @@ echo "========== 1. 安装全部 feeds 软件包 =========="
 if ! run_feeds_install; then
     echo "警告：feeds install -a 首次失败，重新执行第二阶段主源码更新后再试一次。" >&2
     bash "$SCRIPT_DIR/02-update-source.sh"
+    # 第二阶段可能推进了 LEDE commit；同步刷新锁文件，确保发布元数据与本次实际源码一致。
+    bash "$SCRIPT_DIR/resolve-local-source-lock.sh" "$TOPDIR" "$MYLEDE_SOURCE_LOCK"
     if ! run_feeds_install; then
-        echo "错误：feeds install -a 重试后仍然失败。可能失败的软件包/错误信息：" >&2
-        grep -Ein 'error|failed|not found|cannot|unable|conflict|package' "$FEEDS_INSTALL_LOG" | tail -n 80 >&2 || tail -n 80 "$FEEDS_INSTALL_LOG" >&2
+        echo "错误：feeds install -a 重试后仍然失败。匹配到的错误/软件包信息：" >&2
+        grep -Ein 'error|failed|not found|cannot|unable|conflict|package' "$FEEDS_INSTALL_LOG" | tail -n 80 >&2 || true
+        echo "feeds install 完整日志末尾：" >&2
+        tail -n 80 "$FEEDS_INSTALL_LOG" >&2
         exit 1
     fi
 fi
