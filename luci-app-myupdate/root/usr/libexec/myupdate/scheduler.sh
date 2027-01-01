@@ -193,7 +193,7 @@ run_notify_check() {
 
 mark_auto_upgrade_cancelled() {
 	MESSAGE="$1"
-	printf '{"state":"cancelled","action":"auto-upgrade","message":"%s","busy":false}\\n' "$MESSAGE" > "$R/status.json.tmp"
+	printf '{"state":"cancelled","action":"auto-upgrade","message":"%s","busy":false}\n' "$MESSAGE" > "$R/status.json.tmp"
 	chmod 600 "$R/status.json.tmp"
 	mv -f "$R/status.json.tmp" "$R/status.json"
 }
