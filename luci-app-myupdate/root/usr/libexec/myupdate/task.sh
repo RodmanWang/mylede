@@ -22,7 +22,11 @@ else
 	IFS=' ' read -r TASK_PID _ < /proc/self/stat
 	printf '%s\n' "$TASK_PID" > "$R/task-owner"
 	chmod 600 "$R/task-action" "$R/task-owner"
-	rm -f "$R/cancel"
+	# An automatic multi-stage transaction owns cancellation across task.sh
+	# invocations. Never clear a stop request at an individual stage boundary.
+	if [ "${MYUPDATE_AUTO_TRANSACTION:-0}" != 1 ]; then
+		rm -f "$R/cancel"
+	fi
 fi
 IFS=' ' read -r TASK_PID _ < /proc/self/stat
 printf '%s\n' "$TASK_PID" > "$R/task.pid"
@@ -85,11 +89,19 @@ else
 	exit 1
 fi
 cancel_if_requested() {
-	[ ! -e "$R/cancel" ] || {
+	if [ -e "$R/cancel" ]; then
 		rm -f "$R/cancel" "$R/progress.json"
 		write_status cancelled '任务已停止' false false false
 		exit 143
-	}
+	fi
+	# A queued interactive action preempts an automatic transaction. Keep the
+	# request directory intact; scheduler.sh will dispatch it after this stage
+	# releases task.lock and the transaction releases auto-upgrade.lock.
+	if [ "${MYUPDATE_AUTO_TRANSACTION:-0}" = 1 ] && [ -d "$R/request" ]; then
+		rm -f "$R/progress.json"
+		write_status cancelled '检测到手动任务排队，自动升级已让出执行权' false false false
+		exit 143
+	fi
 }
 handle_signal() {
 	cancel_if_requested
@@ -375,6 +387,9 @@ if [ -e "$R/cancel" ]; then
 	rmdir "$R/upgrade-commit.lock" 2>/dev/null || true
 	cancel_if_requested
 fi
+# Recheck queued manual work while holding the same gate used by start_task()
+# when publishing requests. This closes the last pre-sysupgrade race window.
+cancel_if_requested
 write_status upgrading '预检查通过，正在按所选配置保留方式执行升级；设备将自动重启' true true true
 rmdir "$R/upgrade-commit.lock" 2>/dev/null || true
 sync
