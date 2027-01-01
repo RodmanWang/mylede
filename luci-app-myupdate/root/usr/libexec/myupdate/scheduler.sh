@@ -20,8 +20,6 @@ ensure_runtime
 trap 'rm -f "$SERVICE_DIR/scheduler.pid" "$SERVICE_DIR/scheduler.pid.tmp"' EXIT
 trap 'exit 143' HUP INT TERM
 
-recover_stale_auto_transaction
-
 recover_stale_auto_transaction() {
 	AUTO_LOCK="$SERVICE_DIR/auto-upgrade.lock"
 	[ -d "$AUTO_LOCK" ] || return 0
@@ -108,6 +106,8 @@ recover_stale_task() {
 	# preserved last stage into an explicit error once the lock is gone.
 	logger -t myupdate "清理已退出任务留下的锁和状态"
 }
+
+recover_stale_auto_transaction
 
 process_manual_request() {
 	recover_stale_task
