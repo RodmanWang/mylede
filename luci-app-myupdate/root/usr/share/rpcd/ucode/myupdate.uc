@@ -434,6 +434,30 @@ function stop_task() {
 	if (status.state == 'upgrading' || status.state == 'resetting')
 		return { ok: false, error: status.state == 'resetting' ? '恢复出厂设置已经开始，不能停止；请勿断电或重启设备' : '升级任务已经进入 sysupgrade 阶段，不支持停止；请勿断电或重启设备' };
 
+	// An automatic upgrade spans several independent task.sh processes.
+	// Its lifecycle lock, not task.lock, determines whether stop must signal
+	// the transaction and preserve any queued manual request.
+	if (fs.access(SERVICE_RUNTIME + '/auto-upgrade.lock') === true) {
+		let gate = RUNTIME + '/upgrade-commit.lock';
+		if (fs.mkdir(gate, 0o700) !== true)
+			return { ok: false, error: '任务正在切换升级状态，请稍后重试停止操作' };
+		status = read_status();
+		if (status.state == 'upgrading' || status.state == 'resetting') {
+			fs.rmdir(gate);
+			return { ok: false, error: status.state == 'resetting' ?
+				'恢复出厂设置已经开始，不能停止；请勿断电或重启设备' :
+				'升级任务已经进入 sysupgrade 阶段，不支持停止；请勿断电或重启设备' };
+		}
+		if (fs.writefile(RUNTIME + '/cancel', 'user requested stop\\n') == null) {
+			let reason = fs.error() || '未知文件系统错误';
+			fs.rmdir(gate);
+			return { ok: false, error: '无法发送停止请求：' + reason };
+		}
+		fs.chmod(RUNTIME + '/cancel', 0o600);
+		fs.rmdir(gate);
+		return { ok: true, stopping: true, message: '已请求停止自动升级；当前阶段将在安全边界退出，已排队的手动任务会继续执行' };
+	}
+
 	remove_queued_request();
 	if (fs.access(LOCK) !== true) {
 		fs.unlink(RUNTIME + '/dispatch/action');
@@ -549,8 +573,24 @@ function start_task(action, tag, keep_config, keep_plugin) {
 			error = '无法设置任务请求权限：' + (fs.error() || '未知文件系统错误');
 		else if (error == null) {
 			stage = '原子发布任务请求';
-			if (fs.rename(temp_dir, REQUEST) !== true)
+			let auto_gate = false;
+			// Serialize manual request publication with the automatic
+			// transaction's final sysupgrade commit point.
+			if (fs.access(SERVICE_RUNTIME + '/auto-upgrade.lock') === true) {
+				if (fs.mkdir(RUNTIME + '/upgrade-commit.lock', 0o700) !== true)
+					error = '自动升级正在切换刷写状态，请稍后重试提交手动任务';
+				else {
+					auto_gate = true;
+					let latest = read_status();
+					if (latest.state == 'upgrading' || latest.state == 'resetting')
+						error = '自动升级已经进入不可逆阶段，暂时不能提交新任务';
+					else if (fs.access(REQUEST) === true)
+						error = '已有手动任务正在排队，请等待后台服务接管';
+				}
+			}
+			if (error == null && fs.rename(temp_dir, REQUEST) !== true)
 				error = '任务队列已被占用或无法发布请求：' + (fs.error() || '未知文件系统错误');
+			if (auto_gate) fs.rmdir(RUNTIME + '/upgrade-commit.lock');
 		}
 		if (error == null) {
 			temp_dir = null;
