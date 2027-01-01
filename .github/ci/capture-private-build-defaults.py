@@ -4,9 +4,9 @@ import re
 import sys
 from pathlib import Path
 
-if len(sys.argv) != 4:
-    raise SystemExit("usage: capture-private-build-defaults.py Config-images.in config_generate output.json")
-config_path, lan_path, output_path = map(Path, sys.argv[1:])
+if len(sys.argv) != 5:
+    raise SystemExit("usage: capture-private-build-defaults.py Config-images.in config_generate x86-Makefile output.json")
+config_path, lan_path, x86_makefile, output_path = map(Path, sys.argv[1:])
 lines = config_path.read_text(encoding="utf-8").splitlines()
 
 def upstream_default(symbol):
@@ -52,7 +52,13 @@ match = re.fullmatch(r'lan\) ipad=\$\{ipaddr:-"([^"]+)"\} ;;', lan_lines[0])
 if not match:
     raise SystemExit(f"Cannot parse upstream LAN default: {lan_lines[0]!r}")
 
+x86_text = x86_makefile.read_text(encoding="utf-8")
+kernel_matches = re.findall(r"(?m)^\s*KERNEL_PATCHVER\s*:?=\s*([0-9]+(?:\.[0-9]+)+)\s*(?:#.*)?$", x86_text)
+if len(kernel_matches) != 1:
+    raise SystemExit(f"Expected exactly one KERNEL_PATCHVER in {x86_makefile}, found {len(kernel_matches)}")
+
 data = {
+    "kernel_version": kernel_matches[0],
     "kernel_partsize_mib": upstream_default("TARGET_KERNEL_PARTSIZE"),
     "rootfs_partsize_mib": upstream_default("TARGET_ROOTFS_PARTSIZE"),
     "lan_ip": match.group(1),

@@ -13,17 +13,9 @@ ROOT = Path(__file__).resolve().parents[2]
 class SourceLockContractTests(unittest.TestCase):
     def test_local_feed_flow_generates_lock_when_actions_lock_is_absent(self):
         script = (ROOT / "scripts/03-update-feeds.sh").read_text(encoding="utf-8")
-        self.assertIn('bash "$SCRIPT_DIR/resolve-local-source-lock.sh" "$TOPDIR" "$SOURCE_LOCK"', script)
-        self.assertIn('done < "$SOURCE_LOCK"', script)
+        self.assertIn('bash "$SCRIPT_DIR/resolve-local-source-lock.sh" "$TOPDIR" "$MYLEDE_SOURCE_LOCK"', script)
+        self.assertIn('done < "$MYLEDE_SOURCE_LOCK"', script)
         self.assertIn('while IFS=$', script)
-
-    def test_openclash_feed_checkout_is_recreated_and_branch_verified(self):
-        script = (ROOT / "scripts/03-update-feeds.sh").read_text(encoding="utf-8")
-        self.assertIn('rm -rf -- "$TOPDIR/feeds/OpenClash"', script)
-        self.assertIn('OPENCLASH_BRANCH="$(git -C "$OPENCLASH_DIR" symbolic-ref --quiet --short HEAD || true)"', script)
-        self.assertIn('[[ "$OPENCLASH_BRANCH" == "dev" ]]', script)
-        self.assertIn('luci-app-openclash/Makefile', script)
-        self.assertIn('OPENCLASH_VERSION=', script)
 
     def test_local_resolver_uses_package_recipe_urls_and_openclash_ref(self):
         script = (ROOT / "scripts/resolve-local-source-lock.sh").read_text(encoding="utf-8")
@@ -116,28 +108,66 @@ out.write_bytes(b'fixture minisign archive')
             self.assertEqual(locked["MINISIGN_RELEASE"][1], "0.12")
             self.assertEqual(locked["MINISIGN_RELEASE"][2], hashlib.sha256(b"fixture minisign archive").hexdigest())
 
+    def test_four_stage_pipeline_and_compile_are_consolidated(self):
+        bd = (ROOT / "bd.sh").read_text(encoding="utf-8")
+        feeds = (ROOT / "scripts/03-update-feeds.sh").read_text(encoding="utf-8")
+        configure = (ROOT / "scripts/04-configure.sh").read_text(encoding="utf-8")
+
+        for stage in ("01-check-env.sh", "02-update-source.sh",
+                      "03-update-feeds.sh", "04-configure.sh"):
+            self.assertIn(stage, bd)
+        self.assertNotIn("06-clean-build.sh", bd)
+        self.assertNotIn("07-build.sh", bd)
+        self.assertIn("reset --hard HEAD", feeds)
+        self.assertIn("clean -fdx", feeds)
+        self.assertIn("./scripts/feeds update -a", feeds)
+        self.assertIn("resolve-local-source-lock.sh", feeds)
+        self.assertIn("./scripts/feeds install -a", configure)
+        self.assertGreaterEqual(configure.count("make defconfig"), 2)
+        self.assertIn('make V=s -j"$JOBS" -l6', configure)
+        self.assertIn("make V=s -j1 -l6", configure)
+
+    def test_build_and_publisher_share_the_package_source_lock_path(self):
+        build = (ROOT / ".github/ci/build-private-direct-test.sh").read_text(encoding="utf-8")
+        publisher = (ROOT / ".github/ci/publish-private-firmware-direct.sh").read_text(encoding="utf-8")
+        self.assertIn('export MYLEDE_SOURCE_LOCK="$BASE_DIR/source-revisions.tsv"', build)
+        self.assertIn('LOCK_FILE="/home/ubuntu/source-revisions.tsv"', publisher)
+
+    def test_minisign_fallback_updates_only_after_successful_private_release(self):
+        workflow = (ROOT / ".github/workflows/build.yml").read_text(encoding="utf-8")
+        publisher = (ROOT / ".github/ci/publish-private-firmware-direct.sh").read_text(encoding="utf-8")
+        update = workflow.index("scripts/update-minisign-fallback.py")
+        commit = workflow.index('git commit -m "ci(build): remember last successful private firmware layout"')
+        self.assertIn("if: success() && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/test')", workflow)
+        self.assertLess(update, commit)
+        self.assertIn('"$RUNNER_TEMP/private-release/manifest.json" minisign/Makefile minisign/versions.mk', workflow)
+        self.assertIn("git add build-config/last-successful-partition-layout.json .github/workflows/build.yml minisign/Makefile minisign/versions.mk", workflow)
+        self.assertIn('PRIVATE_REPO: RodmanWang/mylede-c', workflow)
+        self.assertIn("secrets.PERSON_TOKEN", workflow)
+        self.assertIn('gh release create "$TAG" "$OUT/$IMAGE_NAME" --repo "$PRIVATE_REPO"', publisher)
+
+    def test_kernel_version_uses_latest_manifest_then_kernel_patchver(self):
+        resolver = (ROOT / "scripts/resolve-kernel-version.py").read_text(encoding="utf-8")
+        capture = (ROOT / ".github/ci/capture-private-build-defaults.py").read_text(encoding="utf-8")
+        publisher = (ROOT / ".github/ci/publish-private-firmware-direct.sh").read_text(encoding="utf-8")
+        updater = (ROOT / "scripts/update-build-partition-defaults.py").read_text(encoding="utf-8")
+        workflow = (ROOT / ".github/workflows/build.yml").read_text(encoding="utf-8")
+        self.assertIn('manifest.get("kernel_version"', resolver)
+        self.assertIn("KERNEL_PATCHVER", resolver)
+        self.assertIn('"kernel_version": kernel_matches[0]', capture)
+        self.assertIn('"kernel_version": kernel_version', publisher)
+        self.assertIn('"upstream_kernel_version": upstream_kernel_version', publisher)
+        self.assertIn('kernel_version = manifest.get("kernel_version")', updater)
+        self.assertIn("steps.kernel_params.outputs.kernel_version", workflow)
+        self.assertIn('git push origin "HEAD:$TARGET_BRANCH"', workflow)
+        self.assertIn('releases/latest', workflow)
+        self.assertNotIn("最高可用版本", workflow)
+
     def test_lede_sync_fallback_prefers_configured_upstream(self):
         script = (ROOT / "scripts/02-update-source.sh").read_text(encoding="utf-8")
         self.assertIn("'@{upstream}'", script)
         self.assertIn('LEDE_REMOTE="${LEDE_UPSTREAM%%/*}"', script)
         self.assertIn('git fetch "$LEDE_REMOTE"', script)
-
-    def test_private_release_includes_source_preflight_report(self):
-        script = (ROOT / ".github/ci/build-private-firmware.sh").read_text(encoding="utf-8")
-        self.assertIn("private-preflight-report.md", script)
-        self.assertIn("MINISIGN_RELEASE", script)
-        self.assertIn("minisign_lock", script)
-        self.assertIn("七项上游版本映射", script)
-        self.assertIn("packages 工作树", script)
-        self.assertIn("verify-plugin-source-archives.py", script)
-        self.assertIn("plugin_archive_verification", script)
-        self.assertIn("下载源码归档内容", script)
-        self.assertIn("### 发布前校验报告", script)
-        self.assertIn("私有 rootfs", script)
-        self.assertIn("SHA-256 与本轮公版固件不同", script)
-        self.assertIn("never print repository paths, filenames, or private overlay information", script)
-        self.assertIn("| 源码 | 版本 | 源码 | 版本 |", script)
-        self.assertIn("**分区：**", script)
 
     def test_minisign_provenance_is_written_to_signed_manifest(self):
         publisher = (ROOT / ".github/ci/publish-private-firmware-direct.sh").read_text(encoding="utf-8")

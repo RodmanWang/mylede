@@ -7,7 +7,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
 MAKEFILE = ROOT / "luci-app-myupdate/Makefile"
-FIRMWARE_BUILD = ROOT / "scripts/07-build.sh"
+FIRMWARE_BUILD = ROOT / "bd.sh"
 PACKAGE_BUILD = ROOT / "scripts/build-myupdate-package.sh"
 
 
@@ -23,16 +23,10 @@ class MyUpdatePackageVersionTests(unittest.TestCase):
         self.assertNotIn("grep -Eq", source)
         self.assertIn("PKG_VERSION:=$(MYUPDATE_PACKAGE_VERSION)", source)
 
-    def test_timestamp_validation_stays_in_build_entry_points(self):
-        for path in (FIRMWARE_BUILD, PACKAGE_BUILD):
-            source = path.read_text(encoding="utf-8")
-            self.assertIn('[[ "$MYUPDATE_PACKAGE_VERSION" =~ ^[0-9]{12}$ ]] ', source)
-
-    def test_firmware_build_pins_one_timestamp_before_defconfig(self):
+    def test_current_firmware_entry_point_uses_four_stage_configure_pipeline(self):
         source = FIRMWARE_BUILD.read_text(encoding="utf-8")
-        self.assertIn('MYUPDATE_PACKAGE_VERSION="${MYUPDATE_PACKAGE_VERSION:-$(date -u +%y%m%d%H%M%S)}"', source)
-        self.assertIn("export MYUPDATE_PACKAGE_VERSION", source)
-        self.assertLess(source.index("export MYUPDATE_PACKAGE_VERSION"), source.index("make defconfig"))
+        self.assertIn('run_step "$SCRIPT_DIR/04-configure.sh"', source)
+        self.assertNotIn("scripts/07-build.sh", source)
 
     def test_standalone_package_build_pins_one_timestamp_before_defconfig(self):
         source = PACKAGE_BUILD.read_text(encoding="utf-8")

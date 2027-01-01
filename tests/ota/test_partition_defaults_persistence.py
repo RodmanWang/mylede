@@ -21,6 +21,11 @@ class PartitionDefaultsPersistenceTests(unittest.TestCase):
             "on:\n"
             "  workflow_dispatch:\n"
             "    inputs:\n"
+            "      kernel_version:\n"
+            "        description: old kernel hint\n"
+            "        type: string\n"
+            "        required: false\n"
+            "        default: ''\n"
             "      kernel_partsize:\n"
             "        description: old kernel hint\n"
             "        type: string\n"
@@ -54,6 +59,8 @@ class PartitionDefaultsPersistenceTests(unittest.TestCase):
             "schema_version": 2,
             "tag": "mylede-v-test",
             "version": "test-version",
+            "kernel_version": "7.3",
+            "upstream_kernel_version": "6.18",
             "lan_address": {
                 "address": "192.168.23.1",
                 "upstream_default": "192.168.1.1",
@@ -74,6 +81,8 @@ class PartitionDefaultsPersistenceTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
 
         state = json.loads(self.state.read_text(encoding="utf-8"))
+        self.assertEqual(state["kernel_version"], "7.3")
+        self.assertEqual(state["upstream_kernel_version"], "6.18")
         self.assertEqual(state["kernel_partsize_mib"], 384)
         self.assertEqual(state["rootfs_partsize_mib"], 6144)
         self.assertEqual(state["upstream_defaults_mib"], {
@@ -83,6 +92,9 @@ class PartitionDefaultsPersistenceTests(unittest.TestCase):
         self.assertEqual(state["manifest_tag"], "mylede-v-test")
 
         workflow = self.workflow.read_text(encoding="utf-8")
+        self.assertIn("        default: '7.3'\n", workflow)
+        self.assertIn("当前上次成功构建值：7.3", workflow)
+        self.assertIn("当前 x86 默认值：6.18", workflow)
         self.assertIn("        default: '384'\n", workflow)
         self.assertIn("        default: '6144'\n", workflow)
         self.assertIn("        default: '192.168.23.1'\n", workflow)

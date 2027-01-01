@@ -16,6 +16,13 @@ def main() -> None:
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     layout = manifest.get("partition_layout") or {}
     upstream = layout.get("upstream_defaults_mib") or {}
+    kernel_version = manifest.get("kernel_version")
+    upstream_kernel_version = manifest.get("upstream_kernel_version")
+    version_pattern = re.compile(r"[0-9]+(?:\.[0-9]+)+")
+    if not isinstance(kernel_version, str) or not version_pattern.fullmatch(kernel_version):
+        raise SystemExit("Manifest kernel_version is missing or invalid; refusing to update defaults")
+    if not isinstance(upstream_kernel_version, str) or not version_pattern.fullmatch(upstream_kernel_version):
+        raise SystemExit("Manifest upstream_kernel_version is missing or invalid; refusing to update defaults")
     fields = {
         "kernel_partsize_mib": layout.get("kernel_partsize_mib"),
         "rootfs_partsize_mib": layout.get("rootfs_partsize_mib"),
@@ -32,13 +39,6 @@ def main() -> None:
         raise SystemExit("Only signed Manifest schema v2 can update persistent defaults")
     if layout.get("uses_boot_part") is not True:
         raise SystemExit("Manifest does not declare x86 boot-part; refusing to update defaults")
-
-    kernel_version = manifest.get("kernel_version")
-    if kernel_version is not None and (
-        not isinstance(kernel_version, str)
-        or not re.fullmatch(r"[0-9]+(?:\.[0-9]+)+", kernel_version)
-    ):
-        raise SystemExit("Manifest kernel_version is invalid; refusing to update defaults")
 
     lan = manifest.get("lan_address")
     if lan is None:
@@ -70,7 +70,6 @@ def main() -> None:
         "schema_version": 1,
         "kernel_partsize_mib": fields["kernel_partsize_mib"],
         "rootfs_partsize_mib": fields["rootfs_partsize_mib"],
-        **({"kernel_version": kernel_version} if kernel_version else {}),
         "upstream_defaults_mib": {
             "kernel_partsize": fields["upstream_kernel"],
             "rootfs_partsize": fields["upstream_rootfs"],
@@ -78,6 +77,8 @@ def main() -> None:
         "manifest_tag": manifest.get("tag"),
         "manifest_version": manifest.get("version"),
         "manifest_schema_version": manifest.get("schema_version"),
+        "kernel_version": kernel_version,
+        "upstream_kernel_version": upstream_kernel_version,
     }
     state_path.write_text(
         json.dumps(state, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
@@ -171,6 +172,10 @@ def main() -> None:
         return text[:match.start()] + block + text[block_end:]
 
     dispatch_defaults = {
+        "kernel_version": (
+            kernel_version,
+            f"固件 Linux 内核版本；当前上次成功构建值：{kernel_version}；留空时沿用上次成功 Manifest 记录；无历史记录时采用 LEDE 源码默认值（当前 x86 默认值：{upstream_kernel_version}）",
+        ),
         "kernel_partsize": (
             str(fields["kernel_partsize_mib"]),
             f"内核分区大小（MiB）；当前上次成功构建值：{fields['kernel_partsize_mib']} MiB；留空时沿用上次成功 Manifest 记录；无历史记录时采用 LEDE 源码默认值（当前 x86 默认值：{fields['upstream_kernel']} MiB）",
@@ -184,19 +189,14 @@ def main() -> None:
             f"自定义 LAN 地址（仅 RFC1918 私有 IPv4 有效）；当前上次成功构建值：{parsed_lan}；留空时沿用上次成功 Manifest 记录；无历史记录时采用 LEDE 源码默认值（当前默认值：{parsed_upstream}）",
         ),
     }
-    if kernel_version:
-        dispatch_defaults["kernel_version"] = (
-            kernel_version,
-            f"固件 Linux 内核版本；当前上次成功构建值：{kernel_version}；留空时自动选择本次 LEDE x86 目录中最高可用版本；也可手动指定其他可用版本",
-        )
     for input_name, (value, description) in dispatch_defaults.items():
         workflow = update_dispatch_default(workflow, input_name, value)
         workflow = update_dispatch_description(workflow, input_name, description)
     workflow_path.write_text(workflow, encoding="utf-8")
 
     print(
-        "Persisted next build defaults: kernel={} MiB, rootfs={} MiB, Linux kernel={}".format(
-            fields["kernel_partsize_mib"], fields["rootfs_partsize_mib"], kernel_version or "unchanged"
+        "Persisted next build defaults: Linux kernel={}, kernel partition={} MiB, rootfs={} MiB".format(
+            kernel_version, fields["kernel_partsize_mib"], fields["rootfs_partsize_mib"]
         )
     )
     print(

@@ -1,10 +1,10 @@
-name: MyLEDE Build
+name: MyLEDE 私人固件编译与签名发布
 
 on:
   workflow_dispatch:
     inputs:
       kernel_version:
-        description: 固件 Linux 内核版本；当前上次成功构建值：7.3；留空时自动选择本次 LEDE x86 目录中最高可用版本；也可手动指定其他可用版本
+        description: 固件 Linux 内核版本；当前上次成功构建值：7.3；留空时沿用上次成功 Manifest 记录；无历史记录时采用 LEDE 源码默认值（当前 x86 默认值：6.18）
         type: string
         required: false
         default: '7.3'
@@ -24,8 +24,8 @@ on:
         required: false
         default: '192.168.23.1'
 
- # schedule:
-  #- cron: "35 22 * * *"
+  schedule:
+    - cron: "35 10 * * *"
 
 permissions:
   contents: read
@@ -40,7 +40,6 @@ jobs:
     env:
       PRIVATE_REPO: RodmanWang/mylede-c
       GH_TOKEN: ${{ secrets.PERSON_TOKEN }}
-      KERNEL_VERSION: ${{ inputs.kernel_version }}
       NPM_CONFIG_FUND: 'false'
       NPM_CONFIG_AUDIT: 'false'
 
@@ -62,12 +61,57 @@ jobs:
           python3 tests/ci/test_source_lock_contract.py -v
           python3 tests/ci/test_toolchain_cache.py -v
           python3 tests/ci/test_update_build_partition_defaults.py -v
+          python3 tests/ci/test_resolve_kernel_version.py -v
+          python3 tests/ci/test_openclash_package_selection.py -v
+          python3 tests/ci/test_x86_partition_default_validation.py -v
           sh -n luci-app-myupdate/root/usr/libexec/myupdate/task.sh
           sh -n luci-app-myupdate/root/usr/libexec/myupdate/verify-manifest.sh
           sh -n luci-app-myupdate/root/usr/libexec/myupdate/check-partition-layout.sh
           sh -n luci-app-myupdate/root/usr/libexec/myupdate/extract-release-metadata.sh
           bash tests/ota/test_partition_layout.sh
           sh tests/ota/test_release_metadata.sh
+
+      - name: 解析本次构建分区与 LAN 参数
+        id: build_params
+        env:
+          REQUESTED_KERNEL_PARTSIZE: ${{ inputs.kernel_partsize }}
+          REQUESTED_ROOTFS_PARTSIZE: ${{ inputs.rootfs_partsize }}
+          REQUESTED_LAN_IP: ${{ inputs.lan_ip }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import ipaddress
+          import json
+          import os
+          from pathlib import Path
+
+          def read_json(path):
+              try:
+                  return json.loads(Path(path).read_text(encoding="utf-8"))
+              except (OSError, json.JSONDecodeError):
+                  return {}
+
+          partition = read_json("build-config/last-successful-partition-layout.json")
+          lan_state = read_json("build-config/last-successful-lan-address.json")
+          kernel = os.environ.get("REQUESTED_KERNEL_PARTSIZE", "").strip() or str(partition.get("kernel_partsize_mib") or 256)
+          rootfs = os.environ.get("REQUESTED_ROOTFS_PARTSIZE", "").strip() or str(partition.get("rootfs_partsize_mib") or 4096)
+          lan = os.environ.get("REQUESTED_LAN_IP", "").strip() or str(lan_state.get("lan_ip") or "192.168.23.1")
+          if not kernel.isdigit() or int(kernel) <= 0:
+              raise SystemExit("Kernel 分区大小必须是正整数 MiB。")
+          if not rootfs.isdigit() or int(rootfs) <= 0:
+              raise SystemExit("Rootfs 分区大小必须是正整数 MiB。")
+          try:
+              address = ipaddress.IPv4Address(lan)
+          except ipaddress.AddressValueError as error:
+              raise SystemExit(f"LAN 地址不是有效 IPv4：{error}") from error
+          private_networks = tuple(ipaddress.ip_network(item) for item in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"))
+          if not any(address in network for network in private_networks) or address.packed[-1] in (0, 255):
+              raise SystemExit("LAN 地址必须是 RFC1918 私有 IPv4，且主机位不能为 .0 或 .255。")
+          print(f"kernel_partsize={int(kernel)}")
+          print(f"rootfs_partsize={int(rootfs)}")
+          print(f"lan_ip={address}")
+          PY
 
       - name: 清理 Runner 磁盘空间
         uses: endersonmenezes/free-disk-space@v4
@@ -101,15 +145,6 @@ jobs:
       - name: 准备 MyLEDE 工作目录
         run: bash .github/ci/prepare-workspace.sh
 
-      - name: 恢复 LEDE 下载缓存
-        id: firmware_dl_cache
-        uses: actions/cache/restore@v6
-        with:
-          path: /home/ubuntu/dl
-          key: lede-dl-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}-full
-          restore-keys: |
-            lede-dl-${{ runner.os }}-
-
       - name: 克隆全新的 LEDE 上游源码
         shell: bash
         run: |
@@ -119,110 +154,56 @@ jobs:
           echo "使用 LEDE 上游分支：${LEDE_REF#refs/heads/}"
           LEDE_REF="$LEDE_REF" bash .github/ci/clone-pinned-lede.sh
 
-      - name: 读取本次 LEDE 源码的原始分区与 LAN 默认值
-        shell: bash
-        run: |
-          set -Eeuo pipefail
-          python3 .github/ci/capture-private-build-defaults.py \
-            /home/ubuntu/lede/config/Config-images.in \
-            /home/ubuntu/lede/package/base-files/files/bin/config_generate \
-            "$RUNNER_TEMP/private-direct-upstream-defaults.json"
-
-      - name: 解析本次构建分区与 LAN 参数
-        id: build_params
+      - name: 解析固件内核版本（手动输入 > 上次成功 Manifest > LEDE KERNEL_PATCHVER）
+        id: kernel_params
         env:
-          REQUESTED_KERNEL_PARTSIZE: ${{ inputs.kernel_partsize }}
-          REQUESTED_ROOTFS_PARTSIZE: ${{ inputs.rootfs_partsize }}
-          REQUESTED_LAN_IP: ${{ inputs.lan_ip }}
+          REQUESTED_KERNEL_VERSION: ${{ inputs.kernel_version }}
         shell: bash
         run: |
           set -Eeuo pipefail
-          python3 - <<'PY' >> "$GITHUB_OUTPUT"
-          import ipaddress
-          import json
-          import os
+          RELEASE_JSON="$RUNNER_TEMP/last-successful-release.json"
+          LAST_MANIFEST="$RUNNER_TEMP/last-successful-manifest.json"
+          if gh api "repos/$PRIVATE_REPO/releases/latest" > "$RELEASE_JSON" 2> "$RUNNER_TEMP/latest-release-error.log"; then
+            python3 - "$RELEASE_JSON" "$LAST_MANIFEST" <<'PY'
+          import base64, json, sys
           from pathlib import Path
-
-          def read_json(path):
-              try:
-                  return json.loads(Path(path).read_text(encoding="utf-8"))
-              except (OSError, json.JSONDecodeError):
-                  return {}
-
-          partition = read_json("build-config/last-successful-partition-layout.json")
-          lan_state = read_json("build-config/last-successful-lan-address.json")
-          upstream = read_json(os.path.join(os.environ["RUNNER_TEMP"], "private-direct-upstream-defaults.json"))
-
-          def positive_int(value):
-              return value if isinstance(value, int) and not isinstance(value, bool) and value > 0 else None
-
-          kernel_saved = positive_int(partition.get("kernel_partsize_mib"))
-          rootfs_saved = positive_int(partition.get("rootfs_partsize_mib"))
-          kernel_upstream = positive_int(upstream.get("kernel_partsize_mib"))
-          rootfs_upstream = positive_int(upstream.get("rootfs_partsize_mib"))
-          if kernel_upstream is None or rootfs_upstream is None:
-              raise SystemExit("无法读取本次 LEDE 源码的有效分区默认值。")
-
-          kernel = os.environ.get("REQUESTED_KERNEL_PARTSIZE", "").strip() or str(kernel_saved or kernel_upstream)
-          rootfs = os.environ.get("REQUESTED_ROOTFS_PARTSIZE", "").strip() or str(rootfs_saved or rootfs_upstream)
-          lan_saved = lan_state.get("lan_ip")
-          try:
-              lan_saved = str(ipaddress.IPv4Address(lan_saved))
-          except (ipaddress.AddressValueError, TypeError):
-              lan_saved = ""
-          private_networks = tuple(ipaddress.ip_network(item) for item in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"))
-
-          lan_upstream = str(upstream.get("lan_ip", ""))
-          try:
-              upstream_address = ipaddress.IPv4Address(lan_upstream)
-          except ipaddress.AddressValueError as error:
-              raise SystemExit(f"LEDE 上游 LAN 默认值无效：{error}") from error
-          if not any(upstream_address in network for network in private_networks) or upstream_address.packed[-1] in (0, 255):
-              raise SystemExit("LEDE 上游 LAN 默认值不是可用的 RFC1918 主机地址。")
-
-          lan = os.environ.get("REQUESTED_LAN_IP", "").strip() or lan_saved or str(upstream_address)
-          if not kernel.isdigit() or int(kernel) <= 0:
-              raise SystemExit("Kernel 分区大小必须是正整数 MiB。")
-          if not rootfs.isdigit() or int(rootfs) <= 0:
-              raise SystemExit("Rootfs 分区大小必须是正整数 MiB。")
-          try:
-              address = ipaddress.IPv4Address(lan)
-          except ipaddress.AddressValueError as error:
-              raise SystemExit(f"LAN 地址不是有效 IPv4：{error}") from error
-          if not any(address in network for network in private_networks) or address.packed[-1] in (0, 255):
-              raise SystemExit("LAN 地址必须是 RFC1918 私有 IPv4，且主机位不能为 .0 或 .255。")
-          print(f"kernel_partsize={int(kernel)}")
-          print(f"rootfs_partsize={int(rootfs)}")
-          print(f"lan_ip={address}")
+          release = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+          body = release.get("body") or ""
+          marker = "manifest.json.base64:"
+          values = [line[len(marker):].strip() for line in body.splitlines() if line.startswith(marker)]
+          if len(values) != 1:
+              raise SystemExit("Latest private Release does not contain exactly one embedded OTA Manifest.")
+          Path(sys.argv[2]).write_bytes(base64.b64decode(values[0], validate=True))
           PY
+          else
+            if ! grep -q 'HTTP 404' "$RUNNER_TEMP/latest-release-error.log"; then
+              cat "$RUNNER_TEMP/latest-release-error.log" >&2
+              exit 1
+            fi
+            echo "私有仓库尚无已发布 Release，使用持久化状态或 LEDE KERNEL_PATCHVER。"
+          fi
+          python3 scripts/resolve-kernel-version.py \
+            "${GITHUB_WORKSPACE}/build-config/last-successful-partition-layout.json" \
+            /home/ubuntu/lede/target/linux/x86 \
+            "$REQUESTED_KERNEL_VERSION" \
+            "$LAST_MANIFEST" >> "$GITHUB_OUTPUT"
+          {
+            echo "### 内核版本解析"
+            echo "- 本次采用：$(sed -n 's/^kernel_version=//p' "$GITHUB_OUTPUT" | tail -n 1)"
+            echo "- 采用来源：$(sed -n 's/^kernel_version_source=//p' "$GITHUB_OUTPUT" | tail -n 1)"
+            echo "- 当前 LEDE KERNEL_PATCHVER 默认值：$(sed -n 's/^upstream_kernel_version=//p' "$GITHUB_OUTPUT" | tail -n 1)"
+            echo "- 来源优先级：手动输入 > 上次成功 Manifest > LEDE KERNEL_PATCHVER。"
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: 私库配置提前注入并独立完整编译
         id: private_build
         env:
+          KERNEL_VERSION: ${{ steps.kernel_params.outputs.kernel_version }}
           KERNEL_PARTSIZE: ${{ steps.build_params.outputs.kernel_partsize }}
           ROOTFS_PARTSIZE: ${{ steps.build_params.outputs.rootfs_partsize }}
           LAN_IP: ${{ steps.build_params.outputs.lan_ip }}
         shell: bash
         run: bash .github/ci/build-private-direct-test.sh
-
-      - name: 保存 LEDE host tools 与交叉工具链缓存
-        if: success() && steps.private_build.outputs.cache_staged == 'true'
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ secrets.PERSON_TOKEN }}
-          TOOLCHAIN_CACHE_TAG: ${{ steps.private_build.outputs.cache_tag }}
-          TOOLCHAIN_CACHE_ASSET: ${{ steps.private_build.outputs.asset }}
-          TOOLCHAIN_CACHE_ARCHIVE: ${{ runner.temp }}/${{ steps.private_build.outputs.asset }}
-        shell: bash
-        run: python3 .github/ci/lede-toolchain-cache.py publish
-
-      - name: 保存本次 LEDE 下载缓存
-        if: success() && steps.private_build.outcome == 'success'
-        uses: actions/cache/save@v6
-        continue-on-error: true
-        with:
-          path: /home/ubuntu/dl
-          key: lede-dl-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}-full
 
       - name: 构建锁定版本 Minisign、签名 OTA Manifest 并发布私库固件
         env:
@@ -232,20 +213,13 @@ jobs:
           KERNEL_PARTSIZE: ${{ steps.build_params.outputs.kernel_partsize }}
           ROOTFS_PARTSIZE: ${{ steps.build_params.outputs.rootfs_partsize }}
           LAN_IP: ${{ steps.build_params.outputs.lan_ip }}
+          KERNEL_VERSION: ${{ steps.private_build.outputs.kernel_version }}
+          UPSTREAM_KERNEL_VERSION: ${{ steps.private_build.outputs.upstream_kernel_version }}
         shell: bash
         run: bash .github/ci/publish-private-firmware-direct.sh
 
-      - name: 发布成功后清理 GitHub Actions 历史与旧固件
-        if: success()
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ secrets.PERSON_TOKEN }}
-          PRIVATE_REPO: RodmanWang/mylede-c
-        shell: bash
-        run: bash .github/ci/cleanup-github-history.sh
-
-      - name: 保存成功发布的分区默认值与 Minisign 托底版本
-        if: success() && github.ref == 'refs/heads/main'
+      - name: 保存成功发布的分区默认值、LAN 地址与 Minisign 上游托底版本
+        if: success() && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/test')
         shell: bash
         run: |
           set -Eeuo pipefail
@@ -253,17 +227,18 @@ jobs:
             "$RUNNER_TEMP/private-release/manifest.json" \
             build-config/last-successful-partition-layout.json \
             .github/workflows/build.yml
-          python3 scripts/update-minisign-fallback.py \
-            "$RUNNER_TEMP/private-release/manifest.json" minisign/Makefile minisign/versions.mk
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          python3 scripts/update-minisign-fallback.py \
+            "$RUNNER_TEMP/private-release/manifest.json" minisign/Makefile minisign/versions.mk
           git add build-config/last-successful-partition-layout.json .github/workflows/build.yml minisign/Makefile minisign/versions.mk
           git add build-config/last-successful-lan-address.json
           if ! git diff --cached --quiet; then
             git commit -m "ci(build): remember last successful private firmware layout"
-            git fetch origin main
-            git rebase origin/main
-            git push origin HEAD:main
+            TARGET_BRANCH="$GITHUB_REF_NAME"
+            git fetch origin "$TARGET_BRANCH"
+            git rebase "origin/$TARGET_BRANCH"
+            git push origin "HEAD:$TARGET_BRANCH"
           else
             echo "成功发布的分区参数与持久化默认值相同，无需更新。"
           fi

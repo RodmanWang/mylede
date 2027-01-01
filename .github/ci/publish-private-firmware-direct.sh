@@ -2,13 +2,13 @@
 set -Eeuo pipefail
 set +x
 umask 077
-for name in GITHUB_WORKSPACE RUNNER_TEMP GH_TOKEN MINISIGN_SECRET_KEY PRIVATE_REPO PRIVATE_VERSION PRIVATE_CONFIG_COMMIT KERNEL_PARTSIZE ROOTFS_PARTSIZE LAN_IP; do
+for name in GITHUB_WORKSPACE RUNNER_TEMP GH_TOKEN MINISIGN_SECRET_KEY PRIVATE_REPO PRIVATE_VERSION PRIVATE_CONFIG_COMMIT KERNEL_PARTSIZE ROOTFS_PARTSIZE LAN_IP KERNEL_VERSION UPSTREAM_KERNEL_VERSION; do
   [[ -n "$(printenv "$name" || true)" ]] || { echo "::error::缺少环境变量：$name" >&2; exit 1; }
 done
 TOPDIR=/home/ubuntu/lede
 TARGET_DIR="$TOPDIR/bin/targets/x86/64"
 IMAGE="$TARGET_DIR/openwrt-x86-64-generic-squashfs-combined-efi.img.gz"
-LOCK_FILE="$RUNNER_TEMP/private-direct-source-lock.tsv"
+LOCK_FILE="/home/ubuntu/source-revisions.tsv"
 DEFAULTS_FILE="$RUNNER_TEMP/private-direct-upstream-defaults.json"
 OUT="$RUNNER_TEMP/private-release"
 KEY_FILE="$RUNNER_TEMP/private-minisign.key"
@@ -90,14 +90,19 @@ for key in ("KERNEL", "ROOTFS"):
     if config[key] != requested:
         raise SystemExit(f"Final .config {key} partition {config[key]} != requested {requested}")
 makefile = target_makefile.read_text(encoding="utf-8")
-kernel_versions = re.findall(r"(?m)^KERNEL_PATCHVER\s*:?=\s*([0-9]+(?:\.[0-9]+)+)\s*$", makefile)
-if len(kernel_versions) != 1:
-    raise SystemExit(f"Expected exactly one selected KERNEL_PATCHVER, got {kernel_versions!r}")
-kernel_version = kernel_versions[0]
 features = re.search(r"(?m)^FEATURES\s*[:+?]=\s*(.*)$", makefile)
 if not features or "boot-part" not in features.group(1).split():
     raise SystemExit("x86 target does not enable boot-part")
 defaults = json.loads(defaults_path.read_text(encoding="utf-8"))
+kernel_version = os.environ["KERNEL_VERSION"].strip()
+upstream_kernel_version = os.environ["UPSTREAM_KERNEL_VERSION"].strip()
+version_pattern = r"[0-9]+(?:\.[0-9]+)+"
+if not re.fullmatch(version_pattern, kernel_version):
+    raise SystemExit(f"Invalid selected kernel version: {kernel_version!r}")
+if not re.fullmatch(version_pattern, upstream_kernel_version):
+    raise SystemExit(f"Invalid upstream KERNEL_PATCHVER: {upstream_kernel_version!r}")
+if defaults.get("kernel_version") != upstream_kernel_version:
+    raise SystemExit("Captured upstream KERNEL_PATCHVER does not match build metadata")
 for name in ("kernel_partsize_mib", "rootfs_partsize_mib"):
     if not isinstance(defaults.get(name), int) or defaults[name] <= 0:
         raise SystemExit(f"Invalid upstream default: {name}")
@@ -123,12 +128,14 @@ tag = "mylede-v" + version
 minisign = rows["MINISIGN_RELEASE"]
 meta = {
     "version": version, "tag": tag,
-    "kernel_version": kernel_version,
     "lede_commit": rows["LEDE"]["commit"], "lede_ref": rows["LEDE"]["ref"],
-    "mylede_commit": os.environ["GITHUB_SHA"], "private_config_commit": os.environ["PRIVATE_CONFIG_COMMIT"],
+    "mylede_commit": os.environ["GITHUB_SHA"], "mylede_repo": os.environ["GITHUB_REPOSITORY"],
+    "private_config_commit": os.environ["PRIVATE_CONFIG_COMMIT"], "private_config_repo": os.environ["PRIVATE_REPO"],
     "sources": {label: rows[key]["commit"] for label, key in required.items() if label != "lede"},
     "source_repositories": source_repositories,
     "minisign_release": {"url": minisign["url"], "version": minisign["ref"], "sha256": minisign["commit"]},
+    "kernel_version": kernel_version,
+    "upstream_kernel_version": upstream_kernel_version,
     "partition_layout": {
         "kernel_partsize_mib": config["KERNEL"], "rootfs_partsize_mib": config["ROOTFS"],
         "uses_boot_part": True,
@@ -143,9 +150,10 @@ meta = {
 }
 manifest = {
     "schema_version": 2, "version": version, "tag": tag, "channel": "stable",
-    "kernel_version": kernel_version,
     "sources": sources, "source_repositories": source_repositories,
     "minisign_release": meta["minisign_release"],
+    "kernel_version": meta["kernel_version"],
+    "upstream_kernel_version": meta["upstream_kernel_version"],
     "partition_layout": meta["partition_layout"], "lan_address": meta["lan_address"],
     "compatibility": {"target": "x86", "subtarget": "64", "arch": "x86_64", "device_policy": "target", "devices": []},
     "image": {"asset": image.name, "sha256": digest, "size": image.stat().st_size},
@@ -189,22 +197,22 @@ python3 "$GITHUB_WORKSPACE/tests/ota/validate_release.py" "$OUT/manifest.json" "
 VERSION="$PRIVATE_VERSION"
 TAG="mylede-v$VERSION"
 python3 - "$OUT/build-meta.json" "$OUT/release-notes.md" <<'PY'
-import json, sys
+import json, os, sys
 from pathlib import Path
 meta = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
 lines = [
     "# MyLEDE x86-64 个人配置固件", "",
     f"- 固件版本：{meta['version']}",
-    f"- MyLEDE workflow commit：[{meta['mylede_commit'][:7]}](https://github.com/RodmanWang/mylede/commit/{meta['mylede_commit']})",
-    f"- 私库配置提交：[{meta['private_config_commit'][:7]}](https://github.com/{os.environ['PRIVATE_REPO']}/commit/{meta['private_config_commit']})",
-    f"- LEDE：[{meta['lede_commit'][:7]}]({meta['source_repositories']['lede']['url']}/commit/{meta['lede_commit']})",
+    f"- MyLEDE 配置提交：[{meta['mylede_commit'][:7]}](https://github.com/{meta['mylede_repo']}/commit/{meta['mylede_commit']})",
+    f"- 私库配置提交：[{meta['private_config_commit'][:7]}](https://github.com/{meta['private_config_repo']}/commit/{meta['private_config_commit']})",
     f"- LAN 地址：{meta['lan_address']['address']}",
+    f"- 内核版本：{meta['kernel_version']}（LEDE KERNEL_PATCHVER 默认：{meta['upstream_kernel_version']}）",
     f"- 分区：Kernel {meta['partition_layout']['kernel_partsize_mib']} MiB / Rootfs {meta['partition_layout']['rootfs_partsize_mib']} MiB",
     "", "### 源码锁定",
 ]
 for name, source in meta["source_repositories"].items():
     lines.append(f"- {name}: [{source['commit'][:7]}]({source['url']}/commit/{source['commit']})")
-lines += ["", f"- Minisign：[{meta['minisign_release']['version']}]({meta['minisign_release']['url']}/releases/tag/{meta['minisign_release']['version']})（SHA-256 {meta['minisign_release']['sha256']}）", ""]
+lines += ["", f"- Minisign：[{meta['minisign_release']['version']}](https://github.com/jedisct1/minisign/releases/tag/{meta['minisign_release']['version']})", ""]
 Path(sys.argv[2]).write_text("\n".join(lines), encoding="utf-8")
 PY
 MANIFEST_B64="$(base64 < "$OUT/manifest.json" | tr -d '\n')"
