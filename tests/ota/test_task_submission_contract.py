@@ -62,6 +62,26 @@ class TaskSubmissionContractTests(unittest.TestCase):
         self.assertLess(TASK.rindex("cancel_if_requested"),
                         TASK.rindex("write_status upgrading"))
 
+    def test_auto_upgrade_is_a_single_cancellable_transaction(self):
+        self.assertIn("auto-upgrade.lock", SCHEDULER)
+        self.assertIn("auto_upgrade_checkpoint()", SCHEDULER)
+        self.assertIn('MYUPDATE_AUTO_TRANSACTION=1 "$TASK_SCRIPT" check', SCHEDULER)
+        self.assertIn('MYUPDATE_AUTO_TRANSACTION=1 "$TASK_SCRIPT" download ""', SCHEDULER)
+        self.assertIn('MYUPDATE_AUTO_TRANSACTION=1 "$TASK_SCRIPT" upgrade', SCHEDULER)
+        self.assertIn("MYUPDATE_AUTO_TRANSACTION", TASK)
+        self.assertIn("检测到手动任务排队，自动升级已让出执行权", TASK)
+        self.assertIn('if [ "${MYUPDATE_AUTO_TRANSACTION:-0}" != 1 ]; then', TASK)
+
+    def test_manual_requests_preempt_auto_transaction_but_not_committed_flash(self):
+        stop = RPC[RPC.index("function stop_task()"):RPC.index("function start_task(")]
+        self.assertIn("SERVICE_RUNTIME + '/auto-upgrade.lock'", stop)
+        self.assertLess(stop.index("auto-upgrade.lock"), stop.index("remove_queued_request()"))
+        start = RPC[RPC.index("function start_task("):]
+        self.assertIn("let auto_transaction = fs.access(SERVICE_RUNTIME + '/auto-upgrade.lock') === true", start)
+        self.assertIn("if (!auto_transaction)", start)
+        self.assertIn("RUNTIME + '/upgrade-commit.lock'", start)
+        self.assertIn("已排队的手动任务会继续执行", stop)
+
     def test_public_repository_is_default_and_token_is_private_only(self):
         self.assertIn("visibility.default = 'public'", VIEW)
         self.assertIn("token.depends('repo_visibility', 'private')", VIEW)
