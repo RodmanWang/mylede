@@ -223,13 +223,19 @@ run_auto_upgrade() {
 	awk -v now="$NOW" -v at="$AT" 'BEGIN { exit !(now + 0 >= at + 0) }' || return 0
 
 	# Do not begin an unattended transaction when a user request is waiting.
-	auto_upgrade_checkpoint || return 0
-	if ! mkdir "$SERVICE_DIR/auto-upgrade.lock" 2>/dev/null; then
+	# Serialize transaction creation with stop_task() and manual request
+	# publication. The gate is held only for this short state transition.
+	if ! mkdir "$R/upgrade-commit.lock" 2>/dev/null; then
+		return 0
+	fi
+	if ! auto_upgrade_checkpoint || ! mkdir "$SERVICE_DIR/auto-upgrade.lock" 2>/dev/null; then
+		rmdir "$R/upgrade-commit.lock" 2>/dev/null || true
 		return 0
 	fi
 	IFS=' ' read -r SCHEDULER_PID _ < /proc/self/stat
 	printf '%s\n' "$SCHEDULER_PID" > "$SERVICE_DIR/auto-upgrade.lock/owner"
 	chmod 600 "$SERVICE_DIR/auto-upgrade.lock/owner"
+	rmdir "$R/upgrade-commit.lock" 2>/dev/null || true
 
 	# Persist the daily guard only after this scheduler owns the transaction.
 	printf '%s\n' "$TODAY" > "$LAST_RUN.tmp"
