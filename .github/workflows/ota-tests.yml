@@ -42,6 +42,9 @@ jobs:
       - name: Test MyUpdate scheduler task queue
         run: sh tests/ota/test_scheduler_queue.sh
 
+      - name: Test MyUpdate automatic transaction cancellation and manual preemption
+        run: sh tests/ota/test_scheduler_auto_transaction.sh
+
       - name: Test public and private GitHub repository authentication
         run: sh tests/ota/test_github_visibility.sh
 
