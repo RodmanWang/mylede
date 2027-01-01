@@ -191,16 +191,25 @@ run_notify_check() {
 	"$TASK_SCRIPT" check >/dev/null 2>&1 || logger -t myupdate "定时更新检查失败"
 }
 
+mark_auto_upgrade_cancelled() {
+	MESSAGE="$1"
+	printf '{"state":"cancelled","action":"auto-upgrade","message":"%s","busy":false}\\n' "$MESSAGE" > "$R/status.json.tmp"
+	chmod 600 "$R/status.json.tmp"
+	mv -f "$R/status.json.tmp" "$R/status.json"
+}
+
 auto_upgrade_checkpoint() {
 	# A manual request always takes priority over the unattended transaction.
 	# Do not consume it here: the main scheduler loop will dispatch it after
 	# the automatic transaction releases its lifecycle lock.
 	if [ -e "$R/cancel" ]; then
 		logger -t myupdate "自动升级收到停止请求，在阶段边界安全退出"
+		mark_auto_upgrade_cancelled "自动升级已停止"
 		return 1
 	fi
 	if [ -d "$R/request" ]; then
 		logger -t myupdate "检测到手动任务排队，自动升级让出执行权"
+		mark_auto_upgrade_cancelled "检测到手动任务排队，自动升级已让出执行权"
 		return 1
 	fi
 	return 0
