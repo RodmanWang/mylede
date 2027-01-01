@@ -20,6 +20,25 @@ ensure_runtime
 trap 'rm -f "$SERVICE_DIR/scheduler.pid" "$SERVICE_DIR/scheduler.pid.tmp"' EXIT
 trap 'exit 143' HUP INT TERM
 
+recover_stale_auto_transaction
+
+recover_stale_auto_transaction() {
+	AUTO_LOCK="$SERVICE_DIR/auto-upgrade.lock"
+	[ -d "$AUTO_LOCK" ] || return 0
+	OWNER="$(cat "$AUTO_LOCK/owner" 2>/dev/null || true)"
+	case "$OWNER" in
+		''|*[!0-9]*) ;;
+		*)
+			if kill -0 "$OWNER" 2>/dev/null; then
+				OWNER_CMD="$(tr '\\000' ' ' < "/proc/$OWNER/cmdline" 2>/dev/null || true)"
+				case "$OWNER_CMD" in *scheduler.sh*) return 0;; esac
+			fi
+			;;
+	esac
+	rm -rf "$AUTO_LOCK"
+	logger -t myupdate "清理已退出调度器遗留的自动升级事务锁"
+}
+
 recover_stale_task() {
 	[ -d "$R/task.lock" ] || return 0
 	ACTION="$(cat "$R/task-action" 2>/dev/null || true)"
@@ -172,6 +191,25 @@ run_notify_check() {
 	"$TASK_SCRIPT" check >/dev/null 2>&1 || logger -t myupdate "定时更新检查失败"
 }
 
+auto_upgrade_checkpoint() {
+	# A manual request always takes priority over the unattended transaction.
+	# Do not consume it here: the main scheduler loop will dispatch it after
+	# the automatic transaction releases its lifecycle lock.
+	if [ -e "$R/cancel" ]; then
+		logger -t myupdate "自动升级收到停止请求，在阶段边界安全退出"
+		return 1
+	fi
+	if [ -d "$R/request" ]; then
+		logger -t myupdate "检测到手动任务排队，自动升级让出执行权"
+		return 1
+	fi
+	return 0
+}
+
+finish_auto_upgrade() {
+	rm -rf "$SERVICE_DIR/auto-upgrade.lock"
+}
+
 run_auto_upgrade() {
 	TODAY="$(date +%F)"
 	NOW="$(date +%H%M)"
@@ -184,36 +222,59 @@ run_auto_upgrade() {
 	[ "$(cat "$LAST_RUN" 2>/dev/null || true)" != "$TODAY" ] || return 0
 	awk -v now="$NOW" -v at="$AT" 'BEGIN { exit !(now + 0 >= at + 0) }' || return 0
 
-	# Persist the daily guard before starting work. A reboot or scheduler restart
-	# must not cause a second unattended flash on the same calendar day.
+	# Do not begin an unattended transaction when a user request is waiting.
+	auto_upgrade_checkpoint || return 0
+	if ! mkdir "$SERVICE_DIR/auto-upgrade.lock" 2>/dev/null; then
+		return 0
+	fi
+	IFS=' ' read -r SCHEDULER_PID _ < /proc/self/stat
+	printf '%s\n' "$SCHEDULER_PID" > "$SERVICE_DIR/auto-upgrade.lock/owner"
+	chmod 600 "$SERVICE_DIR/auto-upgrade.lock/owner"
+
+	# Persist the daily guard only after this scheduler owns the transaction.
 	printf '%s\n' "$TODAY" > "$LAST_RUN.tmp"
 	chmod 600 "$LAST_RUN.tmp"
 	mv "$LAST_RUN.tmp" "$LAST_RUN"
 
 	# Defensive cleanup for runtime state left by older package versions.
 	rm -f "$R/selected-tag"
-	logger -t myupdate "开始每日自动升级流程（计划时间 $AUTO_TIME）"
-	if ! "$TASK_SCRIPT" check; then
-		logger -t myupdate "自动升级：更新检查失败，今日不再重试"
+	logger -t myupdate "开始每日自动升级事务（计划时间 $AUTO_TIME）"
+
+	if ! auto_upgrade_checkpoint || ! MYUPDATE_AUTO_TRANSACTION=1 "$TASK_SCRIPT" check; then
+		finish_auto_upgrade
+		return 0
+	fi
+	if ! auto_upgrade_checkpoint; then
+		finish_auto_upgrade
 		return 0
 	fi
 
 	AVAILABLE="$(jsonfilter -i "$R/status.json" -e '@.update_available' 2>/dev/null || echo false)"
-	[ "$AVAILABLE" = true ] || {
-		logger -t myupdate "自动升级：没有发现可用的新版本"
-		return 0
-	}
-
-	if ! "$TASK_SCRIPT" download ""; then
-		logger -t myupdate "自动升级：下载或固件验证失败，已取消刷写"
+	if [ "$AVAILABLE" != true ]; then
+		finish_auto_upgrade
+		[ "$AVAILABLE" = false ] || logger -t myupdate "自动升级：无法读取更新检查结果"
 		return 0
 	fi
 
-	if ! "$TASK_SCRIPT" upgrade; then
-		logger -t myupdate "自动升级：sysupgrade 预检查或刷写启动失败"
+	if ! auto_upgrade_checkpoint || ! MYUPDATE_AUTO_TRANSACTION=1 "$TASK_SCRIPT" download ""; then
+		logger -t myupdate "自动升级：下载失败或事务被取消，已跳过刷写"
+		finish_auto_upgrade
+		return 0
+	fi
+	if ! auto_upgrade_checkpoint; then
+		finish_auto_upgrade
+		return 0
+	fi
+
+	# task.sh performs one final request/cancel check while holding
+	# upgrade-commit.lock, immediately before publishing state=upgrading.
+	if ! MYUPDATE_AUTO_TRANSACTION=1 "$TASK_SCRIPT" upgrade; then
+		logger -t myupdate "自动升级：刷写预检查失败或事务已让出执行权"
+		finish_auto_upgrade
 		return 0
 	fi
 	logger -t myupdate "自动升级任务已交给 sysupgrade"
+	finish_auto_upgrade
 }
 
 while :; do
