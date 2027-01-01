@@ -33,6 +33,13 @@ recover_stale_auto_transaction() {
 			fi
 			;;
 	esac
+	# If a child stage survived the scheduler, ask it to stop before it can
+	# cross the irreversible sysupgrade commit point on its own.
+	if [ -d "$R/task.lock" ]; then
+		touch "$R/cancel"
+	else
+		rm -f "$R/cancel"
+	fi
 	rm -rf "$AUTO_LOCK"
 	logger -t myupdate "清理已退出调度器遗留的自动升级事务锁"
 }
