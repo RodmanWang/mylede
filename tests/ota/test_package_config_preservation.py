@@ -23,7 +23,10 @@ class PackageConfigPreservationTests(unittest.TestCase):
 
     def test_postinst_creates_config_only_when_it_is_absent(self):
         self.assertIn('if [ ! -e "$$ROOT/etc/config/myupdate" ]; then', self.postinst)
-        self.assertIn('printf "config myupdate \'main\'\\n" > "$$ROOT/etc/config/myupdate"', self.postinst)
+        self.assertIn("config myupdate 'main'", self.postinst)
+        for option in ("github_token", "minisign_public_key", "repo_owner", "repo_name"):
+            self.assertIn(f"option {option} ''", self.postinst)
+        self.assertIn('> "$$ROOT/etc/config/myupdate"', self.postinst)
         self.assertIn('elif [ ! -f "$$ROOT/etc/config/myupdate" ]; then', self.postinst)
         self.assertIn('chmod 0600 "$$ROOT/etc/config/myupdate"', self.postinst)
 

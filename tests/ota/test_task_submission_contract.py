@@ -12,7 +12,7 @@ VIEW = (PLUGIN / "htdocs/luci-static/resources/view/myupdate/index.js").read_tex
 class TaskSubmissionContractTests(unittest.TestCase):
     def test_luci_actions_use_native_rpcd_ucode_methods(self):
         for method in ("start_check", "start_download", "start_upload",
-                       "start_upgrade", "stop_task"):
+                       "start_upgrade", "start_reset", "stop_task"):
             self.assertIn("method: '%s'" % method, VIEW)
             self.assertIn("%s: {" % method, RPC)
 
@@ -60,13 +60,41 @@ class TaskSubmissionContractTests(unittest.TestCase):
         self.assertIn("sysupgrade -T", TASK)
         self.assertIn("check-partition-layout.sh", TASK)
         self.assertLess(TASK.rindex("cancel_if_requested"),
-                        TASK.index("write_status upgrading"))
+                        TASK.rindex("write_status upgrading"))
+
+    def test_auto_upgrade_is_a_single_cancellable_transaction(self):
+        self.assertIn("auto-upgrade.lock", SCHEDULER)
+        self.assertIn("auto_upgrade_checkpoint()", SCHEDULER)
+        self.assertIn('MYUPDATE_AUTO_TRANSACTION=1 "$TASK_SCRIPT" check', SCHEDULER)
+        self.assertIn('MYUPDATE_AUTO_TRANSACTION=1 "$TASK_SCRIPT" download ""', SCHEDULER)
+        self.assertIn('MYUPDATE_AUTO_TRANSACTION=1 "$TASK_SCRIPT" upgrade', SCHEDULER)
+        self.assertIn("MYUPDATE_AUTO_TRANSACTION", TASK)
+        self.assertIn("检测到手动任务排队，自动升级已让出执行权", TASK)
+        self.assertIn('if [ "${MYUPDATE_AUTO_TRANSACTION:-0}" != 1 ]; then', TASK)
+
+    def test_manual_requests_preempt_auto_transaction_but_not_committed_flash(self):
+        stop = RPC[RPC.index("function stop_task()"):RPC.index("function start_task(")]
+        self.assertIn("SERVICE_RUNTIME + '/auto-upgrade.lock'", stop)
+        self.assertLess(stop.index("auto-upgrade.lock"), stop.index("remove_queued_request()"))
+        start = RPC[RPC.index("function start_task("):]
+        self.assertIn("let auto_transaction = fs.access(SERVICE_RUNTIME + '/auto-upgrade.lock') === true", start)
+        self.assertIn("if (!auto_transaction)", start)
+        self.assertIn("RUNTIME + '/upgrade-commit.lock'", start)
+        self.assertIn("已排队的手动任务会继续执行", stop)
 
     def test_public_repository_is_default_and_token_is_private_only(self):
         self.assertIn("visibility.default = 'public'", VIEW)
         self.assertIn("token.depends('repo_visibility', 'private')", VIEW)
+        self.assertIn("s.option(form.Value, 'github_token', _('GitHub Token'))", VIEW)
+        self.assertIn("'github_token'", RPC)
+        self.assertNotIn("stage_token", RPC)
+        self.assertNotIn("apply_pending_token", RPC)
+        self.assertNotIn("callStageToken", VIEW)
+        self.assertNotIn("callApplyToken", VIEW)
         self.assertIn("repo_visibility", RPC)
         self.assertIn('VIS="$(CFG repo_visibility public)"', TASK)
+        self.assertIn('uci -q get myupdate.main.github_token', TASK)
+        self.assertNotIn('ETC_DIR/token', TASK)
 
     def test_public_api_requests_do_not_attach_a_token(self):
         api = (PLUGIN / "root/usr/libexec/myupdate/github-api.sh").read_text()
@@ -91,6 +119,66 @@ class TaskSubmissionContractTests(unittest.TestCase):
         self.assertIn("trap 'handle_signal' HUP INT TERM", TASK)
         self.assertIn("cancel_if_requested", TASK)
         self.assertIn("write_status cancelled '任务已停止'", TASK)
+
+    def test_automatic_download_never_inherits_a_manual_release_tag(self):
+        self.assertNotIn('cat "$R/selected-tag"', TASK)
+        self.assertIn('SELECTED_TAG="${2:-}"', TASK)
+        self.assertIn('REQUEST_TAG="$(cat "$CLAIM_DIR/tag")"', SCHEDULER)
+        self.assertIn('"$TASK_SCRIPT" download ""', SCHEDULER)
+        self.assertIn('rm -f "$R/selected-tag"', SCHEDULER)
+
+    def test_factory_reset_and_stop_share_the_irreversible_commit_gate(self):
+        stop = RPC[RPC.index("function stop_task()"):RPC.index("function start_task(")]
+        reset = TASK[TASK.index('if [ "$ACTION" = reset ]'):TASK.index("PROXY_ENABLED=")]
+        self.assertIn('mkdir "$R/upgrade-commit.lock"', reset)
+        self.assertIn('write_status resetting', reset)
+        self.assertIn("status.state == 'resetting'", stop)
+        self.assertIn("upgrade-commit.lock", stop)
+
+    def test_check_wait_has_no_fixed_ninety_second_cutoff(self):
+        self.assertNotIn("attempt < 90", VIEW)
+        self.assertIn("if (status.busy === true)", VIEW)
+
+    def test_repository_manifest_uses_signed_target_and_not_x86_filename_allowlist(self):
+        verifier = (PLUGIN / "root/usr/libexec/myupdate/verify-manifest.sh").read_text()
+        self.assertIn('"$TARGET" = "$LOCAL_TARGET"', verifier)
+        self.assertIn('"$SUBTARGET" = "$LOCAL_SUBTARGET"', verifier)
+        self.assertIn('"$ARCH" = "$DISTRIB_ARCH"', verifier)
+        self.assertNotIn("openwrt-x86-64-generic-squashfs-combined-efi.img.gz", verifier)
+        self.assertIn('USES_BOOT_PART', verifier)
+        self.assertIn('printf \'%s\\n%s\\n%s\\n%s\\n%s\\n%s\\n%s\\n%s\\n\'', verifier)
+        self.assertIn(r'/\.(bin|img(\.gz)?|itb|trx|chk|ubi|sysupgrade)$/', RPC)
+
+    def test_manual_flash_confirmation_exposes_both_preservation_choices(self):
+        self.assertIn("保持设置并保留当前配置", VIEW)
+        self.assertIn("保持本插件保留项目", VIEW)
+        self.assertIn("callUpgrade(keepConfig.checked, keepPlugin.checked)", VIEW)
+        self.assertIn("params: [ 'keep_config', 'keep_plugin' ]", VIEW)
+
+    def test_upgrade_preservation_options_are_persisted_and_forwarded(self):
+        self.assertIn("request.args.keep_config, request.args.keep_plugin", RPC)
+        self.assertIn("temp_dir + '/keep_config'", RPC)
+        self.assertIn("temp_dir + '/keep_plugin'", RPC)
+        self.assertIn('REQUEST_KEEP_CONFIG="$(cat "$CLAIM_DIR/keep_config")"', SCHEDULER)
+        self.assertIn('REQUEST_KEEP_PLUGIN="$(cat "$CLAIM_DIR/keep_plugin")"', SCHEDULER)
+        self.assertIn('"$REQUEST_KEEP_CONFIG" "$REQUEST_KEEP_PLUGIN"', SCHEDULER)
+
+    def test_sysupgrade_modes_match_the_two_independent_checkboxes(self):
+        self.assertIn("UPGRADE_ARGS='-n'", TASK)
+        self.assertIn('if [ "$KEEP_CONFIG" = 1 ]; then UPGRADE_ARGS=\'-c\'; fi', TASK)
+        self.assertIn('UPGRADE_ARGS="-f $R/plugin-keep.tar.gz"', TASK)
+        helper = (PLUGIN / "root/usr/libexec/myupdate/prepare-sysupgrade-backup.sh").read_text()
+        selective = (PLUGIN / "root/usr/libexec/myupdate/create-plugin-backup.sh").read_text()
+        self.assertIn('KEEP_CONFIG="${1:-1}"', helper)
+        self.assertIn('KEEP_PLUGIN="${2:-1}"', helper)
+        self.assertIn('/etc/config/myupdate', helper)
+        self.assertIn('if [ "$KEEP_PLUGIN" = 1 ]; then', helper)
+        self.assertIn('tar -czf "$ARCHIVE" -C / -T "$LIST"', selective)
+        self.assertIn('/etc/config/myupdate', selective)
+        self.assertNotIn('/etc/myupdate/token', selective)
+        self.assertIn('/etc/myupdate/token', (PLUGIN / "Makefile").read_text())
+        self.assertIn('uci -q get myupdate.main.github_token', (PLUGIN / "root/usr/libexec/myupdate/github-api.sh").read_text())
+        self.assertNotIn('/etc/config/network', selective)
 
     def test_shell_backend_does_not_reference_removed_json_prefix(self):
         self.assertFalse((PLUGIN / "root/usr/libexec/myupdate/control.sh").exists())

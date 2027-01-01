@@ -50,8 +50,8 @@ class DownloadProgressContractTests(unittest.TestCase):
         self.assertIn("prepare-sysupgrade-backup.sh", TASK)
         self.assertLess(TASK.index('sysupgrade -T "$R/firmware.bin"'),
                         TASK.index("check-partition-layout.sh"))
-        self.assertLess(TASK.index("check-partition-layout.sh"),
-                        TASK.index("prepare-sysupgrade-backup.sh"))
+        self.assertLess(TASK.rindex("check-partition-layout.sh"),
+                        TASK.rindex("prepare-sysupgrade-backup.sh"))
 
     def test_manual_upload_persists_readable_version_metadata(self):
         self.assertIn("printf '%s\\n' \"$VERSION\" > \"$R/image-version\"", TASK)

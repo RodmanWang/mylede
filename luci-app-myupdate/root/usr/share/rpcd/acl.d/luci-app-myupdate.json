@@ -9,6 +9,7 @@
         "myupdate": [
           "get_status",
           "get_config",
+          "get_releases",
           "list_keep_paths"
         ]
       }
@@ -27,13 +28,12 @@
       ],
       "ubus": {
         "myupdate": [
-          "stage_token",
-          "apply_pending_token",
           "test_proxy",
           "start_check",
           "start_download",
           "start_upload",
           "start_upgrade",
+          "start_reset",
           "stop_task"
         ]
       }

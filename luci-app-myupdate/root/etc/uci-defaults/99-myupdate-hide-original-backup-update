@@ -1,0 +1,28 @@
+#!/bin/sh
+# Hide only LuCI's stock Backup / Flash Firmware navigation entry. The
+# sysupgrade, backup, restore and factory-reset backends remain installed.
+MENU=/usr/share/luci/menu.d/luci-mod-system.json
+[ -f "$MENU" ] || exit 0
+TMP="$(mktemp /tmp/myupdate-menu.XXXXXX)" || exit 1
+trap 'rm -f "$TMP"' EXIT HUP INT TERM
+
+# luci-mod-system.json is commonly emitted as a single-line JSON object.
+# Match the complete stock entry, including its nested action/ACL objects.
+sed -E 's/, *"admin\/system\/flash": *\{ *"title": *"Backup \/ Flash Firmware", *"order": *70, *"action": *\{ *"type": *"view", *"path": *"system\/flash" *\}, *"depends": *\{ *"acl": *\[ *"luci-mod-system-flash" *\] *\} *\},?/,/' "$MENU" > "$TMP"
+
+# Do not replace the menu if the upstream entry shape changed or the result
+# is not valid JSON. This is a navigation-only customization, not a backend
+# removal or access-control change.
+if grep -q '"admin/system/flash"' "$TMP"; then
+	logger -t myupdate 'Stock LuCI flash menu entry was not modified (unknown menu layout)'
+	exit 0
+fi
+jsonfilter -i "$TMP" -e '@' >/dev/null 2>&1 || {
+	logger -t myupdate 'Stock LuCI menu edit produced invalid JSON; keeping original menu'
+	exit 0
+}
+if ! cmp -s "$MENU" "$TMP"; then
+	chmod 0644 "$TMP"
+	cat "$TMP" > "$MENU" || exit 1
+fi
+exit 0

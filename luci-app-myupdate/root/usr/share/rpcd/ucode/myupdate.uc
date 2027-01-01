@@ -4,10 +4,8 @@ import * as fs from 'fs';
 import * as uci from 'uci';
 
 const CONFIG = 'myupdate';
-const TOKEN = '/etc/myupdate/token';
 const STATUS = '/tmp/myupdate/status.json';
 const RUNTIME = '/tmp/myupdate';
-const TOKEN_PENDING = RUNTIME + '/token.pending';
 const SERVICE_RUNTIME = '/var/run/myupdate';
 const REQUEST = RUNTIME + '/request';
 const LOCK = RUNTIME + '/task.lock';
@@ -74,7 +72,7 @@ function read_status() {
 	if (pending_action != '' && status.busy !== true) {
 		let labels = {
 			check: '检查更新', download: '下载并验证固件',
-			upload: '验证手动上传的固件', upgrade: '执行固件升级'
+			upload: '验证手动上传的固件', upgrade: '执行固件升级', reset: '恢复出厂设置'
 		};
 		status.state = 'queued';
 		status.action = pending_action;
@@ -85,7 +83,7 @@ function read_status() {
 		let owner_alive = process_alive(owner);
 		let task_alive = process_alive(pid);
 		// A live upgrade PID is always protected, including sysupgrade after exec.
-		if (action == 'upgrade' && task_alive)
+		if ((action == 'upgrade' || action == 'reset') && task_alive)
 			return status;
 		// Old package versions did not persist PIDs. Only reclaim their lock
 		// when no busy state remains; never guess that a live task is stale.
@@ -143,20 +141,9 @@ function get_config() {
 	// committed UCI file so the LuCI page never renders a stale cached value.
 	if (c.load(CONFIG) !== true)
 		return { config_error: '无法重新加载 MyUpdate 配置：' + (uci.error() || '未知 UCI 错误') };
-	// Recover a volatile token staged by this page if Apply was initiated
-	// elsewhere in LuCI and the original page's uci-applied listener was absent.
-	if (c.get(CONFIG, 'main', '_token_pending') == '1') {
-		let applied = apply_pending_token();
-		if (!applied || !applied.ok)
-			out.token_apply_error = applied && applied.error ? applied.error : 'GitHub Token 应用失败';
-		c = committed_cursor();
-		if (c == null || c.load(CONFIG) !== true)
-			return { config_error: '无法重新加载 MyUpdate 配置：' + (uci.error() || '未知 UCI 错误') };
-	}
 	for (let key in [ 'repo_url', 'repo_owner', 'repo_name', 'repo_visibility', 'release_channel', 'upgrade_mode',
-		'check_interval', 'auto_upgrade_time', 'minisign_public_key', 'allow_downgrade', 'proxy_enabled', 'proxy_url' ])
+		'check_interval', 'auto_upgrade_time', 'minisign_public_key', 'github_token', 'proxy_enabled', 'proxy_url' ])
 		out[key] = c.get(CONFIG, 'main', key) ?? '';
-	out.allow_downgrade = c.get(CONFIG, 'main', 'allow_downgrade') ?? '0';
 	out.proxy_enabled = c.get(CONFIG, 'main', 'proxy_enabled') ?? '0';
 	out.proxy_url = c.get(CONFIG, 'main', 'proxy_url') ?? '';
 
@@ -173,8 +160,71 @@ function get_config() {
 
 	if (!out.repo_url && out.repo_owner && out.repo_name)
 		out.repo_url = 'https://github.com/' + out.repo_owner + '/' + out.repo_name;
-	out.token_configured = !!trim(fs.readfile(TOKEN) || '');
-	return out;
+		return out;
+}
+function get_releases() {
+	let c = committed_cursor();
+	if (c == null || c.load(CONFIG) !== true)
+		return { ok: false, error: '无法读取 MyUpdate 配置' };
+	let url = c.get(CONFIG, 'main', 'repo_url') || '';
+	if (!url) {
+		let legacy_owner = c.get(CONFIG, 'main', 'repo_owner') || '';
+		let legacy_repo = c.get(CONFIG, 'main', 'repo_name') || '';
+		if (legacy_owner && legacy_repo) url = 'https://github.com/' + legacy_owner + '/' + legacy_repo;
+	}
+	let upgrade_mode = c.get(CONFIG, 'main', 'upgrade_mode') || 'manual';
+	let visibility = c.get(CONFIG, 'main', 'repo_visibility') || 'public';
+	if (visibility != 'public' && visibility != 'private') return { ok: false, error: '仓库可见性配置无效' };
+	let prefix = 'https://github.com/';
+	if (substr(url, 0, length(prefix)) != prefix)
+		return { ok: false, error: '请先配置有效的 GitHub 仓库地址' };
+	let repo_path = substr(url, length(prefix));
+	let path_len = length(repo_path);
+	if (path_len > 0 && substr(repo_path, path_len - 1, 1) == '/')
+		repo_path = substr(repo_path, 0, path_len - 1);
+	path_len = length(repo_path);
+	if (path_len >= 4 && substr(repo_path, path_len - 4, 4) == '.git')
+		repo_path = substr(repo_path, 0, path_len - 4);
+	let parts = split(repo_path, '/');
+	if (length(parts) != 2 || !match(parts[0], /^[A-Za-z0-9_.-]+$/) || !match(parts[1], /^[A-Za-z0-9_.-]+$/))
+		return { ok: false, error: 'GitHub 仓库地址格式无效' };
+	let owner = parts[0], repo = parts[1];
+	if (visibility == 'private' && trim(c.get(CONFIG, 'main', 'github_token') || '') == '')
+		return { ok: false, error: '私有仓库尚未配置 GitHub Token' };
+	let script = '/usr/libexec/myupdate/github-api.sh';
+	if (fs.access(script) !== true)
+		return { ok: false, error: 'GitHub API 查询脚本不可用' };
+	let proc = fs.popen(script + " '" + owner + "' '" + repo + "' '" + visibility + "' stable __list__", 'r');
+	if (proc == null) return { ok: false, error: '无法启动 GitHub Release 查询' };
+	let output = trim(proc.read('all') || '');
+	let code = proc.close();
+	if (code != 0) return { ok: false, error: trim(fs.readfile(RUNTIME + '/api-error') || output || 'GitHub Release 查询失败') };
+	let raw = fs.readfile(RUNTIME + '/releases.json');
+	if (raw == null) return { ok: false, error: 'Release 列表响应为空' };
+	let releases;
+	try { releases = json(raw); } catch (e) { return { ok: false, error: 'Release 列表格式无效' }; }
+	if (type(releases) != 'array') return { ok: false, error: 'GitHub Release 列表格式无效' };
+	let options = [];
+	for (let release in releases) {
+		if (release.draft === true || release.prerelease === true || !release.tag_name) continue;
+		let assets = release.assets ?? [];
+		let has_image = false, has_manifest = false, has_signature = false;
+		for (let asset in assets) {
+			if (match(asset.name ?? '', /\.(bin|img(\.gz)?|itb|trx|chk|ubi|sysupgrade)$/)) has_image = true;
+			if (asset.name == 'manifest.json') has_manifest = true;
+			if (asset.name == 'manifest.minisig') has_signature = true;
+		}
+		let body = release.body || '';
+		let has_inline_metadata = index(body, '<!-- MYLEDE_OTA_METADATA_V1') >= 0;
+		if (!has_image || (!has_inline_metadata && !(has_manifest && has_signature))) continue;
+		options[length(options)] = {
+			tag: release.tag_name,
+			name: release.name || release.tag_name,
+			published_at: release.published_at || ''
+		};
+		if (upgrade_mode == 'auto') break;
+	}
+	return { ok: true, releases: options };
 }
 function valid_string(v, max) {
 	return type(v) == 'string' && length(v) <= max && index(v, '\n') < 0 && index(v, '\r') < 0;
@@ -275,7 +325,7 @@ function list_keep_paths(path) {
 }
 function save_config(args) {
 	let allowed = { repo_url: 200, repo_owner: 100, repo_name: 100, repo_visibility: 10, release_channel: 10,
-		upgrade_mode: 10, check_interval: 6, auto_upgrade_time: 5, minisign_public_key: 256, allow_downgrade: 1 };
+		upgrade_mode: 10, check_interval: 6, auto_upgrade_time: 5, minisign_public_key: 256, github_token: 512 };
 	let c = cursor();
 	for (let key, max in allowed) {
 		if (!(key in args)) continue;
@@ -287,8 +337,6 @@ function save_config(args) {
 		}
 		c.set(CONFIG, 'main', key, value);
 	}
-	if ('allow_downgrade' in args && args.allow_downgrade != '0' && args.allow_downgrade != '1')
-		return { ok: false, error: '允许降级设置无效，只能为 0 或 1' };
 	if ('custom_keep_paths' in args) {
 		let paths = parse_keep_paths(args.custom_keep_paths, current_keep_path_set(c));
 		if (paths == null)
@@ -314,41 +362,6 @@ function save_config(args) {
 		return { ok: false, error: '暂存配置失败：' + reason };
 	}
 	return { ok: true };
-}
-function stage_token(args) {
-	let token = args.token;
-	if (!valid_string(token, 512) || token == '')
-		return { ok: false, error: 'Token 内容为空或包含不允许的换行字符' };
-	if (fs.access(RUNTIME) !== true && fs.mkdir(RUNTIME) !== true && fs.access(RUNTIME) !== true)
-		return { ok: false, error: '无法创建 Token 暂存目录' };
-	let dir = fs.lstat(RUNTIME);
-	if (dir == null || dir.type != 'directory' || fs.realpath(RUNTIME) != RUNTIME || fs.chmod(RUNTIME, 0o700) !== true)
-		return { ok: false, error: 'Token 暂存目录不安全' };
-	if (fs.writefile(TOKEN_PENDING, token + '\n') == null)
-		return { ok: false, error: '无法暂存 Token' };
-	if (fs.chmod(TOKEN_PENDING, 0o600) !== true) {
-		fs.unlink(TOKEN_PENDING);
-		return { ok: false, error: '无法设置暂存 Token 的安全权限' };
-	}
-	return { ok: true };
-}
-function apply_pending_token() {
-	let c = committed_cursor();
-	if (c == null || c.load(CONFIG) !== true)
-		return { ok: false, error: '无法读取 MyUpdate 配置：' + (uci.error() || '未知 UCI 错误') };
-	if (c.get(CONFIG, 'main', '_token_pending') != '1')
-		return { ok: true, applied: false };
-	let token = fs.readfile(TOKEN_PENDING);
-	if (token == null || trim(token) == '' || !valid_string(trim(token), 512))
-		return { ok: false, error: '找不到已暂存的 Token；请重新输入并再次应用' };
-	fs.mkdir('/etc/myupdate', 0o700);
-	if (fs.writefile(TOKEN, trim(token) + '\n') == null || fs.chmod(TOKEN, 0o600) !== true)
-		return { ok: false, error: '无法应用 GitHub Token：' + (fs.error() || '文件写入失败') };
-	c.delete(CONFIG, 'main', '_token_pending');
-	if (c.commit(CONFIG) !== true)
-		return { ok: false, error: 'Token 已写入，但无法清理暂存标记：' + (uci.error() || '未知 UCI 错误') };
-	fs.unlink(TOKEN_PENDING);
-	return { ok: true, applied: true };
 }
 
 function valid_proxy_url(value) {
@@ -418,8 +431,32 @@ function stop_task() {
 	let active_action = trim(fs.readfile(RUNTIME + '/task-action') ||
 		fs.readfile(RUNTIME + '/dispatch/action') ||
 		fs.readfile(REQUEST + '/action') || status.action || '');
-	if (status.state == 'upgrading')
-		return { ok: false, error: '升级任务已经进入 sysupgrade 阶段，不支持停止；请勿断电或重启设备' };
+	if (status.state == 'upgrading' || status.state == 'resetting')
+		return { ok: false, error: status.state == 'resetting' ? '恢复出厂设置已经开始，不能停止；请勿断电或重启设备' : '升级任务已经进入 sysupgrade 阶段，不支持停止；请勿断电或重启设备' };
+
+	// An automatic upgrade spans several independent task.sh processes.
+	// Its lifecycle lock, not task.lock, determines whether stop must signal
+	// the transaction and preserve any queued manual request.
+	if (fs.access(SERVICE_RUNTIME + '/auto-upgrade.lock') === true) {
+		let gate = RUNTIME + '/upgrade-commit.lock';
+		if (fs.mkdir(gate, 0o700) !== true)
+			return { ok: false, error: '任务正在切换升级状态，请稍后重试停止操作' };
+		status = read_status();
+		if (status.state == 'upgrading' || status.state == 'resetting') {
+			fs.rmdir(gate);
+			return { ok: false, error: status.state == 'resetting' ?
+				'恢复出厂设置已经开始，不能停止；请勿断电或重启设备' :
+				'升级任务已经进入 sysupgrade 阶段，不支持停止；请勿断电或重启设备' };
+		}
+		if (fs.writefile(RUNTIME + '/cancel', 'user requested stop\n') == null) {
+			let reason = fs.error() || '未知文件系统错误';
+			fs.rmdir(gate);
+			return { ok: false, error: '无法发送停止请求：' + reason };
+		}
+		fs.chmod(RUNTIME + '/cancel', 0o600);
+		fs.rmdir(gate);
+		return { ok: true, stopping: true, message: '已请求停止自动升级；当前阶段将在安全边界退出，已排队的手动任务会继续执行' };
+	}
 
 	remove_queued_request();
 	if (fs.access(LOCK) !== true) {
@@ -436,9 +473,11 @@ function stop_task() {
 	if (fs.mkdir(gate, 0o700) !== true)
 		return { ok: false, error: '任务正在切换升级状态，请稍后重试停止操作' };
 	status = read_status();
-	if (status.state == 'upgrading') {
+	if (status.state == 'upgrading' || status.state == 'resetting') {
 		fs.rmdir(gate);
-		return { ok: false, error: '升级任务已经进入 sysupgrade 阶段，不支持停止；请勿断电或重启设备' };
+		return { ok: false, error: status.state == 'resetting' ?
+			'恢复出厂设置已经进入不可逆阶段，不能停止；请勿断电或重启设备' :
+			'升级任务已经进入 sysupgrade 阶段，不支持停止；请勿断电或重启设备' };
 	}
 	if (fs.writefile(RUNTIME + '/cancel', 'user requested stop\n') == null) {
 		let reason = fs.error() || '未知文件系统错误';
@@ -449,8 +488,24 @@ function stop_task() {
 	fs.rmdir(gate);
 	return { ok: true, stopping: true, message: '已发送停止请求，后台任务正在清理下载进程和临时文件；完成后即可重新操作' };
 }
-function start_task(action) {
-	if (action != 'check' && action != 'download' && action != 'upload' && action != 'upgrade')
+function start_task(action, tag, keep_config, keep_plugin) {
+	if (tag != null && tag != '' && (action != 'download' || !match(tag, /^[A-Za-z0-9._+-]{1,128}$/)))
+		return { ok: false, error: 'Release Tag 格式无效' };
+	if (keep_config == null) keep_config = true;
+	if (keep_plugin == null) keep_plugin = true;
+	if (type(keep_config) != 'bool' || type(keep_plugin) != 'bool')
+		return { ok: false, error: '固件保留选项格式无效' };
+	if (action == 'download' && tag != null && tag != '') {
+		let config = committed_cursor();
+		if (config == null || config.load(CONFIG) !== true)
+			return { ok: false, error: '无法读取升级模式配置' };
+		if ((config.get(CONFIG, 'main', 'upgrade_mode') || 'manual') == 'auto') {
+			let latest = get_releases();
+			if (!latest.ok || !latest.releases || !length(latest.releases) || latest.releases[0].tag != tag)
+				return { ok: false, error: '自动升级模式只允许安装配置仓库的最新版本' };
+		}
+	}
+	if (action != 'check' && action != 'download' && action != 'upload' && action != 'upgrade' && action != 'reset')
 		return { ok: false, error: '操作无效' };
 
 	let temp_dir = null, action_file = null, error = null;
@@ -466,6 +521,8 @@ function start_task(action) {
 
 		stage = '读取任务状态';
 		let status = read_status();
+		if (action == 'upgrade' && status.image_ready !== true)
+			return { ok: false, error: '没有通过验证并准备刷入的固件，请先检查更新或手动上传' };
 		stage = '检查升级进程';
 		let current_pid = trim(fs.readfile(RUNTIME + '/task.pid') || '');
 		if (status.state == 'upgrading' && process_is_upgrade_process(current_pid))
@@ -473,11 +530,18 @@ function start_task(action) {
 
 		stage = '检查任务锁';
 		let active = fs.access(LOCK) === true;
+		let auto_transaction = fs.access(SERVICE_RUNTIME + '/auto-upgrade.lock') === true;
 		if (active) {
 			let active_action = trim(fs.readfile(RUNTIME + '/task-action') || status.action || '');
-			if (active_action == 'upgrade' || status.action == 'upgrade' || status.state == 'upgrading')
+			if (status.state == 'upgrading' || status.state == 'resetting')
+				return { ok: false, error: '升级或恢复出厂设置已经进入不可逆阶段，不能替换当前任务' };
+			// During an automatic multi-stage transaction, accept one manual
+			// request into REQUEST even while a child task owns task.lock.
+			// Ordinary manual tasks remain non-preemptible.
+			if (!auto_transaction && (active_action == 'upgrade' || status.action == 'upgrade'))
 				return { ok: false, error: '升级任务正在执行，不能中断或替换升级任务' };
-			return { ok: false, error: '已有任务正在执行（' + (active_action || '启动中') + '），请等待完成或使用“停止任务”后再操作' };
+			if (!auto_transaction)
+				return { ok: false, error: '已有任务正在执行（' + (active_action || '启动中') + '），请等待完成或使用“停止任务”后再操作' };
 		}
 
 		// Requests remain queued while procd is respawning the scheduler.
@@ -499,6 +563,15 @@ function start_task(action) {
 		if (fs.chmod(temp_dir, 0o700) !== true)
 			error = '无法设置任务请求目录权限：' + (fs.error() || '未知文件系统错误');
 
+		if (error == null && tag != null && tag != '' && (fs.writefile(temp_dir + '/tag', tag + '\n') == null || fs.chmod(temp_dir + '/tag', 0o600) !== true))
+			error = '无法保存所选 Release Tag：' + (fs.error() || '未知文件系统错误');
+		if (error == null && action == 'upgrade') {
+			if (fs.writefile(temp_dir + '/keep_config', (keep_config ? '1' : '0') + '\n') == null ||
+			    fs.writefile(temp_dir + '/keep_plugin', (keep_plugin ? '1' : '0') + '\n') == null ||
+			    fs.chmod(temp_dir + '/keep_config', 0o600) !== true ||
+			    fs.chmod(temp_dir + '/keep_plugin', 0o600) !== true)
+				error = '无法保存固件保留选项：' + (fs.error() || '未知文件系统错误');
+		}
 		stage = '写入任务请求';
 		action_file = temp_dir + '/action';
 		if (error == null && fs.writefile(action_file, action + '\n') == null)
@@ -507,8 +580,24 @@ function start_task(action) {
 			error = '无法设置任务请求权限：' + (fs.error() || '未知文件系统错误');
 		else if (error == null) {
 			stage = '原子发布任务请求';
-			if (fs.rename(temp_dir, REQUEST) !== true)
+			let auto_gate = false;
+			// Serialize manual request publication with the automatic
+			// transaction's final sysupgrade commit point.
+			if (fs.access(SERVICE_RUNTIME + '/auto-upgrade.lock') === true) {
+				if (fs.mkdir(RUNTIME + '/upgrade-commit.lock', 0o700) !== true)
+					error = '自动升级正在切换刷写状态，请稍后重试提交手动任务';
+				else {
+					auto_gate = true;
+					let latest = read_status();
+					if (latest.state == 'upgrading' || latest.state == 'resetting')
+						error = '自动升级已经进入不可逆阶段，暂时不能提交新任务';
+					else if (fs.access(REQUEST) === true)
+						error = '已有手动任务正在排队，请等待后台服务接管';
+				}
+			}
+			if (error == null && fs.rename(temp_dir, REQUEST) !== true)
 				error = '任务队列已被占用或无法发布请求：' + (fs.error() || '未知文件系统错误');
+			if (auto_gate) fs.rmdir(RUNTIME + '/upgrade-commit.lock');
 		}
 		if (error == null) {
 			temp_dir = null;
@@ -526,13 +615,15 @@ function start_task(action) {
 return { myupdate: {
 	get_status: { call: function() { return read_status(); } },
 	get_config: { call: function() { return get_config(); } },
+	get_releases: { call: function() { return get_releases(); } },
 	list_keep_paths: { args: { path: 'String' }, call: function(request) { return list_keep_paths(request.args.path); } },
-	stage_token: { args: { token: 'String' }, call: function(request) { return stage_token(request.args); } },
-	apply_pending_token: { call: function() { return apply_pending_token(); } },
 	test_proxy: { args: { proxy_url: 'String' }, call: function(request) { return test_proxy(request.args); } },
 	start_check: { call: function() { return start_task('check'); } },
-	start_download: { call: function() { return start_task('download'); } },
+	start_download: { args: { tag: 'String' }, call: function(request) { return start_task('download', request.args.tag); } },
 	start_upload: { call: function() { return start_task('upload'); } },
-	start_upgrade: { call: function() { return start_task('upgrade'); } },
+	start_upgrade: { args: { keep_config: 'Boolean', keep_plugin: 'Boolean' }, call: function(request) {
+		return start_task('upgrade', null, request.args.keep_config, request.args.keep_plugin);
+	} },
+	start_reset: { call: function() { return start_task('reset'); } },
 	stop_task: { call: function() { return stop_task(); } }
 } };

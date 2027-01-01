@@ -9,13 +9,13 @@
 var callStatus = rpc.declare({ object: 'myupdate', method: 'get_status' });
 var callConfig = rpc.declare({ object: 'myupdate', method: 'get_config' });
 var callListKeepPaths = rpc.declare({ object: 'myupdate', method: 'list_keep_paths', params: [ 'path' ] });
-var callStageToken = rpc.declare({ object: 'myupdate', method: 'stage_token', params: [ 'token' ] });
-var callApplyToken = rpc.declare({ object: 'myupdate', method: 'apply_pending_token' });
 var callTestProxy = rpc.declare({ object: 'myupdate', method: 'test_proxy', params: [ 'proxy_url' ] });
 var callCheck = rpc.declare({ object: 'myupdate', method: 'start_check' });
-var callDownload = rpc.declare({ object: 'myupdate', method: 'start_download' });
+var callListReleases = rpc.declare({ object: 'myupdate', method: 'get_releases' });
+var callDownload = rpc.declare({ object: 'myupdate', method: 'start_download', params: [ 'tag' ] });
 var callUpload = rpc.declare({ object: 'myupdate', method: 'start_upload' });
-var callUpgrade = rpc.declare({ object: 'myupdate', method: 'start_upgrade' });
+var callUpgrade = rpc.declare({ object: 'myupdate', method: 'start_upgrade', params: [ 'keep_config', 'keep_plugin' ] });
+var callReset = rpc.declare({ object: 'myupdate', method: 'start_reset' });
 var callStop = rpc.declare({ object: 'myupdate', method: 'stop_task' });
 
 function formatBytes(value) {
@@ -34,18 +34,28 @@ function showStatus(node, s, progressFill, progressLabel, progressPanel, actionP
 	node.textContent = (s.message || '尚未检测更新') + (details ? '　｜　' + details : '');
 	node.className = 'myupdate-status-message state-' + state;
 	var busy = pending || s.busy === true || state == 'queued' ||
-		[ 'running', 'downloading', 'verifying', 'upgrading' ].indexOf(state) >= 0;
+		[ 'running', 'downloading', 'verifying', 'upgrading', 'resetting' ].indexOf(state) >= 0;
 	if (actionPanel) {
-		var actionButtons = actionPanel.querySelectorAll('.myupdate-action-check, .myupdate-action-download, .myupdate-action-upload, .myupdate-action-upgrade');
+		var actionButtons = actionPanel.querySelectorAll('.myupdate-action-check, .myupdate-action-upload, .myupdate-action-reset');
 		for (var i = 0; i < actionButtons.length; i++) {
 			actionButtons[i].disabled = !!busy || actionButtons[i].getAttribute('data-proxy-blocked') == '1';
 		}
+		var upgradeButton = actionPanel.querySelector('.myupdate-action-upgrade');
+		if (upgradeButton) { upgradeButton.style.display = s.image_ready === true ? '' : 'none'; upgradeButton.disabled = !!busy || s.image_ready !== true; }
 		var stopButton = actionPanel.querySelector('.myupdate-action-stop');
 		if (stopButton) {
 			var stoppable = s.busy === true || state == 'queued' ||
 				[ 'running', 'downloading', 'verifying' ].indexOf(state) >= 0;
 			stopButton.disabled = !stoppable || state == 'upgrading';
 		}
+	}
+	var flashOverlay = document.getElementById('myupdate-flash-overlay');
+	if (flashOverlay) {
+		var flashing = state == 'upgrading';
+		var wasVisible = flashOverlay.style.display != 'none';
+		flashOverlay.style.display = flashing ? 'flex' : 'none';
+		if (flashing && !wasVisible)
+			flashOverlay.focus();
 	}
 	var downloading = state == 'downloading';
 	progressPanel.style.display = downloading ? '' : 'none';
@@ -207,6 +217,7 @@ return view.extend({
 
 		var uploadProgressText = document.createTextNode('');
 		var manualUploadPending = false;
+		var manualFlashPrompted = false;
 		var actionPending = false;
 		var uploadInProgress = false;
 		var notify = function(message, type) {
@@ -222,7 +233,7 @@ return view.extend({
 			// Do not gate the action row on a transient proxy probe state.
 			// The backend reports connection errors when an operation actually runs.
 			if (!proxyActionRoot) return;
-			var buttons = proxyActionRoot.querySelectorAll('.myupdate-action-check, .myupdate-action-download, .myupdate-action-upload');
+			var buttons = proxyActionRoot.querySelectorAll('.myupdate-action-check, .myupdate-action-upload');
 			for (var i = 0; i < buttons.length; i++) {
 				buttons[i].removeAttribute('data-proxy-blocked');
 				buttons[i].title = '';
@@ -255,15 +266,14 @@ return view.extend({
 		var originalVisibilityRender = visibility.renderWidget;
 		visibility.renderWidget = function() { return E('div', { 'class': 'myupdate-field-visibility' }, [ originalVisibilityRender.apply(this, arguments) ]); };
 
-		var token = s.option(form.Value, '_github_token', _('GitHub Token'));
+		var token = s.option(form.Value, 'github_token', _('GitHub Token'));
 		token.password = true;
 		token.rmempty = true;
 		token.optional = true;
 		token.depends('repo_visibility', 'private');
 		// Keep the existing field layout; LuCI hides this row for public repositories.
-		token.placeholder = cfg.token_configured ? _('已配置；留空则保持当前 Token') : _('私有仓库必填');
+		token.placeholder = _('私有仓库必填');
 		token.description = _('私有仓库需填写 Token，建议仅授予该 Token 对目标仓库的只读权限。');
-		token.cfgvalue = function() { return ''; };
 		var originalTokenRender = token.renderWidget;
 		token.renderWidget = function() {
 			var inputWidget = originalTokenRender.apply(this, arguments);
@@ -300,13 +310,7 @@ return view.extend({
 			}
 			return E('div', { 'class': 'myupdate-field-token' }, [ tokenShell ]);
 		};
-		token.write = function(section_id, value) {
-			if (!value) return uci.unset('myupdate', section_id, '_token_pending');
-			return callStageToken(value).then(function(result) {
-				if (!result || !result.ok) throw new Error(result && result.error ? result.error : _('GitHub Token 暂存失败'));
-				return uci.set('myupdate', section_id, '_token_pending', '1');
-			});
-		};
+
 
 		var mode = s.option(form.ListValue, 'upgrade_mode', _('升级模式'));
 		mode.value('manual', _('手动'));
@@ -324,7 +328,7 @@ return view.extend({
 		var originalAutoTimeRender = autoTime.renderWidget;
 		autoTime.renderWidget = function() { return E('div', { 'class': 'myupdate-field-time' }, [ originalAutoTimeRender.apply(this, arguments) ]); };
 
-		addSettingsHeading('_heading_verify', _('签名验证'), _('升级前验证 Minisign 签名、设备兼容性和 SHA256；全部通过后才允许升级。'));
+		addSettingsHeading('_heading_verify', _('签名验证'), _('配置仓库固件验证 Minisign 签名、设备兼容性和 SHA256；普通 OpenWrt 固件由设备原生 sysupgrade -T 检查兼容性。'));
 		var pubkey = s.option(form.TextValue, 'minisign_public_key', _('Minisign 公钥'));
 		pubkey.rows = 2;
 		pubkey.monospace = true;
@@ -583,15 +587,73 @@ return view.extend({
 			E('div', { 'class': 'myupdate-progress-track' }, [ progressFill ]),
 			progressLabel
 		]);
-		var downgrade = s.option(form.Flag, 'allow_downgrade', _('允许降级'));
-		downgrade.default = '0';
-		downgrade.rmempty = false;
-		downgrade.description = _('默认关闭；开启后允许安装低于当前版本的固件。');
-		var originalDowngradeRender = downgrade.renderWidget;
-		downgrade.renderWidget = function() {
-			return E('div', { 'class': 'myupdate-field-downgrade' }, [ originalDowngradeRender.apply(this, arguments) ]);
-		};
+		var flashOverlay = E('div', {
+			id: 'myupdate-flash-overlay',
+			'class': 'myupdate-flash-overlay',
+			role: 'dialog',
+			'aria-modal': 'true',
+			'aria-labelledby': 'myupdate-flash-title',
+			'tabindex': '-1',
+			style: 'display:none'
+		}, [
+			E('div', { 'class': 'myupdate-flash-dialog' }, [
+				E('div', { 'class': 'myupdate-flash-spinner', 'aria-hidden': 'true' }),
+				E('h2', { id: 'myupdate-flash-title' }, _('正在刷写固件')),
+				E('p', { 'class': 'myupdate-flash-message', 'aria-live': 'polite' },
+					_('系统正在写入新固件，请保持设备供电。刷写完成后设备将自动重启。')),
+				E('p', { 'class': 'myupdate-flash-warning' },
+					_('刷写期间已锁定当前页面，请勿切换菜单、关闭页面或断开设备电源。'))
+			])
+		]);
+		document.addEventListener('keydown', function(event) {
+			var overlay = document.getElementById('myupdate-flash-overlay');
+			if (overlay && overlay.style.display != 'none' &&
+			    [ 'Tab', 'Enter', ' ', 'Escape' ].indexOf(event.key) >= 0) {
+				event.preventDefault();
+				event.stopImmediatePropagation();
+				overlay.focus();
+			}
+		}, true);
 
+
+		function waitForCheckResult(attempt) {
+			return callStatus().then(function(st) {
+				status = st || {};
+				showStatus(statusText, status, progressFill, progressLabel, progressPanel, statusPanel, actionPending || uploadInProgress);
+				if (status.busy === true)
+					return new Promise(function(resolve) { window.setTimeout(resolve, 1000); }).then(function() { return waitForCheckResult(attempt + 1); });
+				if (status.update_available !== true) return status;
+				return callListReleases().then(function(reply) {
+					if (!reply || !reply.ok || !reply.releases || !reply.releases.length)
+						throw new Error(reply && reply.error ? reply.error : _('仓库没有可供选择的有效 Release'));
+					var selector = E('select', { 'class': 'myupdate-release-select' });
+					reply.releases.forEach(function(release, index) {
+						var label = release.name && release.name != release.tag ? release.name + ' (' + release.tag + ')' : release.tag;
+						if (index == 0) label += ' (' + _('最新') + ')';
+						var option = E('option', { value: release.tag }, label);
+						if (index == 0) option.selected = true;
+						selector.appendChild(option);
+					});
+					var content = E('div', { 'class': 'myupdate-release-dialog' }, [
+						E('p', {}, _('检测到配置仓库存在可用固件版本。请选择要下载并验证的版本。')),
+						E('label', {}, [ _('固件版本'), selector ]),
+						E('div', { 'class': 'right' }, [
+							E('button', { 'class': 'btn', click: function() { ui.hideModal(); } }, _('取消')),
+							E('button', { 'class': 'btn cbi-button-positive', click: function() {
+								var tag = selector.value;
+								ui.hideModal();
+								submitTask(function() { return callDownload(tag); }, _('下载并验证任务启动失败'));
+							} }, _('确定'))
+						])
+					]);
+					ui.showModal(_('发现可用更新'), content);
+					return status;
+				});
+			}).catch(function(error) {
+				notify(error && error.message ? error.message : String(error), 'error');
+				return status;
+			});
+		}
 		function submitTask(request, fallback) {
 			if (actionPending || uploadInProgress || status.busy === true)
 				return Promise.resolve({ ok: false, error: _('已有任务正在执行，请等待完成或先停止任务。') });
@@ -613,18 +675,33 @@ return view.extend({
 		var statusPanel = E('section', { 'class': 'myupdate-status-panel' }, [
 			E('div', { 'class': 'myupdate-status-heading' }, [ statusText ]),
 			E('div', { 'class': 'myupdate-status-overview' }, [
-				E('div', { 'class': 'myupdate-status-note-text' }, _('固件下载后验证 Minisign 签名、设备兼容和 SHA256。验证通过可升级，并按配置恢复，仅接受本项目生成的镜像。')),
-				E('div', { 'class': 'myupdate-upload-progress', role: 'status', 'aria-live': 'polite' }, [ uploadProgressText ])
+				E('div', { 'class': 'myupdate-status-note-text' }, _('标准 OpenWrt 固件按设备原生方式检查兼容性；个人固件可按配置验证 Minisign 签名、设备兼容性和 SHA256。验证通过后可升级，并按配置保留指定文件。')),
+				E('div', { 'class': 'myupdate-upload-progress', role: 'status', 'aria-live': 'polite' }, [ uploadProgressText ]),
+				E('button', { 'class': 'btn cbi-button cbi-button-negative myupdate-upgrade-button myupdate-action-button myupdate-action-upgrade', style: 'display:none', click: function() {
+					if (!confirm(_('确定升级吗？设备将执行保留系统配置和自定义文件的升级并自动重启。'))) return;
+					return submitTask(function() { return callUpgrade(true, true); }, _('升级任务启动失败，请先下载并验证固件'));
+				} }, _('执行升级'))
 			]),
 			progressPanel,
 			E('div', { 'class': 'myupdate-actions' }, [
 				E('div', { 'class': 'myupdate-actions-primary' }, [
 					E('button', { 'class': 'btn cbi-button cbi-button-action myupdate-action-button myupdate-action-check', click: function() {
-						return submitTask(callCheck, _('检查任务启动失败'));
+						return submitTask(callCheck, _('检查任务启动失败')).then(function(result) {
+							if (result && result.ok) return waitForCheckResult(0);
+							return result;
+						});
 					} }, _('检查更新')),
-					E('button', { 'class': 'btn cbi-button cbi-button-positive myupdate-action-button myupdate-action-download', click: function() {
-						return submitTask(callDownload, _('下载并验证任务启动失败'));
-					} }, _('下载验证')),
+					E('button', { 'class': 'btn cbi-button myupdate-stop-button myupdate-action-button myupdate-action-stop', click: function() {
+						return callStop().then(function(result) {
+							if (!result || !result.ok)
+								notify(result && result.error ? result.error : _('停止任务失败'), 'error');
+							else
+								notify(result.message || _('已发送停止请求'), 'info');
+							return result;
+						}).catch(function(error) {
+							notify(error && error.message ? error.message : String(error || _('停止任务失败')), 'error');
+						});
+					} }, _('停止任务')),
 					E('button', { 'class': 'btn cbi-button cbi-button-action myupdate-manual-upload-button myupdate-action-button myupdate-action-upload', click: function() {
 						if (actionPending || uploadInProgress || status.busy === true)
 							return;
@@ -632,16 +709,17 @@ return view.extend({
 						showStatus(statusText, status, progressFill, progressLabel, progressPanel, statusPanel, true);
 						uploadProgressText.data = _('准备上传固件…');
 						manualUploadPending = false;
+						manualFlashPrompted = false;
 						return callStatus().then(function(st) {
 							status = st || {};
 							if (status.busy === true)
 								throw new Error(_('已有任务正在执行，请等待完成或先停止任务。'));
 							return ui.uploadFile('/tmp/myupdate/manual-firmware.bin', uploadProgressText,
-								_('上传后将从当前 Release 获取签名 Manifest，并校验固件 SHA256；校验通过前不会替换已验证固件。'));
+								_('上传后将识别配置仓库固件或普通 OpenWrt 兼容固件，并执行对应验证。'));
 						}).then(function(reply) {
 							manualUploadPending = true;
 							uploadProgressText.data = _('固件已上传，验证任务正在提交…');
-							notify(_('固件上传完成，正在依据签名 Manifest 验证…'), 'info');
+							notify(_('固件上传完成，正在识别类型并执行相应验证…'), 'info');
 							return reportTaskStart(callUpload(), _('手动固件验证任务启动失败'), notify).then(function(result) {
 								if (!result || !result.ok) {
 									manualUploadPending = false;
@@ -664,44 +742,50 @@ return view.extend({
 							});
 						});
 					} }, _('手动上传')),
-					E('button', { 'class': 'btn cbi-button cbi-button-negative myupdate-upgrade-button myupdate-action-button myupdate-action-upgrade', click: function() {
-						if (!confirm(_('确定升级吗？设备将执行保留系统配置的升级并自动重启。建议提前备份重要配置，并确保有本地或带外访问方式。'))) return;
-						return submitTask(callUpgrade, _('升级任务启动失败，请先下载并验证固件'));
-					} }, _('执行升级')),
-					E('button', { 'class': 'btn cbi-button myupdate-stop-button myupdate-action-button myupdate-action-stop', click: function() {
-						return callStop().then(function(result) {
-							if (!result || !result.ok)
-								notify(result && result.error ? result.error : _('停止任务失败'), 'error');
-							else
-								notify(result.message || _('已发送停止请求'), 'info');
-							return result;
-						}).catch(function(error) {
-							notify(error && error.message ? error.message : String(error || _('停止任务失败')), 'error');
-						});
-					} }, _('停止任务')),
-					E('div', { 'class': 'myupdate-action-controls' }),
+					E('button', { 'class': 'btn cbi-button cbi-button-negative myupdate-action-button myupdate-action-reset', click: function() {
+						if (!confirm(_('确定恢复出厂设置吗？此操作会清除系统配置和 Overlay 中后来安装的软件包及文件，设备将重启，无法撤销。'))) return;
+						return submitTask(callReset, _('恢复出厂设置任务启动失败'));
+					} }, _('执行重置')),
+					E('div', { 'class': 'myupdate-action-controls' })
 				])
 			])
 		]);
 		showStatus(statusText, status, progressFill, progressLabel, progressPanel, statusPanel, actionPending || uploadInProgress);
 
-		// LuCI emits this only after a successful, confirmed UCI Apply.
-		if (cfg.token_apply_error)
-			notify(cfg.token_apply_error, 'error');
-		document.addEventListener('uci-applied', function() {
-			callApplyToken().then(function(reply) {
-				if (!reply || !reply.ok)
-					notify(reply && reply.error ? reply.error : _('GitHub Token 应用失败'), 'error');
-			}).catch(function(error) {
-				notify(error && error.message ? error.message : String(error), 'error');
-			});
-		}, { once: true });
+
 
 		poll.add(function() {
 			return callStatus().then(function(st) {
 				st = st || {};
 				status = st;
 				showStatus(statusText, st, progressFill, progressLabel, progressPanel, statusPanel, actionPending || uploadInProgress);
+				if (manualUploadPending && st.action == 'upload' && !st.busy &&
+				    st.state == 'downloaded' && st.image_ready === true && !manualFlashPrompted) {
+					manualFlashPrompted = true;
+					var keepConfig = E('input', { type: 'checkbox', checked: true });
+					var keepPlugin = E('input', { type: 'checkbox', checked: true });
+					ui.showModal(_('固件验证通过'), E('div', { 'class': 'myupdate-flash-confirm' }, [
+						E('p', {}, _('固件已通过对应验证，确认刷入？')),
+						E('label', { 'class': 'myupdate-preserve-option' }, [
+							keepConfig,
+							E('span', {}, _('保持设置并保留当前配置'))
+						]),
+						E('p', { 'class': 'myupdate-preserve-description' }, _('与 OpenWrt 原版升级选项一致，保留当前系统配置及系统升级机制指定的配置文件。')),
+						E('label', { 'class': 'myupdate-preserve-option' }, [
+							keepPlugin,
+							E('span', {}, _('保持本插件保留项目'))
+						]),
+						E('p', { 'class': 'myupdate-preserve-description' }, _('仅恢复 MyUpdate 自身配置、仓库 Token、自动升级日期，以及“自定义文件保留路径”指定的文件和目录；其他旧系统配置不会恢复。')),
+						E('p', { 'class': 'myupdate-preserve-warning' }, _('两个选项都不勾选：按固件镜像原始状态启动。刷入后设备将自动重启，请确保供电稳定。')),
+						E('div', { 'class': 'right' }, [
+							E('button', { 'class': 'btn', click: function() { ui.hideModal(); } }, _('取消')),
+							E('button', { 'class': 'btn cbi-button-negative', click: function() {
+								ui.hideModal();
+								submitTask(function() { return callUpgrade(keepConfig.checked, keepPlugin.checked); }, _('升级任务启动失败'));
+							} }, _('确定刷入'))
+						])
+					]));
+				}
 				if (manualUploadPending && st.action == 'upload' && !st.busy &&
 				    [ 'downloaded', 'error', 'current', 'cancelled' ].indexOf(st.state) >= 0) {
 					manualUploadPending = false;
@@ -768,8 +852,6 @@ return view.extend({
 
 			var primaryActions = statusPanel.querySelector('.myupdate-actions-primary');
 			var actionControls = statusPanel.querySelector('.myupdate-action-controls');
-			var downgradeWidget = mapNode.querySelector('.myupdate-field-downgrade');
-			var downgradeRow = downgradeWidget && downgradeWidget.closest('.cbi-value');
 			var modeRow = mapNode.querySelector('.cbi-value:has(.myupdate-field-mode)');
 			var timeRow = mapNode.querySelector('.cbi-value:has(.myupdate-field-time)');
 			if (primaryActions && actionControls) {
@@ -778,10 +860,6 @@ return view.extend({
 					row.classList.add('myupdate-inline-control');
 					actionControls.appendChild(row);
 				});
-			}
-			if (downgradeRow && formContainer.contains(downgradeRow) && primaryActions && actionControls) {
-				downgradeRow.classList.add('myupdate-downgrade-row');
-				primaryActions.insertBefore(downgradeRow, actionControls);
 			}
 
 			restoreAfterSave = function() {
@@ -799,18 +877,11 @@ return view.extend({
 				if (primaryActions && actionControls) {
 					var currentMode = mapNode.querySelector('.cbi-value:has(.myupdate-field-mode)');
 					var currentTime = mapNode.querySelector('.cbi-value:has(.myupdate-field-time)');
-					var currentDowngrade = mapNode.querySelector('.myupdate-field-downgrade');
-					var currentDowngradeRow = currentDowngrade && currentDowngrade.closest('.cbi-value');
 					[ currentMode, currentTime ].forEach(function(row) {
 						if (!row) return;
 						row.classList.add('myupdate-inline-control');
 						if (!actionControls.contains(row)) actionControls.appendChild(row);
 					});
-					if (currentDowngradeRow) {
-						currentDowngradeRow.classList.add('myupdate-downgrade-row');
-						if (!primaryActions.contains(currentDowngradeRow))
-							primaryActions.insertBefore(currentDowngradeRow, actionControls);
-					}
 				}
 				// LuCI may replace CBI rows after saving. Rebuild the custom grid
 				// from the current rows instead of retaining stale DOM references.
@@ -948,21 +1019,29 @@ return view.extend({
 				.myupdate-status-message.state-downloading,.myupdate-status-message.state-running,.myupdate-status-message.state-verifying{background:rgba(37,99,235,.07);color:var(--info-color,#1d4ed8);border-left-color:#3b82f6}
 				.myupdate-status-message.state-error{background:rgba(220,38,38,.07);color:var(--error-color,#b91c1c);border-left-color:#dc2626}
 				.myupdate-status-message.state-upgrading{background:rgba(234,88,12,.08);color:var(--warning-color,#c2410c);border-left-color:#f97316}
-				.myupdate-status-overview{display:flex;flex-direction:column;align-items:flex-start;gap:6px;margin:0!important;padding:0!important;line-height:1.3}.myupdate-status-note-text{display:block;width:100%;box-sizing:border-box;overflow-wrap:anywhere;margin:0;padding:5px 8px;border:1px solid var(--border-color-low,#e7ebf0);border-radius:7px;background:var(--background-color,#fafbfc);color:var(--gray-color-medium,#687385);font-size:.88em;line-height:1.45}.myupdate-upload-progress{display:block;max-width:100%;overflow-wrap:anywhere;color:var(--text-color-high,#344054);font-size:.88em;line-height:1.4}
+				.myupdate-status-overview{display:flex;flex-direction:column;align-items:flex-start;gap:6px;margin:0!important;padding:0!important;line-height:1.3}.myupdate-status-note-text{display:block;width:100%;box-sizing:border-box;overflow-wrap:anywhere;margin:0;padding:5px 8px;border:1px solid var(--border-color-low,#e7ebf0);border-radius:7px;background:var(--background-color,#fafbfc);color:var(--gray-color-medium,#687385);font-size:.88em;line-height:1.45}.myupdate-flash-confirm .myupdate-preserve-option{display:flex;align-items:center;gap:9px;margin:12px 0 4px;font-weight:600}.myupdate-flash-confirm .myupdate-preserve-option input{width:17px;height:17px;flex:0 0 auto}.myupdate-flash-confirm .myupdate-preserve-description{margin:0 0 10px 26px;color:var(--gray-color-medium,#687385);font-size:.88em;line-height:1.45}.myupdate-flash-confirm .myupdate-preserve-warning{margin:14px 0;padding:9px 11px;border:1px solid var(--border-color-medium,#d0d5dd);border-radius:6px;font-size:.9em}.myupdate-upload-progress{display:block;max-width:100%;overflow-wrap:anywhere;color:var(--text-color-high,#344054);font-size:.88em;line-height:1.4}
 				.myupdate-actions{display:block;margin-top:4px;padding-top:4px;border-top:1px solid var(--border-color-low,#e6eaf0)}
 				.myupdate-actions-primary{display:flex;align-items:center;flex-wrap:nowrap;gap:8px}
 				.myupdate-actions-final{display:flex;justify-content:flex-end}
 				.myupdate-actions-primary>.btn{flex:0 0 auto;min-width:104px;min-height:38px;padding:6px 13px;border:0;border-radius:7px;font-weight:700;box-shadow:0 2px 5px rgba(15,23,42,.12)}.myupdate-actions-primary>.cbi-button-action{background:#1673e6!important;color:#fff!important}.myupdate-actions-primary>.cbi-button-positive{background:#16a34a!important;color:#fff!important}.myupdate-actions-primary>.myupdate-upgrade-button{background:#ef5548!important;color:#fff!important}.myupdate-actions-primary>.myupdate-manual-upload-button{background:#7652c8!important;color:#fff!important}.myupdate-actions-primary>.myupdate-stop-button{background:#475569!important;color:#fff!important}
-				.myupdate-action-controls{display:flex;align-items:center;flex:0 0 auto;min-width:0;gap:10px;margin-left:8px}.myupdate-action-controls>.myupdate-inline-control{display:flex!important;flex:0 0 auto!important;flex-direction:row!important;align-items:center!important;justify-content:flex-start;gap:5px!important;width:auto!important;min-width:0;max-width:none;margin:0!important;padding:0!important;border:0!important}.myupdate-action-controls>.myupdate-inline-control .cbi-value-title{flex:0 0 auto!important;width:auto!important;margin:0!important;padding:0!important;white-space:nowrap}.myupdate-action-controls>.myupdate-inline-control .cbi-value-field{flex:0 0 auto!important;width:auto!important;min-width:0!important;margin:0!important;padding:0!important}.myupdate-downgrade-row{display:flex!important;flex:0 0 auto!important;flex-direction:row!important;align-items:center!important;gap:6px!important;width:auto!important;min-width:0;margin:0 0 0 2px!important;padding:0!important;border:0!important}.myupdate-downgrade-row .cbi-value-title{display:block!important;flex:0 0 auto!important;float:none!important;width:auto!important;margin:0!important;padding:0!important;white-space:nowrap;line-height:1.2}.myupdate-downgrade-row .cbi-value-field{display:flex!important;flex:0 0 auto!important;float:none!important;width:auto!important;min-width:0!important;margin:0!important;padding:0!important}.myupdate-downgrade-row .myupdate-field-downgrade{display:inline-flex!important;align-items:center!important;width:auto!important;margin:0!important;padding:0!important}.myupdate-downgrade-row .myupdate-field-downgrade input[type=checkbox],.myupdate-downgrade-row .cbi-value-field input[type=checkbox]{display:inline-block!important;width:16px!important;height:16px!important;margin:0!important;vertical-align:middle}.myupdate-downgrade-row .cbi-value-description{display:none!important}
+				.myupdate-action-controls{display:flex;align-items:center;flex:0 0 auto;min-width:0;gap:10px;margin-left:8px}.myupdate-action-controls>.myupdate-inline-control{display:flex!important;flex:0 0 auto!important;flex-direction:row!important;align-items:center!important;justify-content:flex-start;gap:5px!important;width:auto!important;min-width:0;max-width:none;margin:0!important;padding:0!important;border:0!important}.myupdate-action-controls>.myupdate-inline-control .cbi-value-title{flex:0 0 auto!important;width:auto!important;margin:0!important;padding:0!important;white-space:nowrap}.myupdate-action-controls>.myupdate-inline-control .cbi-value-field{flex:0 0 auto!important;width:auto!important;min-width:0!important;margin:0!important;padding:0!important}
 				.myupdate-action-controls>.myupdate-inline-control .cbi-value-title{display:block!important;float:none!important;width:auto!important;margin:0!important;padding:0!important;color:var(--text-color-high,#344054);font-size:.9em;font-weight:700;line-height:1.2;white-space:nowrap;text-align:left}
 				.myupdate-action-controls>.myupdate-inline-control .cbi-value-field{display:block!important;float:none!important;width:auto!important;min-width:0;margin:0!important;padding:0!important}
 				.myupdate-action-controls>.myupdate-inline-control .cbi-value-description{display:none}.myupdate-action-controls>.myupdate-inline-control .cbi-value-field select,.myupdate-action-controls>.myupdate-inline-control .cbi-value-field input{height:36px;min-height:36px;border:1px solid var(--border-color-medium,#cbd5e1);border-radius:7px;padding:5px 9px;background:var(--background-color-high,#fff);box-shadow:inset 0 1px 2px rgba(15,23,42,.04)}
-				.myupdate-action-controls>.myupdate-inline-control:has(.myupdate-field-downgrade){display:flex!important;flex-direction:row;align-items:center;gap:8px;padding:0 2px 3px!important}
-				.myupdate-action-controls>.myupdate-inline-control:has(.myupdate-field-downgrade) .cbi-value-title{display:none!important}.myupdate-action-controls>.myupdate-inline-control:has(.myupdate-field-downgrade) .cbi-value-description{display:none}
+				
+				
 				.myupdate-field-mode select{width:112px;max-width:112px}
 				.myupdate-field-time input{width:100px;max-width:100px}
-				.myupdate-field-downgrade input{margin:0}
+				
 				.myupdate-progress{margin-top:12px;padding:12px 14px;border:1px solid var(--border-color-low,#e4e9ef);border-radius:8px;background:var(--background-color,#fafbfc)}
+				.myupdate-flash-overlay{position:fixed;inset:0;z-index:2147483000;display:flex;align-items:center;justify-content:center;box-sizing:border-box;padding:20px;background:rgba(10,18,32,.78);backdrop-filter:blur(5px);pointer-events:auto;cursor:wait}
+				.myupdate-flash-dialog{display:flex;flex-direction:column;align-items:center;width:min(460px,100%);box-sizing:border-box;padding:32px 28px;border:1px solid var(--border-color-medium,#d5dce5);border-radius:16px;background:var(--background-color-high,#fff);box-shadow:0 24px 80px rgba(0,0,0,.32);text-align:center;cursor:default}
+				.myupdate-flash-dialog h2{margin:18px 0 8px;color:var(--text-color-high,#1f2937);font-size:1.35rem;font-weight:750}
+				.myupdate-flash-message{margin:0;color:var(--text-color-high,#334155);line-height:1.7}
+				.myupdate-flash-warning{margin:14px 0 0;padding:10px 12px;border:1px solid rgba(234,88,12,.25);border-radius:8px;background:rgba(234,88,12,.08);color:var(--warning-color,#c2410c);font-size:.9em;line-height:1.55}
+				.myupdate-flash-spinner{width:46px;height:46px;border:4px solid var(--border-color-medium,#dbe2ea);border-top-color:var(--primary-color,#2563eb);border-radius:50%;animation:myupdate-flash-spin .85s linear infinite}
+				@keyframes myupdate-flash-spin{to{transform:rotate(360deg)}}
+				@media(prefers-reduced-motion:reduce){.myupdate-flash-spinner{animation-duration:2.5s}}
 				.myupdate-progress-track{height:9px;border-radius:20px;background:var(--border-color-low,#e5eaf0);overflow:hidden}
 				.myupdate-progress-fill{height:100%;width:0;background:linear-gradient(90deg,#2563eb,#0d9488);border-radius:20px;transition:width .35s ease}
 				.myupdate-progress-label{margin-top:7px;text-align:right;font-size:.85em;color:var(--gray-color-medium,#64748b);font-variant-numeric:tabular-nums}
@@ -1071,7 +1150,7 @@ return view.extend({
 					.myupdate-status-panel{padding:12px}
 					.myupdate-actions-primary{align-items:flex-end;flex-wrap:wrap}.myupdate-action-controls{flex:1 1 100%;margin:6px 0 0;flex-wrap:wrap}
 					.myupdate-actions-primary>.btn{min-width:0}
-					.myupdate-action-controls>.myupdate-inline-control:has(.myupdate-field-downgrade){padding-top:0!important}
+					
 					.myupdate-repo-grid{grid-template-columns:minmax(0,1fr);width:100%;min-width:0;max-width:100%}
 					.myupdate-repo-grid>.myupdate-repo-description,.myupdate-repo-grid>.myupdate-token-description{grid-column:1;grid-row:auto;white-space:normal}
 					.myupdate-repo-grid>.cbi-value:has(.myupdate-field-token){grid-column:auto;width:100%!important;min-width:0!important;max-width:100%!important}
@@ -1189,7 +1268,7 @@ return view.extend({
 				/* Five primary actions share one geometry and interaction model; only their semantic colors differ. */
 				.myupdate-actions-primary>.myupdate-action-button{display:inline-flex;flex:1 1 0;align-items:center;justify-content:center;box-sizing:border-box;min-width:104px;min-height:38px;height:38px;margin:0;padding:0 13px;border:0;border-radius:7px;color:#fff!important;font-size:.92em;font-weight:700;line-height:1.2;letter-spacing:.005em;text-align:center;text-decoration:none;white-space:nowrap;box-shadow:0 2px 5px rgba(15,23,42,.12)}
 				.myupdate-actions-primary>.myupdate-action-check{background:linear-gradient(180deg,#2581ed,#1768cf)!important}
-				.myupdate-actions-primary>.myupdate-action-download{background:linear-gradient(180deg,#20ad63,#15934f)!important}
+				
 				.myupdate-actions-primary>.myupdate-action-upload{background:linear-gradient(180deg,#8b68d8,#6842b5)!important}
 				.myupdate-actions-primary>.myupdate-action-upgrade{background:linear-gradient(180deg,#f36b5f,#df493f)!important}
 				.myupdate-actions-primary>.myupdate-action-stop{background:linear-gradient(180deg,#64748b,#475569)!important}
@@ -1520,7 +1599,8 @@ return view.extend({
 					]);
 					return hero;
 				})(),
-				mapNode
+				mapNode,
+				flashOverlay
 			]);
 		});
 	}

@@ -52,11 +52,12 @@ ROOT="$${IPKG_INSTROOT}"
 
 chmod 0755 "$$ROOT/etc/init.d/myupdate" || exit 1
 [ ! -e "$$ROOT/etc/uci-defaults/90-myupdate" ] || chmod 0755 "$$ROOT/etc/uci-defaults/90-myupdate" || exit 1
+[ ! -e "$$ROOT/etc/uci-defaults/99-myupdate-hide-original-backup-update" ] || chmod 0755 "$$ROOT/etc/uci-defaults/99-myupdate-hide-original-backup-update" || exit 1
 chmod 0644 "$$ROOT/usr/share/rpcd/ucode/myupdate.uc" || exit 1
 chmod 0644 "$$ROOT/usr/share/rpcd/acl.d/luci-app-myupdate.json" || exit 1
 
 if [ ! -e "$$ROOT/etc/config/myupdate" ]; then
-	printf "config myupdate 'main'\n" > "$$ROOT/etc/config/myupdate" || exit 1
+	printf "\n    config myupdate 'main'\n    option github_token ''\n    option minisign_public_key ''\n    option repo_owner ''\n    option repo_name ''\n" > "$$ROOT/etc/config/myupdate" || exit 1
 elif [ ! -f "$$ROOT/etc/config/myupdate" ]; then
 	echo "Refusing to replace non-regular /etc/config/myupdate" >&2
 	exit 1
@@ -68,16 +69,32 @@ for script in "$$ROOT"/usr/libexec/myupdate/*.sh; do
 	chmod 0755 "$$script" || exit 1
 done
 
-[ ! -e "$$ROOT/etc/myupdate/token" ] || chmod 0600 "$$ROOT/etc/myupdate/token" || exit 1
-
 # Image construction only needs the file modes normalized. Runtime migration
 # and service management must run only on the live router.
 [ -n "$${IPKG_INSTROOT}" ] && exit 0
+
+# Migrate the legacy standalone GitHub Token into the protected UCI config.
+if [ -f /etc/myupdate/token ]; then
+	if [ -z "$(uci -q get myupdate.main.github_token 2>/dev/null)" ]; then
+		LEGACY_TOKEN="$(cat /etc/myupdate/token)" || exit 1
+		case "$LEGACY_TOKEN" in ''|*[!A-Za-z0-9_]*) echo "Invalid legacy GitHub Token; leaving it untouched" >&2; exit 1;; esac
+		printf "set myupdate.main.github_token='%s'\\ncommit myupdate\\n" "$LEGACY_TOKEN" | uci batch || exit 1
+		unset LEGACY_TOKEN
+	fi
+	rm -f /etc/myupdate/token || exit 1
+	rmdir /etc/myupdate 2>/dev/null || true
+	chmod 0600 /etc/config/myupdate || exit 1
+fi
 
 # Migrate the previous package default (6 hours) to the new default (1 day).
 # Preserve any non-default interval explicitly chosen by the administrator.
 if [ "$(uci -q get myupdate.main.check_interval 2>/dev/null)" = "21600" ]; then
 	uci set myupdate.main.check_interval='86400' && uci commit myupdate || exit 1
+fi
+
+# Remove the obsolete downgrade toggle; firmware eligibility is determined by validation, not version ordering.
+if uci -q get myupdate.main.allow_downgrade >/dev/null 2>&1; then
+	uci -q delete myupdate.main.allow_downgrade && uci commit myupdate || exit 1
 fi
 
 # Move the previous package default (04:00) to the new default (03:30).

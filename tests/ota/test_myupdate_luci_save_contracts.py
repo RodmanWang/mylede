@@ -26,32 +26,41 @@ class MyUpdateLucISaveContracts(unittest.TestCase):
         self.assertNotIn("function save_proxy", self.backend)
         self.assertNotIn('"save_proxy"', self.acl)
 
-    def test_token_is_staged_until_successful_luci_apply(self):
-        self.assertIn("callStageToken(value)", self.index)
-        self.assertIn("uci.set('myupdate', section_id, '_token_pending', '1')", self.index)
-        self.assertIn("document.addEventListener('uci-applied'", self.index)
-        self.assertNotIn("originalMapApply", self.index)
-        self.assertIn("callApplyToken()", self.index)
-        self.assertIn("const TOKEN_PENDING = RUNTIME + '/token.pending';", self.backend)
-        self.assertIn("c.get(CONFIG, 'main', '_token_pending') != '1'", self.backend)
-        self.assertIn("c.get(CONFIG, 'main', '_token_pending') == '1'", self.backend)
+    def test_token_uses_native_uci_save_apply_like_minisign(self):
+        self.assertIn("s.option(form.Value, 'github_token', _('GitHub Token'))", self.index)
+        self.assertIn("token.password = true", self.index)
+        self.assertIn("token.depends('repo_visibility', 'private')", self.index)
+        self.assertNotIn("callStageToken", self.index)
+        self.assertNotIn("callApplyToken", self.index)
+        self.assertNotIn("token.write =", self.index)
+        self.assertIn("'github_token'", self.backend)
+        self.assertNotIn("stage_token", self.backend)
+        self.assertNotIn("apply_pending_token", self.backend)
+        self.assertNotIn("TOKEN_PENDING", self.backend)
         self.assertIn("function committed_cursor()", self.backend)
         self.assertIn("uci.cursor('/etc/config', delta)", self.backend)
-        self.assertIn("let c = committed_cursor(), out = {};", self.backend)
-        self.assertIn("fs.chmod(TOKEN, 0o600)", self.backend)
-        self.assertIn("c.delete(CONFIG, 'main', '_token_pending')", self.backend)
-        self.assertIn("let c = committed_cursor();", self.backend)
         self.assertNotIn("function set_token", self.backend)
         self.assertNotIn('"set_token"', self.acl)
 
     def test_legacy_direct_commit_rpc_paths_are_removed(self):
         self.assertIn("function save_config", self.backend)
-        save_fn = self.backend.split("function save_config(args) {", 1)[1].split("\nfunction stage_token", 1)[0]
+        save_fn = self.backend.split("function save_config(args) {", 1)[1].split("\nfunction valid_proxy_url", 1)[0]
         self.assertIn("c.save(CONFIG)", save_fn)
         self.assertNotIn("c.commit(CONFIG)", save_fn)
         self.assertNotIn("function save_proxy", self.backend)
         self.assertNotIn('"save_config"', self.acl)
         self.assertNotIn('"save_proxy"', self.acl)
+
+    def test_firmware_flashing_shows_modal_and_locks_navigation(self):
+        self.assertIn("state == 'upgrading'", self.index)
+        self.assertIn("id: 'myupdate-flash-overlay'", self.index)
+        self.assertIn("'aria-modal': 'true'", self.index)
+        self.assertIn("_('正在刷写固件')", self.index)
+        self.assertIn("请保持设备供电", self.index)
+        self.assertIn("请勿切换菜单", self.index)
+        self.assertIn("position:fixed;inset:0;z-index:2147483000", self.index)
+        self.assertIn("event.stopImmediatePropagation()", self.index)
+        self.assertIn("[ 'Tab', 'Enter', ' ', 'Escape' ]", self.index)
 
     def test_custom_layout_requeries_rows_after_save(self):
         self.assertIn("Rebuild the custom grid", self.index)

@@ -281,10 +281,6 @@ def restore_command():
         message = f"Toolchain cache restore failed; a normal build will recreate it: {error}"
         print(f"::warning::{message}", flush=True)
     print(message, flush=True)
-    summary = os.environ.get("GITHUB_STEP_SUMMARY")
-    if summary:
-        with open(summary, "a", encoding="utf-8") as stream:
-            print(message, file=stream)
     write_outputs(values)
 
 
@@ -322,10 +318,6 @@ def stage_command(toolchain, asset, directory):
             return
         temporary.replace(archive)
         write_outputs({"cache_staged": "true"})
-        summary = os.environ.get("GITHUB_STEP_SUMMARY")
-        if summary:
-            with open(summary, "a", encoding="utf-8") as stream:
-                print(f"Staged host-tools/toolchain cache {asset} ({size} bytes).", file=stream)
         print(f"Staged toolchain cache archive: {archive} ({size} bytes)", flush=True)
     except (OSError, subprocess.SubprocessError) as error:
         temporary.unlink(missing_ok=True)
@@ -356,8 +348,8 @@ def publish_command():
     else:
         command = [
             "gh", "release", "create", tag, str(archive), "--repo", repo,
-            "--title", f"LEDE host-tools/toolchain cache {tag.rsplit('-', 1)[-1][:12]}",
-            "--notes", "Automated compatibility-keyed cache of LEDE staging_dir/host and the matching cross toolchain. This is a prerelease, separate from firmware/OTA releases.",
+            "--title", f"LEDE 主机工具与交叉编译工具链缓存 {tag.rsplit('-', 1)[-1][:12]}",
+            "--notes", "按兼容性标识自动管理的 LEDE 工具缓存，包含 staging_dir/host 主机构建工具及其匹配的交叉编译工具链。此缓存以预发布（Prerelease）形式独立发布，与固件及 OTA 正式发布相互分离。",
             "--prerelease", "--target", env["GITHUB_SHA"]
         ]
     subprocess.run(command, env=env, check=True, timeout=600)
