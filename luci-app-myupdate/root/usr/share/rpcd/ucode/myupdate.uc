@@ -533,11 +533,13 @@ function start_task(action, tag, keep_config, keep_plugin) {
 		let auto_transaction = fs.access(SERVICE_RUNTIME + '/auto-upgrade.lock') === true;
 		if (active) {
 			let active_action = trim(fs.readfile(RUNTIME + '/task-action') || status.action || '');
-			if (active_action == 'upgrade' || status.action == 'upgrade' || status.state == 'upgrading' || status.state == 'resetting')
-				return { ok: false, error: '升级或恢复出厂设置已经进入执行阶段，不能替换当前任务' };
+			if (status.state == 'upgrading' || status.state == 'resetting')
+				return { ok: false, error: '升级或恢复出厂设置已经进入不可逆阶段，不能替换当前任务' };
 			// During an automatic multi-stage transaction, accept one manual
-			// request into REQUEST. task.sh and scheduler.sh observe it at the
-			// next safe boundary; ordinary manual tasks remain non-preemptible.
+			// request into REQUEST even while a child task owns task.lock.
+			// Ordinary manual tasks remain non-preemptible.
+			if (!auto_transaction && (active_action == 'upgrade' || status.action == 'upgrade'))
+				return { ok: false, error: '升级任务正在执行，不能中断或替换升级任务' };
 			if (!auto_transaction)
 				return { ok: false, error: '已有任务正在执行（' + (active_action || '启动中') + '），请等待完成或使用“停止任务”后再操作' };
 		}
