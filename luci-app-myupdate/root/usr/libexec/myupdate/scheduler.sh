@@ -207,6 +207,9 @@ auto_upgrade_checkpoint() {
 }
 
 finish_auto_upgrade() {
+	# The marker belongs to this transaction. Clear it only after the current
+	# transaction has stopped; a queued manual request is deliberately retained.
+	rm -f "$R/cancel"
 	rm -rf "$SERVICE_DIR/auto-upgrade.lock"
 }
 
