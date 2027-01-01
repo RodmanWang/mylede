@@ -28,7 +28,7 @@ recover_stale_auto_transaction() {
 		''|*[!0-9]*) ;;
 		*)
 			if kill -0 "$OWNER" 2>/dev/null; then
-				OWNER_CMD="$(tr '\\000' ' ' < "/proc/$OWNER/cmdline" 2>/dev/null || true)"
+				OWNER_CMD="$(tr '\000' ' ' < "/proc/$OWNER/cmdline" 2>/dev/null || true)"
 				case "$OWNER_CMD" in *scheduler.sh*) return 0;; esac
 			fi
 			;;
@@ -51,7 +51,7 @@ recover_stale_task() {
 				LEGACY_PID=""
 				for proc in /proc/[0-9]*; do
 					LEGACY_CANDIDATE="${proc#/proc/}"
-					LEGACY_CMD="$(tr '\\000' ' ' < "$proc/cmdline" 2>/dev/null || true)"
+					LEGACY_CMD="$(tr '\000' ' ' < "$proc/cmdline" 2>/dev/null || true)"
 					case "$LEGACY_CMD" in *"/usr/libexec/myupdate/task.sh"*) LEGACY_PID="$LEGACY_CANDIDATE"; break;; esac
 				done
 				if [ -n "$LEGACY_PID" ]; then
