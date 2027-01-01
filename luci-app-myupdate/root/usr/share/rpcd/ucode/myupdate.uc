@@ -448,7 +448,7 @@ function stop_task() {
 				'恢复出厂设置已经开始，不能停止；请勿断电或重启设备' :
 				'升级任务已经进入 sysupgrade 阶段，不支持停止；请勿断电或重启设备' };
 		}
-		if (fs.writefile(RUNTIME + '/cancel', 'user requested stop\\n') == null) {
+		if (fs.writefile(RUNTIME + '/cancel', 'user requested stop\n') == null) {
 			let reason = fs.error() || '未知文件系统错误';
 			fs.rmdir(gate);
 			return { ok: false, error: '无法发送停止请求：' + reason };
